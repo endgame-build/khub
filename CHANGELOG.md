@@ -4,6 +4,19 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Added
+
+- **`ontology.yaml` may be an Apache Ossie ontology document.** khub reads
+  Ossie `0.3.0.dev0` as the domain layer: an entity type is a type, a
+  relationship to a value type is an attribute, a relationship to an entity
+  type is a relation, and `IN`, `REGEXP_LIKE` and presence rules are `enum`,
+  `pattern` and `required`. khub's own facets sit under `annotations.khub`.
+  The resolved schema is the same as for khub's vocabulary, which every
+  workspace still uses. A construct khub does not evaluate stays in the file.
+  A document in another version exits 2 (`schema_version_unsupported`), and a
+  concept declared twice exits 2 (`duplicate_type`). See
+  [docs/schema.md](docs/schema.md#an-apache-ossie-ontology-as-the-domain-layer).
+
 ## [0.35.0] — 2026-11-24
 
 A reviewer signs off several entities at once. On the served page, Space marks

@@ -1,0 +1,1 @@
+{"error": {"code": "invalid_schema", "message": "Invalid schema at ontology.entities: %WS%/.khub/ontology.yaml already declares the types as an Ossie ontology; a workspace declares its types in one form"}}

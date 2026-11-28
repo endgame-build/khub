@@ -74,6 +74,30 @@ func RawLinkMLSmuggled(type_, construct, location string) *Located {
 	}
 }
 
+// UnknownOssieConstruct is `raw_linkml_smuggled` for an Ossie document. It
+// names a key the specification version khub reads does not define there.
+func UnknownOssieConstruct(type_, construct, version, location string) *Located {
+	return &Located{
+		Code:    "raw_linkml_smuggled",
+		Message: fmt.Sprintf("Unknown construct '%s' (not Ossie %s) at %s", construct, version, location),
+		Type:    type_,
+		Target:  construct,
+	}
+}
+
+// SchemaVersionUnsupported is `schema_version_unsupported`. An Ossie document
+// states a specification version this khub does not read.
+//
+// got is "" when the document states none.
+func SchemaVersionUnsupported(file, got, want string) *Located {
+	message := fmt.Sprintf("Schema file %s is Ossie version '%s', and this khub reads %s. "+
+		"Use the khub version that reads '%s'", file, got, want, got)
+	if got == "" {
+		message = fmt.Sprintf("Schema file %s states no Ossie version; add `version: %s`", file, want)
+	}
+	return &Located{Code: "schema_version_unsupported", Message: message, Target: got}
+}
+
 // DuplicateType is `duplicate_type`: a type declared more than once.
 func DuplicateType(type_ string) *Located {
 	return &Located{Code: "duplicate_type", Message: fmt.Sprintf("Duplicate type '%s'", type_), Type: type_}

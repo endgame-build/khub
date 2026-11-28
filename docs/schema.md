@@ -74,6 +74,77 @@ storage:
   project: { layout: folder, path: projects }   # projects/{slug}/_index.md
 ```
 
+## An Apache Ossie ontology as the domain layer
+
+`ontology.yaml` may instead be an [Apache Ossie](https://github.com/apache/ossie) ontology document, version `0.3.0.dev0`. khub tells the two forms apart by the `ontology` key. A list of concepts is Ossie, and a mapping with `entities` is khub's vocabulary. A workspace declares its types in one form, in one document. `policy.yaml` and `storage.yaml` are the same in both cases, and so is the resolved schema every command reads.
+
+```yaml
+version: 0.3.0.dev0
+name: demo
+ontology:
+  - concept: Trigger
+    type: ValueType
+    extends: [String]
+    requires:
+      - Trigger IN ('human', 'scheduled')
+  - concept: use-case
+    type: EntityType
+    requires:
+      - '"use-case".trigger'
+    relationships:
+      - name: trigger
+        roles: [{ concept: Trigger }]
+        multiplicity: ManyToOne
+        verbalizes: ['{use-case} is triggered by {Trigger}']
+      - name: served_by
+        roles: [{ concept: component }]
+        verbalizes: ['{use-case} is served by {component}']
+        annotations:
+          khub: { inverse: serves }
+    annotations:
+      khub: { when: someone describes what a user does end to end }
+```
+
+khub reads a profile of Ossie:
+
+| Ossie | khub reads it as |
+|---|---|
+| `concept` with `type: EntityType` | a type |
+| `concept` with `type: ValueType` | a named value type. It gives an attribute its scalar type through `extends` (`String` is `text`, `Integer`, `Decimal` and `Float` are `number`, `Date`, `DateTime` and `Boolean` are `date`, `datetime` and `bool`), an `enum` through `requires: X IN ('a', 'b')` and a `pattern` through `requires: REGEXP_LIKE(X, '…')` |
+| relationship with one role played by a value type | an attribute. `multiplicity: ManyToOne` or `OneToOne` makes it a scalar. Without a multiplicity it is a `list`, with `items` unless the role is `String` |
+| relationship with one role played by an entity type | a relation to that type. Without a multiplicity it is `many` |
+| relationship with one role played by `Any` | a relation `to: any` |
+| `requires: 'concept.name'` on the concept | `required` on that attribute or relation. It may name a base attribute the type does not redeclare. A name that matches nothing on the concept is refused (`invalid_schema`), and so is a base relation, which the type redeclares to require |
+
+khub's own facets sit under `annotations.khub`, which Ossie leaves open:
+
+| Where | Key | Meaning |
+|---|---|---|
+| concept | `when` | the capture cue |
+| concept | `optional: [name, …]` | `required: false` over a base attribute |
+| relationship | `attribute: { type, fields, items, … }` | the relationship is an attribute with this declaration, in the grammar of `attributes:` above. It is how an `object`, or a `list` with declared `items`, is written |
+| relationship | `default` | an attribute's default |
+| relationship | `to: [a, b]` | the types an `Any` role accepts, a union edge |
+| relationship | `inverse`, `acyclic` | as on a relation above |
+| document | `version` | a preset's own version. The top-level `version` is the Ossie specification's |
+
+A regular identifier in a rule matches without regard to case, and a double-quoted one matches exactly, so a name with a hyphen is written `"use-case"`. A pattern keeps khub's semantics, so the whole value must match.
+
+Any other construct stays in the file as written and is not acted on:
+
+- a rule in another form, and a rule declared on the document or on a relationship
+- `derived_by` anywhere, and `extends` and `identify_by` on an entity type
+- a value type's supertypes after the first
+- a relationship on a value type, and a relationship with no further role or with more than one
+- a presence rule that names one of those relationships, or any relationship of a concept that has a supertype
+
+What khub refuses:
+
+- A key the Ossie specification does not define, and an unknown key under any `annotations.khub`, are `raw_linkml_smuggled`. Other annotation keys belong to other tools and are left alone.
+- A concept declared twice, or named like a built-in, is `duplicate_type`.
+- A document that states another specification version, or none, is `schema_version_unsupported`.
+- A value type that extends no value type, a relationship declared twice on a concept, a base attribute redeclared as a relation (or the reverse), and a pattern RE2 cannot compile are `invalid_schema`.
+
 ## Storage config (`storage.yaml`)
 
 Per type, keyed by the type's name. khub reads these directly.
@@ -109,7 +180,7 @@ storage:
 
 `.khub/ignore` lists paths no scan reads, so an example corpus or test fixtures that declare a known `type` stay out of the graph: never an entity, a stray, or a misplaced finding. One pattern per line, a subset of gitignore:
 
-```
+```gitignore
 # a directory, anchored at the workspace root
 docs/examples/
 # a file at the root
@@ -141,6 +212,7 @@ Per type, keyed by the type's name — what `check` demands of it in *this* work
   policy:
     meeting: { retention: { days: 90, no_outbound: true } }   # a meeting that recorded nothing, after a quarter
   ```
+
 - `waive` — per-entity exemptions from `check`, each with the reason it is accepted. Keyed by the entity's slug, then by the `check` bucket it waives: `incomplete`, `orphans`, `dangling`, `body_shape` or `thin` — the findings that belong to one entity. A reason is required and may not be blank; any other bucket, a reason that is not a string, an entity naming no bucket (`x: {}` or `x:`), or an empty key (a plain `null:` or `~:`) is an `invalid_schema` refusal. Quote a slug YAML would read as something else — `'2024':`, `'0x10':`, `'true':` — or it is read as a number or boolean and turned back into text (`0x10:` is the slug `16`), and the waiver comes back stale.
 
   ```yaml
@@ -166,7 +238,7 @@ A cue is **pure domain language — never a file path**. For a singleton (edited
 
 A minted id is `<prefix>-<YYYY-MM-DD>-<slug>`, with the prefix and the date each declared per type and each optional:
 
-```
+```text
 <prefix>-<slug>                when the type declares id_prefix
 <prefix>-<YYYY-MM-DD>-<slug>   … and id_date: true
 <slug>                         when it declares neither
