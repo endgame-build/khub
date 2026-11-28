@@ -23,6 +23,11 @@
   `pattern`s and template `{pattern:}` rules are author-supplied and run over
   untrusted values; stdlib `regexp` matches in linear time, so no timeout is
   needed. Do not add a lookaround-capable engine to win syntax back.
+- **santhosh-tekuri/jsonschema** is a test oracle. `internal/ossie/ossietest`
+  validates what khub writes against the vendored Apache Ossie JSON Schemas,
+  and depguard keeps both the library and that package out of every non-test
+  file, so the binary never links it. khub's own reader stays the hand-written
+  walk in `internal/schema`.
 - `os.Root` (Go 1.24+) confines workspace storage operations and resists path
   swaps. Keep the explicit schema path checks and symlink refusals around it.
 
