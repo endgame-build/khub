@@ -175,6 +175,8 @@ jobs:
           - { target: FuzzMigrateIdempotent, pkg: internal/migrate }
           - { target: FuzzImportRead, pkg: internal/okfimport }
           - { target: FuzzTranslateRoundTrip, pkg: internal/schema }
+          - { target: FuzzProjectRoundTrip, pkg: internal/ossie }
+          - { target: FuzzModelImportRead, pkg: internal/entity }
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

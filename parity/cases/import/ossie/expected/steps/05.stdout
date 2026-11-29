@@ -1,0 +1,1 @@
+{"id": "metric/shipped", "type": "metric", "slug": "shipped", "path": "semantic.yaml", "frontmatter": {"expression": {"sql": "COUNT(shipments.id) + COUNT(ghosts.id)"}, "computed_over": ["shipments"], "status": "draft", "generated": {"by": "khub", "at": "2026-01-15T00:00:00Z"}, "type": "metric"}, "body": "", "locator": "semantic.yaml#metrics/shipped", "trust": "unverified"}

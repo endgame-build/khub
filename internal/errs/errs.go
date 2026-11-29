@@ -900,6 +900,17 @@ func ImportTypeMapInvalid(file, why string) *Located {
 	}
 }
 
+// ImportModelUnreadable is `import_model_unreadable`: the file `import --ossie`
+// names is not a semantic model khub reads.
+func ImportModelUnreadable(file, why string) *Located {
+	file = filepath.ToSlash(file)
+	return &Located{
+		Code:    "import_model_unreadable",
+		Message: fmt.Sprintf("Model %s %s. Pass an Apache Ossie semantic model file", file, why),
+		Target:  file,
+	}
+}
+
 // QuarantineTaken is `quarantine_taken`: an imported concept already carries
 // a key import must write (`okf_verified`, `okf_type`, `okf_unresolved`), so
 // what import quarantines there (what) would overwrite it.

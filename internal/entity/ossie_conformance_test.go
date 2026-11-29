@@ -59,4 +59,8 @@ func TestOssieModelStaysValid(t *testing.T) {
 	must("add a join", err)
 	_, err = Delete(root, "metric/order_count", true, false)
 	must("remove", err)
+	input := filepath.Join(t.TempDir(), "upstream.yaml")
+	writeFile(t, input, upstreamModel)
+	_, err = ImportModel(root, input, "", false)
+	must("import", err)
 }

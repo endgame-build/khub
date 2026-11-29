@@ -270,6 +270,7 @@ error_codes:
 - illegal_predicate
 - import_bundle_overlaps
 - import_bundle_unreadable
+- import_model_unreadable
 - import_type_map_invalid
 - inbound_edge_refusal
 - internal_path_error

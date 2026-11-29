@@ -39,7 +39,7 @@ Commands:
   recent  List entities touched within the window, newest first: khub recent [--days N].
   reindex  Regenerate the OKF index.md from the graph: khub reindex [--dry-run | --check].
   export  Write the workspace as an OKF 0.2 bundle: khub export --okf DIR.
-  import  Read an OKF bundle into the workspace as drafts: khub import --okf DIR.
+  import  Read an OKF bundle or an Ossie semantic model: khub import --okf DIR | --ossie FILE.
   viz  Render the typed graph to a self-contained Cytoscape HTML: khub viz [--out F] [--open] [--type T] [--aspect A].
   serve  Serve a read-only graph view on loopback: khub serve [--port 7777] [--aspect A].
   backfill  Backfill missing dates and frontmatter: khub backfill [--type T] [--infer-type] [--dry-run].
@@ -538,14 +538,17 @@ Options:
 $ khub import --help
 Usage: khub import [OPTIONS]
 
-Read an OKF bundle into the workspace as drafts: khub import --okf DIR.
+Read an OKF bundle or an Ossie semantic model: khub import --okf DIR | --ossie FILE.
 
 Every `.md` concept in the bundle except index.md and log.md lands as a draft in the type its `type` names, matched by name or slug, or mapped with --type-map. Frontmatter is kept as written, unknown keys included. The id is the type's scheme around the file's stem, as add mints one, with the stem kept in `aliases` unless another entity already answers to it. The bundle's `verified` is kept as `okf_verified` and never counted, and a relation value nothing answers to is kept in `okf_unresolved`; a concept already carrying the key import writes is skipped. A link to another imported concept becomes a `references` edge; export's `# Related` section is read back into relations. A concept that cannot land is skipped and reported. The concepts that land are written all or none, and nothing is written to the bundle.
 
+--ossie merges an Apache Ossie semantic model into the workspace's, item by item and by name within each list. A new item lands as a draft; an existing item takes the model's keys and keeps khub's fields; an item the model does not hold stays. A join whose datasets are missing is skipped, and each metric's expression links the datasets it names. The model is written all or none.
+
 Options:
-  --okf <str>  The bundle directory to read (required).
+  --okf <str>  The OKF bundle directory to read.
+  --ossie <str>  The Apache Ossie semantic model file to merge.
   --type-map <str>  A YAML file mapping OKF types to this workspace's types.
-  --by <str>  Who `generated.by` records on a concept that has no `generated`. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who `generated.by` records on a concept or item that has no `generated`. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
   --dry-run  Plan the import and write nothing.
   --format <str>  text or json (every imported and skipped concept). [default: text]
   --help  Show this message and exit.

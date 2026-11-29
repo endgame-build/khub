@@ -398,6 +398,59 @@ func unqualify(list, k string, v any) any {
 	return s
 }
 
+// Merge is incoming as the item of list that replaces existing, or nil for a
+// new item: every key of incoming, and khub's entry from existing, never from
+// incoming. ignored reports that incoming held a khub entry, which is dropped.
+// A khub field that the merged item also carries as its own key refuses.
+func Merge(list string, existing, incoming *omap.Map) (*omap.Map, bool, error) {
+	var kept any
+	if existing != nil {
+		v, _ := existing.Get("nonportable_extensions")
+		exts, _ := v.([]any)
+		for _, e := range exts {
+			if isKhub(e) {
+				kept = e
+			}
+		}
+	}
+	out, ignored := omap.New(), false
+	for _, k := range incoming.Keys() {
+		v, _ := incoming.Get(k)
+		if k != "nonportable_extensions" {
+			out.Set(k, v)
+			continue
+		}
+		in, _ := v.([]any)
+		var exts []any
+		for _, e := range in {
+			if isKhub(e) {
+				ignored = true
+				continue
+			}
+			exts = append(exts, e)
+		}
+		if kept != nil {
+			exts, kept = append(exts, kept), nil
+		}
+		if len(exts) > 0 {
+			out.Set(k, exts)
+		}
+	}
+	if kept != nil {
+		out.Set("nonportable_extensions", []any{kept})
+	}
+	return out, ignored, checkBlock(list, out)
+}
+
+func isKhub(e any) bool {
+	ext, ok := e.(*omap.Map)
+	if !ok {
+		return false
+	}
+	vn, _ := ext.Get("vendor_name")
+	return vn == Vendor
+}
+
 func has(m *omap.Map, k string) bool {
 	_, ok := m.Get(k)
 	return ok

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
@@ -32,6 +33,7 @@ type Doc struct {
 	model *omap.Map
 	name  string
 	lists map[string]*list
+	seed  *omap.Map // the root a new model takes, set by Adopt
 }
 
 // list is one list of an Ossie model as rows, with the items they came from.
@@ -94,6 +96,20 @@ func (d *Doc) Rows(rtype *schema.ResolvedType) *omap.Map {
 	return l.rows
 }
 
+// Item is the item named slug in rtype's list as the file holds it, or nil.
+func (d *Doc) Item(rtype *schema.ResolvedType, slug string) *omap.Map {
+	d.Rows(rtype)
+	return d.lists[rtype.Storage.Rows].prior[slug]
+}
+
+// Adopt gives a model the file does not hold yet the root of from: its name,
+// description, ai_context and extensions. A model the file holds keeps its own.
+func (d *Doc) Adopt(from *omap.Map) {
+	if d.format == "ossie" && d.model == nil {
+		d.seed = from
+	}
+}
+
 // Text is the file as it was loaded.
 func (d *Doc) Text() string { return d.text }
 
@@ -114,13 +130,22 @@ func (d *Doc) Render(renames ...canon.Rename) (text string, reemitted bool, err 
 }
 
 // renderModel writes each list read back into the model, items in row order.
-// A new file opens with the version and the file's name. A model holds a
+// A new file opens with the version and the file's name, then the root Adopt
+// gave it. A model holds a
 // dataset before anything else: a join or a metric names datasets.
 func (d *Doc) renderModel() (string, bool, error) {
 	out := omap.New()
 	if d.model == nil {
 		out.Set("version", ossie.Version)
 		out.Set("name", d.name)
+		if d.seed != nil {
+			for _, k := range d.seed.Keys() {
+				if _, read := d.lists[k]; k != "version" && (read || !slices.Contains(ossie.Lists, k)) {
+					v, _ := d.seed.Get(k)
+					out.Set(k, v)
+				}
+			}
+		}
 	} else {
 		for _, k := range d.model.Keys() {
 			v, _ := d.model.Get(k)
