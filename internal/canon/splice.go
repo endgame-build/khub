@@ -1249,17 +1249,19 @@ func matchedItems(h, w []any) bool {
 }
 
 // listPair returns the two lists of mappings at one key when they match item
-// for item, so a pass can recurse into each item.
+// for item, so a pass can recurse into each item. Items want appends after
+// have's are left out, so edits inside the existing items splice beside the
+// append that places them.
 func listPair(hv, wv any, items bool) ([]any, []any, bool) {
 	if !items {
 		return nil, nil, false
 	}
 	h, hok := hv.([]any)
 	w, wok := wv.([]any)
-	if !hok || !wok || !matchedItems(h, w) {
+	if !hok || !wok || len(w) < len(h) || !matchedItems(h, w[:len(h)]) {
 		return nil, nil, false
 	}
-	return h, w, true
+	return h, w[:len(h)], true
 }
 
 // holdsItemMark reports whether any mapping key in v holds itemMark.

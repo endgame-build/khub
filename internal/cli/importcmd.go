@@ -45,7 +45,7 @@ func registerImport(root *cobra.Command) {
 				return Emit(importPayload(filepath.ToSlash(okf), res, dryRun), format, func() {
 					verb := "Imported"
 					if dryRun {
-						fmt.Println("dry run — planned outcomes; workspace unchanged")
+						fmt.Println(dryRunNote)
 						verb = "Would import"
 					}
 					// Concept ids and parser messages come from the bundle, which
@@ -150,7 +150,7 @@ func importModel(format, file, by string, dryRun bool) error {
 		return Emit(modelPayload(filepath.ToSlash(file), res, dryRun), format, func() {
 			verb := "Imported"
 			if dryRun {
-				fmt.Println("dry run — planned outcomes; workspace unchanged")
+				fmt.Println(dryRunNote)
 				verb = "Would import"
 			}
 			count := map[string]int{}
@@ -165,6 +165,9 @@ func importModel(format, file, by string, dryRun bool) error {
 				fmt.Printf("  skipped %s %s (%s): %s\n", s.Kind, printable(s.Name), s.Reason, printable(s.Message))
 			}
 			for _, it := range res.Items {
+				if len(it.Changed) > 0 {
+					fmt.Printf("  replaced in %s: %s\n", printable(it.ID), printable(strings.Join(it.Changed, ", ")))
+				}
 				if it.KhubIgnored {
 					fmt.Printf("  ignored the KHUB entry of %s\n", printable(it.ID))
 				}
@@ -190,6 +193,11 @@ func modelPayload(file string, res *entity.ModelImport, dryRun bool) *omap.Map {
 		rec.Set("name", it.Name)
 		rec.Set("id", it.ID)
 		rec.Set("action", it.Action)
+		changed := make([]any, 0, len(it.Changed))
+		for _, k := range it.Changed {
+			changed = append(changed, k)
+		}
+		rec.Set("changed", changed)
 		rec.Set("khub_ignored", it.KhubIgnored)
 		items = append(items, rec)
 	}
@@ -212,6 +220,9 @@ func modelPayload(file string, res *entity.ModelImport, dryRun bool) *omap.Map {
 	payload.Set("dry_run", dryRun)
 	return payload
 }
+
+// dryRunNote opens the human view of a write verb's --dry-run.
+const dryRunNote = "dry run — planned outcomes; workspace unchanged"
 
 // printable drops control characters, so text from an untrusted bundle cannot
 // steer the terminal.

@@ -3,6 +3,7 @@ package ossie
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,8 +15,15 @@ import (
 // nonportable_extensions, where khub keeps every field Ossie has no key for.
 const Vendor = "KHUB"
 
+// Datasets, Metrics and Relationships name the lists of a semantic model.
+const (
+	Datasets      = "datasets"
+	Metrics       = "metrics"
+	Relationships = "relationships"
+)
+
 // Lists are the lists of a semantic model whose items khub reads as entities.
-var Lists = []string{"datasets", "metrics", "relationships"}
+var Lists = []string{Datasets, Metrics, Relationships}
 
 // ModelKeys are the keys a semantic model document may hold, in the order the
 // specification lists them.
@@ -25,14 +33,17 @@ var ModelKeys = []string{"version", "name", "description", "ai_context", "datase
 // specification lists them. A key outside them that an item already holds is
 // kept on it as written; khub writes none of its own there.
 var ItemKeys = map[string][]string{
-	"datasets":      {"name", "source", "primary_key", "unique_keys", "description", "ai_context", "fields", "metrics", "nonportable_extensions"},
-	"metrics":       {"name", "expression", "description", "datatype", "ai_context", "nonportable_extensions"},
-	"relationships": {"name", "from", "to", "from_columns", "to_columns", "ai_context", "nonportable_extensions"},
+	Datasets:      {"name", "source", "primary_key", "unique_keys", "description", "ai_context", "fields", "metrics", "nonportable_extensions"},
+	Metrics:       {"name", "expression", "description", "datatype", "ai_context", "nonportable_extensions"},
+	Relationships: {"name", "from", "to", "from_columns", "to_columns", "ai_context", "nonportable_extensions"},
 }
 
-// refKeys are the keys of an item that name another item by its name. khub
-// reads them as relations, whose values may carry a type qualifier.
-var refKeys = map[string][]string{"relationships": {"from", "to"}}
+// refKeys are the keys of an item that name a dataset by its name. khub reads
+// them as relations, whose values may carry a type qualifier.
+var refKeys = map[string][]string{Relationships: {"from", "to"}}
+
+// RefKeys are the keys of an item of list that name a dataset by its name.
+func RefKeys(list string) []string { return refKeys[list] }
 
 // CheckModel reports why a loaded document cannot be read as a semantic model,
 // or nil. It checks what khub relies on; the full specification is the
@@ -440,6 +451,70 @@ func Merge(list string, existing, incoming *omap.Map) (*omap.Map, bool, error) {
 		out.Set("nonportable_extensions", []any{kept})
 	}
 	return out, ignored, checkBlock(list, out)
+}
+
+// Template is the item a write of merged lays its record out against: prior's
+// keys in prior's order, then the keys merged adds, each holding merged's
+// value. Every key merged carries is then the item's own, even one Ossie does
+// not define, and an expression written as text stays text. prior's
+// extensions stay, so khub's entry keeps its place. prior may be nil.
+func Template(prior, merged *omap.Map) *omap.Map {
+	out := omap.New()
+	if prior != nil {
+		for _, k := range prior.Keys() {
+			v, _ := prior.Get(k)
+			if mv, ok := merged.Get(k); ok && k != "nonportable_extensions" {
+				v = mv
+			}
+			out.Set(k, v)
+		}
+	}
+	for _, k := range merged.Keys() {
+		if !has(out, k) {
+			v, _ := merged.Get(k)
+			out.Set(k, v)
+		}
+	}
+	return out
+}
+
+// Changed lists the keys whose value differs between prior and merged, khub's
+// entry aside: prior's keys in order, then the keys merged adds.
+func Changed(prior, merged *omap.Map) []string {
+	keys := slices.Clone(prior.Keys())
+	for _, k := range merged.Keys() {
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	var out []string
+	for _, k := range keys {
+		a, inA := prior.Get(k)
+		b, inB := merged.Get(k)
+		if k == "nonportable_extensions" {
+			a, b = othersOf(a), othersOf(b)
+			inA, inB = a != nil, b != nil
+		}
+		if inA != inB || !reflect.DeepEqual(a, b) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// othersOf is the entries of an extensions list that are not khub's, or nil.
+func othersOf(v any) any {
+	exts, _ := v.([]any)
+	var out []any
+	for _, e := range exts {
+		if !isKhub(e) {
+			out = append(out, e)
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	return out
 }
 
 func isKhub(e any) bool {

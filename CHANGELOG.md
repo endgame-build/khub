@@ -16,9 +16,10 @@ the three types, and `khub import --ossie` merges a model another tool wrote.
 ### Breaking
 
 - **An older khub cannot read a build-hub 0.8.0 workspace.** Its
-  `storage.yaml` names `format: ossie`, which khub before 0.37.0 refuses with
-  `invalid_schema`. Move everyone working in a repository to this version
-  together, as for 0.36.0.
+  `storage.yaml` gives the semantic types a `rows` key, which khub before
+  0.37.0 refuses with `raw_linkml_smuggled` (`Unknown construct 'rows'`).
+  Move everyone working in a repository to this version together, as for
+  0.36.0.
 
 ### Added
 
@@ -37,11 +38,14 @@ the three types, and `khub import --ossie` merges a model another tool wrote.
   as they were. A change to an item written as a flow mapping rewrites that
   item alone.
 - **`khub import --ossie <file>`** merges another tool's model into the
-  workspace's, by name within each list. A new item lands as a draft, an
-  existing item takes the model's keys and keeps khub's fields, and an item
-  the model does not hold stays. Each metric's SQL links the datasets it names
-  through the metric type's relation to datasets. `--dry-run` writes nothing.
-  A file that is not a model refuses with `import_model_unreadable`.
+  workspace's, by name within each list. A new item lands as a draft, and an
+  item the model does not hold stays. An existing item takes the model's keys
+  and keeps khub's fields, so an edit made in khub to one of those keys is
+  replaced; the report names the keys each update replaced (`changed`). Keys
+  the input carries stay on its items as written, even ones Ossie does not
+  define. Each metric's SQL links the datasets it names through the metric
+  type's relation to datasets. `--dry-run` writes nothing. A file that is not
+  a model refuses with `import_model_unreadable`.
 - **build-hub 0.8.0** declares `dataset`, `metric` and `join`, stored in
   `knowledge/semantic.yaml`; a metric names the datasets it is
   `computed_over`. `khub upgrade` brings an existing build-hub workspace to

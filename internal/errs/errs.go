@@ -900,6 +900,12 @@ func ImportTypeMapInvalid(file, why string) *Located {
 	}
 }
 
+// CannotRoundTrip is `malformed_entity` for a write to a collection file khub
+// cannot load, so cannot write back whole.
+func CannotRoundTrip(file, cause string) *Located {
+	return New("malformed_entity", fmt.Sprintf("Refusing to write %s: cannot round-trip it (%s)", file, cause))
+}
+
 // ImportModelUnreadable is `import_model_unreadable`: the file `import --ossie`
 // names is not a semantic model khub reads.
 func ImportModelUnreadable(file, why string) *Located {

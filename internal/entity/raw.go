@@ -2,7 +2,6 @@ package entity
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -450,8 +449,7 @@ func loadPending(root, path string, rtype *schema.ResolvedType) (pending, error)
 	}
 	doc, err := collection.Load(text, rtype)
 	if err != nil {
-		return w, errs.New("malformed_entity", fmt.Sprintf(
-			"Refusing to write %s: cannot round-trip it (%s)", filepath.Base(path), err.Error()))
+		return w, errs.CannotRoundTrip(filepath.Base(path), err.Error())
 	}
 	w.before, w.doc = text, doc
 	return w, nil

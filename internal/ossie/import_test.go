@@ -91,3 +91,41 @@ func TestQualifiedNames(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateKeepsPriorOrderAndTheInputsKeys(t *testing.T) {
+	prior := item("name", "orders", "description", "old", "source", "s",
+		"nonportable_extensions", []any{khubEntry("status", "stable")})
+	merged := item("name", "orders", "source", "t", "owner", "logistics", "description", "new",
+		"nonportable_extensions", []any{item("vendor_name", "ACME", "data", item())})
+	got := Template(prior, merged)
+	if want := []string{"name", "description", "source", "nonportable_extensions", "owner"}; !slices.Equal(got.Keys(), want) {
+		t.Errorf("keys = %v, want %v", got.Keys(), want)
+	}
+	if v, _ := got.Get("description"); v != "new" {
+		t.Errorf("description = %v, want merged's", v)
+	}
+	if v, _ := got.Get("nonportable_extensions"); !isKhub(v.([]any)[0]) {
+		t.Error("the template lost prior's extensions, which place khub's entry")
+	}
+	rec := item("source", "t", "owner", "logistics", "status", "draft")
+	back, err := Unproject(Datasets, "orders", rec, Template(nil, item("name", "orders", "source", "t", "owner", "logistics")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := back.Get("owner"); v != "logistics" {
+		t.Errorf("a new item's own key left the item: %v", back.Keys())
+	}
+}
+
+func TestChanged(t *testing.T) {
+	prior := item("name", "orders", "source", "s", "description", "d",
+		"nonportable_extensions", []any{khubEntry("status", "stable")})
+	merged := item("name", "orders", "source", "s", "primary_key", []any{"id"},
+		"nonportable_extensions", []any{khubEntry("status", "draft")})
+	if got, want := Changed(prior, merged), []string{"description", "primary_key"}; !slices.Equal(got, want) {
+		t.Errorf("Changed = %v, want %v", got, want)
+	}
+	if got := Changed(prior, prior); len(got) != 0 {
+		t.Errorf("an item changed against itself: %v", got)
+	}
+}

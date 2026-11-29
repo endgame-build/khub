@@ -4,13 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/ossie"
-	"github.com/endgame-build/khub/internal/ossie/ossietest"
 )
 
 const upstreamModel = `version: 0.3.0.dev0
@@ -44,6 +43,14 @@ metrics:
     expression: {sql: COUNT(shipments.id) + COUNT(ghosts.id)}
 `
 
+// looseModel is upstreamModel with what a tool may write beyond Ossie: a key
+// the specification does not define, a description on a join, and an
+// expression as text. Import keeps each where the input put it.
+var looseModel = strings.NewReplacer(
+	"    source: warehouse.shipments\n", "    source: warehouse.shipments\n    owner: logistics\n",
+	"    to: orders\n    from_columns: [order_id]", "    to: orders\n    description: Each shipment belongs to one order.\n    from_columns: [order_id]",
+).Replace(upstreamModel) + "  - name: late\n    expression: COUNT(shipments.late_at)\n"
+
 func TestImportModelMergesByName(t *testing.T) {
 	root := newWSFrom(t, "preset-semantic", "../../parity/corpus")
 	model := filepath.Join(root, "semantic.yaml")
@@ -53,7 +60,7 @@ func TestImportModelMergesByName(t *testing.T) {
 	}
 	writeFile(t, model, string(acme))
 	input := filepath.Join(t.TempDir(), "upstream.yaml")
-	writeFile(t, input, upstreamModel)
+	writeFile(t, input, looseModel)
 
 	dry, err := ImportModel(root, input, "", true)
 	if err != nil {
@@ -77,10 +84,13 @@ func TestImportModelMergesByName(t *testing.T) {
 		if it.ID == "dataset/shipments" && !it.KhubIgnored {
 			t.Error("the input's KHUB entry on shipments was not reported")
 		}
+		if it.ID == "dataset/orders" && !slices.Equal(it.Changed, []string{"source", "description", "ai_context", "fields"}) {
+			t.Errorf("orders changed %v", it.Changed)
+		}
 	}
 	want := map[string]string{
 		"dataset/orders": "updated", "dataset/shipments": "added", "join/shipments_to_orders": "added",
-		"metric/order_count": "updated", "metric/shipped": "added",
+		"metric/order_count": "updated", "metric/shipped": "added", "metric/late": "added",
 	}
 	for id, action := range want {
 		if got[id] != action {
@@ -94,14 +104,15 @@ func TestImportModelMergesByName(t *testing.T) {
 	if skipped["datasets/Customers"] != "name_taken" || skipped["relationships/ghost_join"] != "unresolved_target" {
 		t.Errorf("skipped = %v", skipped)
 	}
-	if res.LinkRelation != "computed_over" || res.LinksAdded != 2 {
-		t.Errorf("links: %q, %d added; want computed_over, 2", res.LinkRelation, res.LinksAdded)
+	if res.LinkRelation != "computed_over" || res.LinksAdded != 3 {
+		t.Errorf("links: %q, %d added; want computed_over, 3", res.LinkRelation, res.LinksAdded)
 	}
 
 	text := readFile(t, model)
 	for _, s := range []string{
-		"source: warehouse.orders", "rev: 3f9c2a41b07d", "# the datasets", "- name: revenue",
-		"- name: shipped", "status: draft",
+		"source: warehouse.orders", "rev: 3f9c2a41b07d", "# the datasets", "  # customers next\n", "- name: revenue",
+		"- name: shipped", "status: draft", "\n    owner: logistics\n", "\n    description: Each shipment belongs to one order.\n",
+		"\n    expression: COUNT(shipments.late_at)\n",
 	} {
 		if !strings.Contains(text, s) {
 			t.Errorf("the model lacks %q:\n%s", s, text)
@@ -112,22 +123,15 @@ func TestImportModelMergesByName(t *testing.T) {
 			t.Errorf("the model still holds %q:\n%s", s, text)
 		}
 	}
-	if n := strings.Count(text, "computed_over:"); n != 3 {
-		t.Errorf("%d metrics carry computed_over, want 3:\n%s", n, text)
+	if n := strings.Count(text, "computed_over:"); n != 4 {
+		t.Errorf("%d metrics carry computed_over, want 4:\n%s", n, text)
 	}
-	doc, _, err := canon.LoadDocMap(text, canon.Mode12)
-	if err != nil {
-		t.Fatal(err)
-	}
-	js, err := canon.EncodeDisk(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ossietest.Model(t, js)
-
 	again, err := ImportModel(root, input, "", false)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(again.Skipped) != len(res.Skipped) {
+		t.Errorf("a second import skipped %v", again.Skipped)
 	}
 	for _, it := range again.Items {
 		if it.Action != "unchanged" {
@@ -209,4 +213,22 @@ func FuzzModelImportRead(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestImportModelWithoutTypesSaysWhy(t *testing.T) {
+	root := newWSFrom(t, "preset-cells", "../../parity/corpus")
+	input := filepath.Join(t.TempDir(), "upstream.yaml")
+	writeFile(t, input, upstreamModel)
+	res, err := ImportModel(root, input, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 || res.LinkRelation != "" || res.LinkNote == "" {
+		t.Errorf("items %v, relation %q, note %q", res.Items, res.LinkRelation, res.LinkNote)
+	}
+	for _, s := range res.Skipped {
+		if s.Reason != "unmapped_kind" {
+			t.Errorf("%s/%s skipped as %s", s.Kind, s.Name, s.Reason)
+		}
+	}
 }

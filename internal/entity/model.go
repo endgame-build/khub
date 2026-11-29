@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -21,10 +20,12 @@ import (
 )
 
 // ModelItem is one item of an imported model that landed, or would land:
-// added as a draft, updated, or unchanged. KhubIgnored reports that the input
-// carried a khub entry, which import never reads.
+// added as a draft, updated, or unchanged. Changed lists the keys of an
+// existing item the model replaced, edits made in khub included. KhubIgnored
+// reports that the input carried a khub entry, which import never reads.
 type ModelItem struct {
 	Kind, Name, ID, Action string
+	Changed                []string
 	KhubIgnored            bool
 }
 
@@ -115,6 +116,7 @@ func importModel(root string, model *omap.Map, actor string, out sink) (*ModelIm
 			first = rt
 		}
 	}
+	res.LinkRelation, res.LinkNote = linkRelation(types)
 	if first == nil {
 		for _, list := range ossie.Lists {
 			for _, it := range itemsOf(model, list) {
@@ -140,11 +142,9 @@ func importModel(root string, model *omap.Map, actor string, out sink) (*ModelIm
 	}
 	doc, err := collection.Load(text, first)
 	if err != nil {
-		return nil, errs.New("malformed_entity", fmt.Sprintf(
-			"Refusing to write %s: cannot round-trip it (%s)", filepath.Base(path), err.Error()))
+		return nil, errs.CannotRoundTrip(filepath.Base(path), err.Error())
 	}
 	doc.Adopt(model)
-	res.LinkRelation, res.LinkNote = linkRelation(types)
 
 	for _, list := range ossie.Lists {
 		rtype := types[list]
@@ -178,29 +178,31 @@ func importModel(root string, model *omap.Map, actor string, out sink) (*ModelIm
 				skip("key_clash", err.Error())
 				continue
 			}
-			if missing := unresolvedRef(list, merged, doc, types["datasets"]); missing != "" {
+			if missing := unresolvedRef(list, merged, doc, types[ossie.Datasets]); missing != "" {
 				skip("unresolved_target", missing)
 				continue
 			}
 			_, rec := ossie.Project(merged)
 			added := 0
-			if list == "metrics" && res.LinkRelation != "" {
+			if list == ossie.Metrics && res.LinkRelation != "" {
 				expr, _ := merged.Get("expression")
-				added = addLinks(rec, res.LinkRelation, ossie.QualifiedNames(expr), doc, types["datasets"])
+				added = addLinks(rec, res.LinkRelation, ossie.QualifiedNames(expr), doc, types[ossie.Datasets])
 				res.LinksAdded += added
 			}
-			action := "added"
+			action, changed := "added", []string{}
 			if prior == nil {
 				rec.Set("status", values.StatusDraft)
 				stamp(rtype, rec, actor)
 			} else {
+				changed = append(changed, ossie.Changed(prior, merged)...)
 				action = "updated"
-				if back, err := ossie.Unproject(list, slug, rec, prior); err == nil && reflect.DeepEqual(back, prior) {
+				if len(changed) == 0 && added == 0 {
 					action = "unchanged"
 				}
 			}
 			rows.Set(slug, rec)
-			res.Items = append(res.Items, ModelItem{list, slug, rtype.Name + "/" + slug, action, ignored})
+			doc.Template(rtype, slug, ossie.Template(prior, merged))
+			res.Items = append(res.Items, ModelItem{list, slug, rtype.Name + "/" + slug, action, changed, ignored})
 		}
 	}
 
@@ -259,10 +261,7 @@ func newName(root string, resolved *schema.ResolvedSchema, idx *index.Index, rty
 // unresolvedRef says which reference of a relationship names no dataset, or
 // "". A name matches as Ossie compares names, without case.
 func unresolvedRef(list string, item *omap.Map, doc *collection.Doc, datasets *schema.ResolvedType) string {
-	if list != "relationships" {
-		return ""
-	}
-	for _, k := range []string{"from", "to"} {
+	for _, k := range ossie.RefKeys(list) {
 		v, _ := item.Get(k)
 		name := values.Str(v)
 		if datasets == nil || foldedKey(doc.Rows(datasets), name) == "" {
@@ -275,7 +274,7 @@ func unresolvedRef(list string, item *omap.Map, doc *collection.Doc, datasets *s
 // linkRelation is the one many relation from the metrics type to the datasets
 // type, or "" and why there is none to fill.
 func linkRelation(types map[string]*schema.ResolvedType) (string, string) {
-	metrics, datasets := types["metrics"], types["datasets"]
+	metrics, datasets := types[ossie.Metrics], types[ossie.Datasets]
 	if metrics == nil || datasets == nil {
 		return "", "no types store both metrics and datasets"
 	}

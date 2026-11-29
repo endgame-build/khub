@@ -90,7 +90,7 @@ func registerUpgrade(root *cobra.Command) {
 				payload := upgradePayload(result, wireStep, indexStep)
 				return Emit(payload, format, func() {
 					if dryRun {
-						fmt.Println("dry run — planned outcomes; workspace unchanged")
+						fmt.Println(dryRunNote)
 					}
 					wireChanges := 0
 					if wireStep.Result != nil {

@@ -96,10 +96,18 @@ func (d *Doc) Rows(rtype *schema.ResolvedType) *omap.Map {
 	return l.rows
 }
 
-// Item is the item named slug in rtype's list as the file holds it, or nil.
+// Item is the item named slug in rtype's list as the file holds it, or as
+// Template set it, or nil.
 func (d *Doc) Item(rtype *schema.ResolvedType, slug string) *omap.Map {
 	d.Rows(rtype)
 	return d.lists[rtype.Storage.Rows].prior[slug]
+}
+
+// Template sets the item the row named slug is written against, in place of
+// the item the file holds: where its keys go, and which are the item's own.
+func (d *Doc) Template(rtype *schema.ResolvedType, slug string, item *omap.Map) {
+	d.Rows(rtype)
+	d.lists[rtype.Storage.Rows].prior[slug] = item
 }
 
 // Adopt gives a model the file does not hold yet the root of from: its name,
@@ -131,8 +139,8 @@ func (d *Doc) Render(renames ...canon.Rename) (text string, reemitted bool, err 
 
 // renderModel writes each list read back into the model, items in row order.
 // A new file opens with the version and the file's name, then the root Adopt
-// gave it. A model holds a
-// dataset before anything else: a join or a metric names datasets.
+// gave it. A model holds a dataset before anything else: a join or a metric
+// names datasets.
 func (d *Doc) renderModel() (string, bool, error) {
 	out := omap.New()
 	if d.model == nil {
@@ -211,10 +219,10 @@ func RenderRow(rtype *schema.ResolvedType, slug string, row *omap.Map, text stri
 	if err != nil {
 		return "", err
 	}
-	d.Rows(rtype)
-	item, ok := d.lists[rtype.Storage.Rows].prior[slug]
-	if !ok {
-		return "", fmt.Errorf("no %s item named '%s'", rtype.Storage.Rows, slug)
+	item := d.Item(rtype, slug)
+	if item == nil {
+		return "", errs.New("malformed_entity", fmt.Sprintf(
+			"The model holds no %s item named '%s'", rtype.Storage.Rows, slug))
 	}
 	one := omap.New()
 	one.Set(rtype.Storage.Rows, []any{item})

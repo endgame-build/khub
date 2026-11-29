@@ -153,6 +153,28 @@ func TestSpliceItemAppend(t *testing.T) {
 	}
 }
 
+// An append to a list splices beside a key deleted from, and a key added to,
+// the items it already holds.
+func TestSpliceItemAppendBesideItemEdits(t *testing.T) {
+	want := loadModel(t)
+	item(t, want, "datasets", 0).Delete("description")
+	item(t, want, "datasets", 1).Set("description", "One row per customer.")
+	datasets, _ := want.Get("datasets")
+	fresh := omap.New()
+	fresh.Set("name", "refunds")
+	fresh.Set("source", "sales.public.refunds")
+	want.Set("datasets", append(datasets.([]any), fresh))
+	got := spliceModel(t, want)
+	exp := replaced(t,
+		"    description: One row per order.\n", "",
+		"    source: sales.public.customers\n",
+		"    source: sales.public.customers\n    description: One row per customer.\n"+
+			"  - name: refunds\n    source: sales.public.refunds\n")
+	if got != exp {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, exp)
+	}
+}
+
 // A key added to an item whose only key sits on its dash's line lands under
 // it, at the key's column.
 func TestSpliceItemKeyAddAfterDashLine(t *testing.T) {

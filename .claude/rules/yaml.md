@@ -108,8 +108,10 @@ go run ./parity/yamlgate parity/corpus     # T1c round-trip, T2 surgical edit, T
 go run ./parity/yamlgate/emit              # T3 emitter differential, both profiles
 ```
 
-CI fails on any diff, on a corpus that shrinks below 130 files, or on a T3 count
-below 1000. `parity/tools/gen_emit_cases.py` and `gen_load_cases.py` regenerate
+CI fails on any diff, on a corpus that shrinks below 130 files, on a T3 count
+below 1000, or on fewer than 312 T8 or 31 T9 splices. A splice that declines
+is skipped, not failed, so the floors catch the item splice going quiet.
+`parity/tools/gen_emit_cases.py` and `gen_load_cases.py` regenerate
 the corpora (they need `ruamel.yaml`; see `parity/tools/README.md`).
 
 ## Reference implementations

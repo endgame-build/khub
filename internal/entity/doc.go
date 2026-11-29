@@ -6,7 +6,6 @@ package entity
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"path/filepath"
 
@@ -137,9 +136,7 @@ func mutateCollection(
 	}
 	doc, loadErr := collection.Load(text, rtype)
 	if loadErr != nil {
-		return false, errs.New("malformed_entity", fmt.Sprintf(
-			"Refusing to write %s: cannot round-trip it (%s)",
-			filepath.Base(path), loadErr.Error()))
+		return false, errs.CannotRoundTrip(filepath.Base(path), loadErr.Error())
 	}
 	write, err := mutate(doc.Rows(rtype))
 	if err != nil {
