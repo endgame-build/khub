@@ -294,6 +294,7 @@ error_codes:
 - no_workspace
 - number_violation
 - os_error
+- ossie_needs_dataset
 - path_is_collection
 - path_not_entity
 - path_outside_workspace

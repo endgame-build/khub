@@ -172,7 +172,7 @@ func Run(root string, write Writer) (*Result, error) {
 		if rtype.Storage.Layout == schema.LayoutCollection {
 			if rel := rtype.CollectionRelpath(); !done[rel] {
 				done[rel] = true
-				if err := migrateCollection(root, rel, rtype, idx, res, write); err != nil {
+				if err := migrateCollection(root, rel, sharing(resolved, rel), idx, res, write); err != nil {
 					return nil, err
 				}
 			}
@@ -257,41 +257,61 @@ func migrateDoc(root, rel string, rtype *schema.ResolvedType, node index.Node, s
 	return nil
 }
 
-func migrateCollection(root, rel string, rtype *schema.ResolvedType, idx *index.Index, res *Result, write Writer) error {
+// sharing is every collection type stored in the file at rel, in schema order:
+// one for a slug-keyed collection, one per list for an Ossie model.
+func sharing(resolved *schema.ResolvedSchema, rel string) []*schema.ResolvedType {
+	var out []*schema.ResolvedType
+	for _, name := range resolved.Types.Keys() {
+		rt, _ := resolved.Types.Get(name)
+		if rt.Storage.Layout == schema.LayoutCollection && rt.CollectionRelpath() == rel {
+			out = append(out, rt)
+		}
+	}
+	return out
+}
+
+func migrateCollection(root, rel string, rtypes []*schema.ResolvedType, idx *index.Index, res *Result, write Writer) error {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	text, err := canon.ReadTextIn(root, path)
 	if err == nil {
 		var doc *collection.Doc
-		if doc, err = collection.Load(text, rtype); err == nil {
-			return migrateRows(root, rel, path, doc, rtype, idx, res, write)
+		if doc, err = collection.Load(text, rtypes[0]); err == nil {
+			return migrateRows(root, rel, path, doc, rtypes, idx, res, write)
 		}
 	}
 	res.Conflicts = append(res.Conflicts, unreadable("", rel, err))
 	return nil
 }
 
-func migrateRows(root, rel, path string, doc *collection.Doc, rtype *schema.ResolvedType, idx *index.Index, res *Result, write Writer) error {
-	rows := doc.Rows(rtype)
+func migrateRows(root, rel, path string, doc *collection.Doc, rtypes []*schema.ResolvedType, idx *index.Index, res *Result, write Writer) error {
 	var migrated []Entity
 	var renames []canon.Rename
-	for _, slug := range rows.Keys() {
-		node := index.Node{Type: rtype.Name, Slug: slug}
-		rowAny, _ := rows.Get(slug)
-		row, ok := rowAny.(*omap.Map)
-		if !ok || idx.Meta[node] == nil {
-			continue
+	for _, rtype := range rtypes {
+		rows := doc.Rows(rtype)
+		for _, slug := range rows.Keys() {
+			node := index.Node{Type: rtype.Name, Slug: slug}
+			rowAny, _ := rows.Get(slug)
+			row, ok := rowAny.(*omap.Map)
+			if !ok || idx.Meta[node] == nil {
+				continue
+			}
+			p := planEntity(rtype, row, idx.Meta[node], []string{slug})
+			if p.conflict != nil {
+				res.Conflicts = append(res.Conflicts, Conflict{node.ID(), rel, p.conflict.Field, p.conflict.Reason})
+				continue
+			}
+			if len(p.changes) == 0 {
+				continue
+			}
+			rows.Set(slug, p.meta)
+			if rtype.Storage.Rows == "" {
+				// A rename's path is [slug, field] in a slug-keyed file; an
+				// Ossie item's fields sit elsewhere, so there it is a delete
+				// and an add.
+				renames = append(renames, p.renames...)
+			}
+			migrated = append(migrated, Entity{node.ID(), rel, p.changes, false})
 		}
-		p := planEntity(rtype, row, idx.Meta[node], []string{slug})
-		if p.conflict != nil {
-			res.Conflicts = append(res.Conflicts, Conflict{node.ID(), rel, p.conflict.Field, p.conflict.Reason})
-			continue
-		}
-		if len(p.changes) == 0 {
-			continue
-		}
-		rows.Set(slug, p.meta)
-		renames = append(renames, p.renames...)
-		migrated = append(migrated, Entity{node.ID(), rel, p.changes, false})
 	}
 	if len(migrated) == 0 {
 		return nil
@@ -305,7 +325,7 @@ func migrateRows(root, rel, path string, doc *collection.Doc, rtype *schema.Reso
 	}
 	for i := range migrated {
 		// json and jsonl carry no comments, so their re-emit loses nothing.
-		migrated[i].Reemitted = reemitted && rtype.Storage.Fmt == "yaml"
+		migrated[i].Reemitted = reemitted && (rtypes[0].Storage.Fmt == "yaml" || rtypes[0].Storage.Fmt == "ossie")
 	}
 	res.Migrated = append(res.Migrated, migrated...)
 	return nil

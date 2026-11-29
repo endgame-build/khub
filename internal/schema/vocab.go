@@ -44,7 +44,10 @@ var layoutLiterals = []string{"file", "folder", "collection", "singleton"}
 // gjson is named in the grammar but undefined — rejected everywhere.
 var (
 	PerItem    = map[string]bool{"md": true, "json": true, "yaml": true}
-	Collection = map[string]bool{"json": true, "jsonl": true, "yaml": true}
+	Collection = map[string]bool{"json": true, "jsonl": true, "yaml": true, "ossie": true}
+
+	// OssieRows is the lists of an Ossie semantic model a type may read.
+	OssieRows = []string{"datasets", "metrics", "relationships"}
 )
 
 // IDPrefixPattern is schema_model.ID_PREFIX_RE: a prefix is a slug token — it
@@ -136,6 +139,9 @@ type TypeDecl struct {
 	// defaulted — an authored `format: md` on a collection is rejected where
 	// the default would derive from the path suffix.
 	FormatSet bool
+	// Rows is the list of an Ossie semantic model a `format: ossie` collection
+	// reads its rows from: datasets, metrics or relationships.
+	Rows string
 	// Singleton-only: `check` reports a missing required singleton.
 	Required bool
 	// Opt out of the orphan sweep (see schema_model.TypeDecl.orphan).
@@ -218,6 +224,28 @@ type SchemaFile struct {
 
 func declHas[V any](m *Ordered[V], k string) bool { return m != nil && m.Has(k) }
 
+// ossieStorage checks a `format: ossie` collection: an Ossie semantic model
+// is a YAML file, the type reads one of its lists, an item's `name` is its id,
+// and khub's own fields live in the item's `nonportable_extensions`.
+func (t *TypeDecl) ossieStorage(suffix string) error {
+	if suffix != "yaml" && suffix != "yml" {
+		return errors.New("a `format: ossie` collection needs a path to a .yaml or .yml model file")
+	}
+	if !slices.Contains(OssieRows, t.Rows) {
+		return fmt.Errorf("a `format: ossie` collection needs rows: %s", strings.Join(OssieRows, ", "))
+	}
+	if t.IDPrefix != nil || t.IDDate {
+		return errors.New("an Ossie item's id is its name; drop 'id_prefix' and 'id_date'")
+	}
+	for _, reserved := range []string{"name", "nonportable_extensions"} {
+		if declHas(t.Attributes, reserved) || declHas(t.Relations, reserved) {
+			return fmt.Errorf("'%s' is reserved on a `format: ossie` type "+
+				"(the item's id / khub's own block); rename the field", reserved)
+		}
+	}
+	return nil
+}
+
 // storageMatrix is the @model_validator(mode="after") of TypeDecl: it derives
 // the effective format (mutating Format) and rejects illegal layout×format
 // cells. Error messages are byte-exact ValueError strings; the vocabulary walk
@@ -267,7 +295,11 @@ func (t *TypeDecl) storageMatrix() error {
 			return fmt.Errorf("format '%s' is not a collection format; use json, jsonl, or yaml "+
 				"(md is per-item only)", fmtv)
 		}
-		if t.FormatSet && suffix != "" && suffix != fmtv {
+		if fmtv == "ossie" {
+			if err := t.ossieStorage(suffix); err != nil {
+				return err
+			}
+		} else if t.FormatSet && suffix != "" && suffix != fmtv {
 			return fmt.Errorf("path suffix '.%s' disagrees with format '%s'", suffix, fmtv)
 		}
 		t.Format = fmtv
@@ -282,6 +314,9 @@ func (t *TypeDecl) storageMatrix() error {
 			return fmt.Errorf("format '%s' is not supported for a file/folder layout; "+
 				"use md, json, or yaml (jsonl is collection-only, gjson is deferred)", t.Format)
 		}
+	}
+	if t.Rows != "" && t.Format != "ossie" {
+		return errors.New("'rows' applies only to a `format: ossie` collection; drop the key")
 	}
 	if err := t.parseTemplates(); err != nil {
 		return err
@@ -727,6 +762,13 @@ func applyStorageDecl(m *omap.Map, td *TypeDecl, loc []string, c *vocabCollector
 	}
 	td.IDDate = takeBool(m, "id_date", loc, c)
 	td.IDOrdinal = takeBool(m, "id_ordinal", loc, c)
+	if rv, has := m.Get("rows"); has {
+		if s, isStr := rv.(string); isStr {
+			td.Rows = s
+		} else {
+			c.add("string_type", at(loc, "rows"), msgString)
+		}
+	}
 	if tv, has := m.Get("template"); has && tv != nil {
 		switch x := tv.(type) {
 		case string:
@@ -746,7 +788,7 @@ func applyStorageDecl(m *omap.Map, td *TypeDecl, loc []string, c *vocabCollector
 			c.add("string_type", at(loc, "template"), msgString)
 		}
 	}
-	addExtras(m, loc, c, "layout", "path", "format", "id_prefix", "id_date", "id_ordinal", "template")
+	addExtras(m, loc, c, "layout", "path", "format", "id_prefix", "id_date", "id_ordinal", "template", "rows")
 }
 
 // storageDefaults fills the storage config of a type no storage layer named:

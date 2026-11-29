@@ -45,6 +45,8 @@ type StorageConfig struct {
 	Layout string
 	Path   *string // nil = not declared; the first template on a templated type
 	Fmt    string  // effective format (post storage-matrix derivation)
+	// Rows is the Ossie model list a `format: ossie` collection reads; "" else.
+	Rows string
 	// Templates is set on a templated `file` type: every path its entities
 	// may live at, in declared order. nil on every plain layout.
 	Templates []*PathTemplate
@@ -373,20 +375,28 @@ func (t *ResolvedType) CollectionRelpath() string {
 	return fmt.Sprintf("%s.%s", t.Name, t.Storage.Fmt)
 }
 
-// RowLocator is a collection row's address, `path#slug`, which every surface
-// prints; "" for a type stored one entity per file.
+// RowLocator is a collection row's address, which every surface prints:
+// `path#slug`, or `path#list/slug` for an item of an Ossie model, whose names
+// are unique only per list; "" for a type stored one entity per file.
 func (t *ResolvedType) RowLocator(slug string) string {
 	if t.Storage.Layout != LayoutCollection {
 		return ""
 	}
-	return t.CollectionRelpath() + "#" + slug
+	return t.CollectionRelpath() + "#" + t.rowKey(slug)
 }
 
 // RowConceptRelpath is where a collection row's concept lands in an exported
-// bundle: the collection file's path without its extension, then the slug.
+// bundle: the collection file's path without its extension, then the row.
 func (t *ResolvedType) RowConceptRelpath(slug string) string {
 	rel := t.CollectionRelpath()
-	return strings.TrimSuffix(rel, path.Ext(rel)) + "/" + slug + ".md"
+	return strings.TrimSuffix(rel, path.Ext(rel)) + "/" + t.rowKey(slug) + ".md"
+}
+
+func (t *ResolvedType) rowKey(slug string) string {
+	if t.Storage.Rows != "" {
+		return t.Storage.Rows + "/" + slug
+	}
+	return slug
 }
 
 // ResolvedSchema is all declared types, base merged in — ready for compile.

@@ -384,6 +384,14 @@ func validateResolved(resolved *ResolvedSchema) error {
 			t.Storage.Path = &normalized
 		}
 		for _, other := range types {
+			if t.Storage.Rows != "" || other.Storage.Rows != "" {
+				if err := ossieShare(t, other); err != nil {
+					return err
+				}
+				if t.Storage.Rows != "" && other.Storage.Rows != "" {
+					continue // the two read different lists of the one model file
+				}
+			}
 			if storageOverlap(t, other) {
 				if t.Storage.Layout == LayoutCollection && other.Storage.Layout == LayoutCollection {
 					return errs.CollectionPathCollision(normalized, []string{other.Name, t.Name})
@@ -476,6 +484,27 @@ func validateTemplated(name string, t *ResolvedType, earlier []*ResolvedType) er
 		if storageOverlap(t, other) {
 			return errs.New("invalid_schema", fmt.Sprintf("Storage paths for '%s' and '%s' overlap: %s, %s", other.Name, t.Name, other.StorageShape(), t.StorageShape()))
 		}
+	}
+	return nil
+}
+
+// ossieShare checks two types of which one or both read an Ossie semantic
+// model. A workspace holds one model, so every such type names the same file,
+// and each reads its own list of it.
+func ossieShare(a, b *ResolvedType) error {
+	if a.Storage.Rows == "" || b.Storage.Rows == "" {
+		return nil
+	}
+	ap, bp := a.CollectionRelpath(), b.CollectionRelpath()
+	if ap != bp {
+		return errs.New("invalid_schema", fmt.Sprintf(
+			"Types '%s' and '%s' read Ossie models at '%s' and '%s'; a workspace holds one semantic model, "+
+				"so give every `format: ossie` type the same path", b.Name, a.Name, bp, ap))
+	}
+	if a.Storage.Rows == b.Storage.Rows {
+		return errs.New("invalid_schema", fmt.Sprintf(
+			"Types '%s' and '%s' both read the %s of '%s'; each list of the model belongs to one type",
+			b.Name, a.Name, a.Storage.Rows, ap))
 	}
 	return nil
 }
@@ -660,7 +689,7 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 				name, rn, name))
 		}
 	}
-	storage := StorageConfig{Layout: decl.Layout, Path: decl.Path, Fmt: decl.Format, Templates: decl.Templates}
+	storage := StorageConfig{Layout: decl.Layout, Path: decl.Path, Fmt: decl.Format, Rows: decl.Rows, Templates: decl.Templates}
 	return &ResolvedType{
 		Name:        name,
 		Storage:     storage,

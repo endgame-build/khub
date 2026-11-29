@@ -1,0 +1,1 @@
+{"error": {"code": "invalid_schema", "message": "Invalid schema at storage.dataset: Value error, 'rows' applies only to a `format: ossie` collection; drop the key"}}

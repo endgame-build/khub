@@ -1,0 +1,382 @@
+package ossie
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/endgame-build/khub/internal/omap"
+)
+
+// Vendor is the vendor_name of khub's entry in an item's
+// nonportable_extensions, where khub keeps every field Ossie has no key for.
+const Vendor = "KHUB"
+
+// Lists are the lists of a semantic model whose items khub reads as entities.
+var Lists = []string{"datasets", "metrics", "relationships"}
+
+// ModelKeys are the keys a semantic model document may hold, in the order the
+// specification lists them.
+var ModelKeys = []string{"version", "name", "description", "ai_context", "datasets", "relationships", "metrics", "nonportable_extensions"}
+
+// ItemKeys are the keys an item of each list may hold, in the order the
+// specification lists them. An item is closed to any other key.
+var ItemKeys = map[string][]string{
+	"datasets":      {"name", "source", "primary_key", "unique_keys", "description", "ai_context", "fields", "metrics", "nonportable_extensions"},
+	"metrics":       {"name", "expression", "description", "datatype", "ai_context", "nonportable_extensions"},
+	"relationships": {"name", "from", "to", "from_columns", "to_columns", "ai_context", "nonportable_extensions"},
+}
+
+// refKeys are the keys of an item that name another item by its name. khub
+// reads them as relations, whose values may carry a type qualifier.
+var refKeys = map[string][]string{"relationships": {"from", "to"}}
+
+// CheckModel reports why a loaded document cannot be read as a semantic model,
+// or nil. It checks what khub relies on; the full specification is the
+// conformance test's.
+func CheckModel(doc *omap.Map) error {
+	if v, _ := doc.Get("version"); v != Version {
+		return fmt.Errorf("the model states version %v; this khub reads Ossie %s", v, Version)
+	}
+	for _, k := range doc.Keys() {
+		if !slices.Contains(ModelKeys, k) {
+			return fmt.Errorf("the model holds '%s', which Ossie %s does not define", k, Version)
+		}
+	}
+	for _, list := range Lists {
+		v, has := doc.Get(list)
+		if !has {
+			continue
+		}
+		items, ok := v.([]any)
+		if !ok {
+			return fmt.Errorf("'%s' is not a list", list)
+		}
+		seen := map[string]string{}
+		for i, it := range items {
+			item, ok := it.(*omap.Map)
+			if !ok {
+				return fmt.Errorf("%s[%d] is not a mapping", list, i)
+			}
+			name, err := itemName(item)
+			if err != nil {
+				return fmt.Errorf("%s[%d]: %w", list, i, err)
+			}
+			folded := strings.ToLower(name)
+			if prior, dup := seen[folded]; dup {
+				return fmt.Errorf("%s holds '%s' and '%s', one name to Ossie, which compares names without case", list, prior, name)
+			}
+			seen[folded] = name
+			if err := checkBlock(list, item); err != nil {
+				return fmt.Errorf("%s '%s': %w", list, name, err)
+			}
+		}
+	}
+	return nil
+}
+
+func itemName(item *omap.Map) (string, error) {
+	v, _ := item.Get("name")
+	name, ok := v.(string)
+	if !ok || name == "" {
+		return "", errors.New("it has no name")
+	}
+	if strings.ContainsAny(name, "/#") || strings.ContainsFunc(name, unicode.IsControl) {
+		return "", fmt.Errorf("its name '%s' holds '/', '#' or a control character, which khub's ids cannot", name)
+	}
+	return name, nil
+}
+
+// checkBlock checks khub's entry in an item: at most one, a mapping of data,
+// and no field that is also a key of the item.
+func checkBlock(list string, item *omap.Map) error {
+	v, has := item.Get("nonportable_extensions")
+	if !has {
+		return nil
+	}
+	exts, ok := v.([]any)
+	if !ok {
+		return errors.New("nonportable_extensions is not a list")
+	}
+	found := false
+	for _, e := range exts {
+		ext, ok := e.(*omap.Map)
+		if !ok {
+			return errors.New("an entry of nonportable_extensions is not a mapping")
+		}
+		if vn, _ := ext.Get("vendor_name"); vn != Vendor {
+			continue
+		}
+		if found {
+			return fmt.Errorf("it holds two %s entries", Vendor)
+		}
+		found = true
+		data, _ := ext.Get("data")
+		dm, ok := data.(*omap.Map)
+		if !ok {
+			return fmt.Errorf("its %s entry's data is not a mapping", Vendor)
+		}
+		for _, k := range dm.Keys() {
+			if k == "aliases" || slices.Contains(ItemKeys[list], k) {
+				return fmt.Errorf("its %s entry holds '%s', which the item itself carries", Vendor, k)
+			}
+		}
+	}
+	return nil
+}
+
+// Project turns an item of list into the record khub reads: its name is the
+// id, its keys stay as written, `ai_context.synonyms` reads as `aliases`, and
+// the data of khub's entry joins the record after them. Other vendors'
+// entries stay under nonportable_extensions.
+func Project(item *omap.Map) (string, *omap.Map) {
+	name, _ := item.Get("name")
+	rec := omap.New()
+	var lifted *omap.Map
+	for _, k := range item.Keys() {
+		v, _ := item.Get(k)
+		switch k {
+		case "name":
+		case "ai_context":
+			ai, isMap := v.(*omap.Map)
+			if !isMap {
+				rec.Set(k, v)
+				continue
+			}
+			rest := omap.New()
+			for _, ak := range ai.Keys() {
+				av, _ := ai.Get(ak)
+				if ak == "synonyms" {
+					rec.Set("aliases", av)
+					continue
+				}
+				rest.Set(ak, av)
+			}
+			if rest.Len() > 0 || !has(ai, "synonyms") {
+				rec.Set(k, rest)
+			}
+		case "nonportable_extensions":
+			var others []any
+			for _, e := range v.([]any) {
+				ext := e.(*omap.Map)
+				if vn, _ := ext.Get("vendor_name"); vn == Vendor {
+					data, _ := ext.Get("data")
+					lifted = data.(*omap.Map)
+					continue
+				}
+				others = append(others, ext)
+			}
+			if len(others) > 0 {
+				rec.Set(k, others)
+			}
+		default:
+			rec.Set(k, v)
+		}
+	}
+	if lifted != nil {
+		for _, k := range lifted.Keys() {
+			v, _ := lifted.Get(k)
+			rec.Set(k, v)
+		}
+	}
+	s, _ := name.(string)
+	return s, rec
+}
+
+// ErrAliasesOnText refuses aliases on an item whose ai_context is text, which
+// has nowhere to hold synonyms.
+var ErrAliasesOnText = errors.New("its ai_context is text, which holds no synonyms; " +
+	"write ai_context as a mapping to give it aliases")
+
+// Unproject writes rec back as an item of list named name, the inverse of
+// Project. prior is the item as the file holds it, or nil for a new item: a
+// key keeps the place it had, a key native to the item stays on it, even one
+// khub does not know, and every other field goes into khub's entry, which is
+// created at the end of the item and dropped when it would be empty.
+func Unproject(list, name string, rec, prior *omap.Map) (*omap.Map, error) {
+	if prior == nil {
+		prior = omap.New()
+	}
+	native := func(k string) bool {
+		return k == "aliases" || slices.Contains(ItemKeys[list], k) || has(prior, k)
+	}
+	data := omap.New()
+	for _, k := range rec.Keys() {
+		if !native(k) {
+			v, _ := rec.Get(k)
+			data.Set(k, v)
+		}
+	}
+	ai, hasAI, err := aiContext(rec, prior)
+	if err != nil {
+		return nil, err
+	}
+	exts := extensions(rec, prior, data)
+
+	out := omap.New()
+	set := func(k string) {
+		switch k {
+		case "name":
+			out.Set(k, name)
+		case "ai_context":
+			if hasAI {
+				out.Set(k, ai)
+			}
+		case "nonportable_extensions":
+			if len(exts) > 0 {
+				out.Set(k, exts)
+			}
+		default:
+			if v, has := rec.Get(k); has {
+				out.Set(k, expression(k, unqualify(list, k, v), prior))
+			}
+		}
+	}
+	order := slices.Clone(prior.Keys())
+	if !slices.Contains(order, "name") {
+		order = append([]string{"name"}, order...)
+	}
+	// Keys new to the item go after the ones it had, in the specification's
+	// order, with khub's entry last.
+	for _, k := range ItemKeys[list] {
+		if !slices.Contains(order, k) && k != "nonportable_extensions" {
+			order = append(order, k)
+		}
+	}
+	for _, k := range rec.Keys() {
+		if native(k) && k != "aliases" && !slices.Contains(order, k) {
+			order = append(order, k)
+		}
+	}
+	if !slices.Contains(order, "nonportable_extensions") {
+		order = append(order, "nonportable_extensions")
+	}
+	for _, k := range order {
+		set(k)
+	}
+	return out, nil
+}
+
+// aiContext rebuilds the item's ai_context from the record's, with its
+// aliases as synonyms where the item kept them, and whether it has one.
+func aiContext(rec, prior *omap.Map) (any, bool, error) {
+	ai, hasAI := rec.Get("ai_context")
+	aliases, hasAliases := rec.Get("aliases")
+	if !hasAliases || aliases == nil {
+		if !hasAI {
+			return nil, false, nil
+		}
+		return ai, true, nil
+	}
+	if _, isText := ai.(string); isText {
+		return nil, false, ErrAliasesOnText
+	}
+	rest, _ := ai.(*omap.Map)
+	if rest == nil {
+		rest = omap.New()
+	}
+	out := omap.New()
+	var priorKeys []string
+	if pm, ok := prior.Get("ai_context"); ok {
+		if m, isMap := pm.(*omap.Map); isMap {
+			priorKeys = m.Keys()
+		}
+	}
+	for _, k := range priorKeys {
+		if k == "synonyms" {
+			out.Set(k, aliases)
+		} else if v, has := rest.Get(k); has {
+			out.Set(k, v)
+		}
+	}
+	for _, k := range rest.Keys() {
+		if !has(out, k) {
+			v, _ := rest.Get(k)
+			out.Set(k, v)
+		}
+	}
+	if !has(out, "synonyms") {
+		out.Set("synonyms", aliases)
+	}
+	return out, true, nil
+}
+
+// extensions is the item's nonportable_extensions: other vendors' entries as
+// the record holds them, and khub's entry holding data, in the place it had.
+func extensions(rec, prior, data *omap.Map) []any {
+	var others []any
+	if v, ok := rec.Get("nonportable_extensions"); ok {
+		others, _ = v.([]any)
+	}
+	khub := func() *omap.Map {
+		e := omap.New()
+		e.Set("vendor_name", Vendor)
+		e.Set("data", data)
+		return e
+	}
+	var out []any
+	placed := false
+	if v, ok := prior.Get("nonportable_extensions"); ok {
+		pl, _ := v.([]any)
+		oi := 0
+		for _, e := range pl {
+			ext, _ := e.(*omap.Map)
+			if vn, _ := ext.Get("vendor_name"); vn == Vendor {
+				// An entry the item already had stays, even emptied, so an
+				// unchanged item reads back exactly as written.
+				out = append(out, khub())
+				placed = true
+				continue
+			}
+			if oi < len(others) {
+				out = append(out, others[oi])
+				oi++
+			}
+		}
+		out = append(out, others[oi:]...)
+	} else {
+		out = append(out, others...)
+	}
+	if !placed && data.Len() > 0 {
+		out = append(out, khub())
+	}
+	return out
+}
+
+// expression writes an `expression` given as text, as from a command line, as
+// the `{sql: …}` mapping Ossie reads. Text the item already held as text stays
+// as written.
+func expression(k string, v any, prior *omap.Map) any {
+	s, isText := v.(string)
+	if k != "expression" || !isText {
+		return v
+	}
+	if pv, had := prior.Get(k); had {
+		if _, wasText := pv.(string); wasText {
+			return v
+		}
+	}
+	m := omap.New()
+	m.Set("sql", s)
+	return m
+}
+
+// unqualify drops a type qualifier from a reference key's value: the model
+// names an item by its name alone.
+func unqualify(list, k string, v any) any {
+	s, ok := v.(string)
+	if !ok || !slices.Contains(refKeys[list], k) {
+		return v
+	}
+	if i := strings.LastIndexByte(s, '/'); i >= 0 {
+		return s[i+1:]
+	}
+	return s
+}
+
+func has(m *omap.Map, k string) bool {
+	_, ok := m.Get(k)
+	return ok
+}

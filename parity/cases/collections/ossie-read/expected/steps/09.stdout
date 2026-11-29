@@ -1,0 +1,1 @@
+{"error": {"code": "path_is_collection", "message": "'semantic.yaml' is an Ossie semantic model holding 4 entities: dataset/orders, dataset/customers, metric/revenue, join/orders_to_customers. Get one by id (khub get <id>) or list them (khub query --type <dataset|metric|join>)"}}

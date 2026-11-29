@@ -113,19 +113,15 @@ func DuplicateType(type_ string) *Located {
 }
 
 // CollectionPathCollision is two collection types resolving to one inventory
-// file. Accepting it broke three things at once: each type's `query` claimed
-// the other's rows, `check` saw both, and the write lock is keyed per TYPE
-// (.khub/generated/locks/<type>.lock) while the file is shared — so two
-// writers took different locks and could interleave on the same bytes. That
-// last one is why this is rejected at resolve time rather than reported by
-// `check`: by the time a report exists the file may already be torn.
+// file. A slug-keyed collection file has no way to say which type a row is, so
+// every type pointing at the file would claim every row. An Ossie semantic
+// model is the exception: its types read different lists of it.
 func CollectionPathCollision(relpath string, types []string) *Located {
 	return &Located{
 		Code: "collection_path_collision",
 		Message: fmt.Sprintf(
 			"Collection types %s all store at '%s'. Give each collection type its own "+
-				"path: rows are claimed by every type pointing at the file, and the write "+
-				"lock is keyed per type, so concurrent writes are not serialized.",
+				"path: every type pointing at the file would claim all of its rows.",
 			strings.Join(quoteAll(types), ", "), relpath),
 		Type: types[0],
 	}
@@ -563,6 +559,24 @@ func PathIsCollection(rel, type_ string, ids []string) *Located {
 			"Get one by id (khub get <id>) or list them (khub query --type %s)",
 			rel, type_, len(ids), noun, list, type_),
 		Type:   type_,
+		Target: rel,
+	}
+}
+
+// PathIsModel is `path_is_collection` for an Ossie semantic model, whose items
+// several types read, one list each.
+func PathIsModel(rel string, types, ids []string) *Located {
+	const shown = 10
+	list := strings.Join(ids, ", ")
+	if len(ids) > shown {
+		list = fmt.Sprintf("%s and %d more", strings.Join(ids[:shown], ", "), len(ids)-shown)
+	}
+	return &Located{
+		Code: "path_is_collection",
+		Message: fmt.Sprintf("'%s' is an Ossie semantic model holding %d entities: %s. "+
+			"Get one by id (khub get <id>) or list them (khub query --type <%s>)",
+			rel, len(ids), list, strings.Join(types, "|")),
+		Type:   types[0],
 		Target: rel,
 	}
 }

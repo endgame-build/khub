@@ -1,0 +1,1 @@
+{"error": {"code": "ossie_needs_dataset", "message": "An Ossie semantic model always holds at least one dataset. Add a dataset before the first join or metric; the last dataset cannot be removed"}}
