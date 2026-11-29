@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/collection"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/index"
@@ -64,10 +65,7 @@ func collectionFile(root string, rtype *schema.ResolvedType) string {
 // locator is the row address `path#slug` for a collection row; "" for per-item
 // layouts (Python's None).
 func locator(rtype *schema.ResolvedType, slug string) string {
-	if rtype.Storage.Layout != schema.LayoutCollection {
-		return ""
-	}
-	return rtype.CollectionRelpath() + "#" + slug
+	return rtype.RowLocator(slug)
 }
 
 // sink is where a write verb's publication goes. The real one writes through
@@ -137,28 +135,22 @@ func mutateCollection(
 	default:
 		return false, readErr
 	}
-	rows, loadErr := canon.LoadCollection(text, rtype.Storage.Fmt)
+	doc, loadErr := collection.Load(text, rtype)
 	if loadErr != nil {
 		return false, errs.New("malformed_entity", fmt.Sprintf(
 			"Refusing to write %s: cannot round-trip it (%s)",
 			filepath.Base(path), loadErr.Error()))
 	}
-	write, err := mutate(rows)
+	write, err := mutate(doc.Rows(rtype))
 	if err != nil {
 		return false, err
 	}
 	if !write { // no-op: leave the file untouched (no spurious rewrite)
 		return false, nil
 	}
-	// Comment-preserving write first: a hand-maintained yaml collection
-	// carries a header, inter-row and trailing comments that ruamel keeps
-	// across an edit (docs/collections-design.md). canon.ErrNoSplice means
-	// this particular change is not expressible in place — re-emit the whole
-	// file, which is byte-correct but drops the comments.
-	dumped, dumpErr := canon.SpliceCollection(text, rows, rtype.Storage.Fmt)
-	if errors.Is(dumpErr, canon.ErrNoSplice) {
-		dumped, dumpErr = canon.DumpCollection(rows, rtype.Storage.Fmt)
-	}
+	// A hand-maintained yaml collection carries a header, inter-row and
+	// trailing comments that survive an edit (docs/collections-design.md).
+	dumped, _, dumpErr := doc.Render()
 	if dumpErr != nil {
 		return false, dumpErr
 	}

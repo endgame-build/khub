@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/collection"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/omap"
@@ -462,10 +463,11 @@ func scanCollection(root string, rtype *schema.ResolvedType, collections map[str
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := canon.LoadCollection(text, rtype.Storage.Fmt)
+	doc, err := collection.Load(text, rtype)
 	if err != nil {
 		return nil, []string{cpath}, nil
 	}
+	rows := doc.Rows(rtype)
 	if collections != nil {
 		collections[rtype.Name] = rows
 	}

@@ -373,6 +373,22 @@ func (t *ResolvedType) CollectionRelpath() string {
 	return fmt.Sprintf("%s.%s", t.Name, t.Storage.Fmt)
 }
 
+// RowLocator is a collection row's address, `path#slug`, which every surface
+// prints; "" for a type stored one entity per file.
+func (t *ResolvedType) RowLocator(slug string) string {
+	if t.Storage.Layout != LayoutCollection {
+		return ""
+	}
+	return t.CollectionRelpath() + "#" + slug
+}
+
+// RowConceptRelpath is where a collection row's concept lands in an exported
+// bundle: the collection file's path without its extension, then the slug.
+func (t *ResolvedType) RowConceptRelpath(slug string) string {
+	rel := t.CollectionRelpath()
+	return strings.TrimSuffix(rel, path.Ext(rel)) + "/" + slug + ".md"
+}
+
 // ResolvedSchema is all declared types, base merged in — ready for compile.
 //
 // BaseAttributes/BaseRelations are the resolved base block, retained so the

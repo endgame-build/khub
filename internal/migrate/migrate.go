@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/collection"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
@@ -260,16 +261,17 @@ func migrateCollection(root, rel string, rtype *schema.ResolvedType, idx *index.
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	text, err := canon.ReadTextIn(root, path)
 	if err == nil {
-		var rows *omap.Map
-		if rows, err = canon.LoadCollection(text, rtype.Storage.Fmt); err == nil {
-			return migrateRows(root, rel, path, text, rows, rtype, idx, res, write)
+		var doc *collection.Doc
+		if doc, err = collection.Load(text, rtype); err == nil {
+			return migrateRows(root, rel, path, doc, rtype, idx, res, write)
 		}
 	}
 	res.Conflicts = append(res.Conflicts, unreadable("", rel, err))
 	return nil
 }
 
-func migrateRows(root, rel, path, text string, rows *omap.Map, rtype *schema.ResolvedType, idx *index.Index, res *Result, write Writer) error {
+func migrateRows(root, rel, path string, doc *collection.Doc, rtype *schema.ResolvedType, idx *index.Index, res *Result, write Writer) error {
+	rows := doc.Rows(rtype)
 	var migrated []Entity
 	var renames []canon.Rename
 	for _, slug := range rows.Keys() {
@@ -294,11 +296,7 @@ func migrateRows(root, rel, path, text string, rows *omap.Map, rtype *schema.Res
 	if len(migrated) == 0 {
 		return nil
 	}
-	out, err := canon.SpliceCollection(text, rows, rtype.Storage.Fmt, renames...)
-	reemitted := errors.Is(err, canon.ErrNoSplice)
-	if reemitted {
-		out, err = canon.DumpCollection(rows, rtype.Storage.Fmt)
-	}
+	out, reemitted, err := doc.Render(renames...)
 	if err != nil {
 		return err
 	}

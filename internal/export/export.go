@@ -163,7 +163,7 @@ func strayPaths(idx *index.Index, strays map[index.Node]bool) []string {
 			continue
 		}
 		if rtype, ok := idx.Resolved.Types.Get(node.Type); ok && rtype.Storage.Layout == schema.LayoutCollection {
-			out = append(out, rtype.CollectionRelpath()+"#"+node.Slug)
+			out = append(out, rtype.RowLocator(node.Slug))
 		}
 	}
 	sort.Strings(out)
@@ -332,8 +332,7 @@ func writeAll(root string, files []file) error {
 // conceptPath is where node's concept lives in the bundle.
 func conceptPath(rtype *schema.ResolvedType, idx *index.Index, node index.Node) (string, bool) {
 	if rtype.Storage.Layout == schema.LayoutCollection {
-		rel := rtype.CollectionRelpath()
-		return strings.TrimSuffix(rel, path.Ext(rel)) + "/" + node.Slug + ".md", true
+		return rtype.RowConceptRelpath(node.Slug), true
 	}
 	rel, ok := idx.Paths[node]
 	if !ok {

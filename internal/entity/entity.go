@@ -26,6 +26,7 @@ import (
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/clock"
+	"github.com/endgame-build/khub/internal/collection"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
@@ -550,7 +551,7 @@ func getView(root string, idx *index.Index, node index.Node) (*EntityView, error
 		if _, hasType := meta.Get("type"); !hasType {
 			meta.Set("type", node.Type) // the binding supplies it, as at scan
 		}
-		raw, err = canon.RenderRow(node.Slug, row, rtype.Storage.Fmt) // the row, never the file
+		raw, err = collection.RenderRow(rtype, node.Slug, row) // the row, never the file
 		if err != nil {
 			return nil, err
 		}

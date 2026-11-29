@@ -230,8 +230,8 @@ func inferTypes(root string, scanned *index.Index) (map[index.Node]bool, []Stray
 		rel := paths[node]
 		rtype, _ := scanned.Resolved.Types.Get(node.Type)
 		meta := scanned.Meta[node]
-		if rtype.Storage.Layout == schema.LayoutCollection {
-			rel += "#" + node.Slug
+		if loc := rtype.RowLocator(node.Slug); loc != "" {
+			rel = loc
 		}
 		reason, err := strayReason(root, rel, rtype, meta, claims[paths[node]])
 		if err != nil {
