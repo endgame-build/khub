@@ -107,7 +107,7 @@ What khub refuses:
 
 khub also reads a domain layer written in its own vocabulary. Four places use it:
 
-- **A workspace made by a khub older than 0.36.0.** Every command but [`khub upgrade`](cli.md#workspace) refuses it (`schema_needs_upgrade`), and `khub upgrade` converts it to Ossie. A workspace that declares types of its own converts with `khub upgrade --no-schema`, which keeps them; plain `khub upgrade` puts the shipped ontology in place, as it does for any workspace.
+- **A workspace made by a khub older than 0.36.0.** Other commands [refuse it](cli.md#failures) until [`khub upgrade`](cli.md#workspace) converts it to Ossie. A workspace that declares types of its own converts with `khub upgrade --no-schema`, which keeps them; plain `khub upgrade` puts the shipped ontology in place, as it does for any workspace.
 - **A preset given with `--preset-source`.** `khub init` translates it, so the workspace always gets an Ossie ontology.
 - **`annotations.khub.attribute`** in an Ossie ontology, which declares an object or a list's items in the attribute grammar below.
 - **The embedded base block.**

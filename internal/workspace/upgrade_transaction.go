@@ -54,7 +54,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	}
 	// Replacement upgrades can repair invalid current schemas. --no-schema
 	// still validates the preserved schema when preparing the candidate below.
-	old, oldErr := introspect.LoadSchemaForUpgrade(root)
+	old, oldErr := introspect.LoadSchemaAnyVocabulary(root)
 	// An ontology in an Ossie version this khub does not read was written by
 	// another khub. Replacing it would undo that binary's work, so the upgrade
 	// refuses and names the version.

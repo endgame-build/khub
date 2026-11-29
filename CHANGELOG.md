@@ -25,7 +25,8 @@ and so is every command's JSON apart from the two changes under Changed.
   in khub's own vocabulary, every command but `khub upgrade` exits 2 with
   `schema_needs_upgrade`, naming `khub upgrade` and, for a workspace with types
   of its own, `khub upgrade --no-schema`. `khub doctor` fails its schema check
-  with the same code.
+  with the same code. `khub init --force` still recreates a missing file, such
+  as `config.yaml`, so the upgrade can run.
 - **An older khub cannot read a converted workspace.** Every command refuses
   with `schema_error`, `Cannot parse schema: schema file …/.khub/ontology.yaml:
   'ontology' is not a mapping`, and its `upgrade` would put the old vocabulary

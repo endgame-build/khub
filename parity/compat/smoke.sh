@@ -23,16 +23,15 @@
 # reads. That half only reports. A miss prints WARN and never fails the run,
 # because a format change NEW makes is one OLD cannot read by design.
 #
-# Before the upgrade, NEW reads the raw OLD tree as it is — the common case,
-# a user who bumped the npm pin and never ran `upgrade`. When OLD knows
+# Before the upgrade, NEW reads a raw tree in Ossie as it is — the common
+# case, a user who bumped the npm pin and never ran `upgrade`. When OLD knows
 # `schema snapshot` (0.27 and later) it takes the snapshot, and NEW's
 # `schema diff` must then report nothing pending.
 #
 # A tree whose entities still carry the retired `draft` key predates OKF 0.2
-# and migrates. There the raw `validate` fails with errors that each name
-# `khub upgrade`, the upgrade rewrites exactly the entity files its
-# `migrated` names, and the schema diffs against OLD's snapshot print an
-# uncounted note, because the base block moved. The authoring vocabulary is
+# and migrates. The upgrade rewrites exactly the entity files its `migrated`
+# names, and the schema diff against OLD's snapshot prints an uncounted
+# note, because the base block moved. The authoring vocabulary is
 # read from the schema OLD resolves (build-hub 0.7.0 records an adr's choice
 # in `decision`), never from `--version`.
 #
@@ -191,21 +190,19 @@ backward() {
   local own_vocabulary=0
   grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml && own_vocabulary=1
   if [ "$own_vocabulary" = 1 ]; then
-    local reads=("validate" "check" "query" "get $ANCHOR --edges" "status") read
-    [ "$old_snapshot" = 1 ] && reads+=("schema diff")
-    for read in "${reads[@]}"; do
+    local calls=("validate" "check" "query" "get $ANCHOR --edges" "status") call
+    [ "$old_snapshot" = 1 ] && calls+=("schema diff")
+    for call in "${calls[@]}"; do
       # shellcheck disable=SC2086 # each entry is a command and its arguments
-      ok 2 "raw tree: $read refuses" "$NEW" $read --format json
-      jq_eq "raw tree: $read names khub upgrade" '.error.code' '"schema_needs_upgrade"'
+      ok 2 "raw tree: $call refuses" "$NEW" $call --format json
+      jq_eq "raw tree: $call refuses as schema_needs_upgrade" '.error.code' '"schema_needs_upgrade"'
+      jq_eq "raw tree: $call names khub upgrade" '.error.message|test("khub upgrade")' 'true'
     done
   else
-    if [ "$MIGRATES" = 1 ]; then
-      ok 1 "raw tree: validate fails on the legacy shapes" "$NEW" validate --format json
-      jq_eq "raw tree: every error names khub upgrade" '[.errors[]|select(.reason|test("khub upgrade")|not)]' '[]'
-    else
-      ok 0 "raw tree: validate" "$NEW" validate --format json
-      jq_eq "raw tree: no errors" '.errors' '[]'
-    fi
+    # Only a tree in khub's own vocabulary carries legacy entity shapes, so
+    # this tree's reads pass as written.
+    ok 0 "raw tree: validate" "$NEW" validate --format json
+    jq_eq "raw tree: no errors" '.errors' '[]'
     ok 0 "raw tree: check" "$NEW" check --format json
     jq_eq "raw tree: check passed" '.passed' 'true'
     ok 0 "raw tree: query" "$NEW" query --format json
@@ -215,11 +212,7 @@ backward() {
     ok 0 "raw tree: status" "$NEW" status --format json
     if [ "$old_snapshot" = 1 ]; then
       ok 0 "raw tree: schema diff against OLD's snapshot" "$NEW" schema diff --format json
-      if [ "$MIGRATES" = 1 ]; then
-        note "raw tree: base block moved, schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
-      else
-        jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
-      fi
+      jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
     fi
   fi
   [ -z "$(git status --porcelain)" ] && pass "reads moved nothing" || fail "a read moved files" "$(git status --porcelain)"

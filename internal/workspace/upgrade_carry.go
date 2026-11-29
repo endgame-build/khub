@@ -189,6 +189,6 @@ func resolves(ontology *omap.Map, docs map[string]*omap.Map) error {
 			return err
 		}
 	}
-	_, err = introspect.LoadSchemaForUpgrade(dir)
+	_, err = introspect.LoadSchemaAnyVocabulary(dir)
 	return err
 }

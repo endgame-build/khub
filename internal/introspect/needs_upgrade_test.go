@@ -43,18 +43,18 @@ func TestOwnVocabularyNeedsUpgrade(t *testing.T) {
 	if !errors.As(err, &located) || located.Code != "schema_needs_upgrade" {
 		t.Fatalf("LoadSchema on khub's own vocabulary: err = %v, want schema_needs_upgrade", err)
 	}
-	if _, _, err := LoadSchemaLayers(legacy); err == nil {
-		t.Fatal("LoadSchemaLayers read khub's own vocabulary")
+	if _, _, err := LoadSchemaLayers(legacy); !errors.As(err, &located) || located.Code != "schema_needs_upgrade" {
+		t.Fatalf("LoadSchemaLayers on khub's own vocabulary: err = %v, want schema_needs_upgrade", err)
 	}
-	if _, err := LoadSchemaForUpgrade(legacy); err != nil {
-		t.Fatalf("LoadSchemaForUpgrade on khub's own vocabulary: %v", err)
+	if _, err := LoadSchemaAnyVocabulary(legacy); err != nil {
+		t.Fatalf("LoadSchemaAnyVocabulary on khub's own vocabulary: %v", err)
 	}
 
 	ossie := workspaceFrom(t, "../../presets/build-hub")
 	if _, err := LoadSchema(ossie); err != nil {
 		t.Fatalf("LoadSchema on an Ossie ontology: %v", err)
 	}
-	if _, err := LoadSchemaForUpgrade(ossie); err != nil {
-		t.Fatalf("LoadSchemaForUpgrade on an Ossie ontology: %v", err)
+	if _, err := LoadSchemaAnyVocabulary(ossie); err != nil {
+		t.Fatalf("LoadSchemaAnyVocabulary on an Ossie ontology: %v", err)
 	}
 }

@@ -148,7 +148,7 @@ func readCurrent(root, path, content string) (current, error) {
 // directory would otherwise surface as a path khub built wrong.)
 //
 // The file is khub's own output and is compared, never parsed, so canon's cap
-// on parsed documents does not apply: a large workspace writes an index past it.
+// on parsed documents does not apply. A large workspace writes an index past it.
 func readIndex(root, path string) (string, error) {
 	info, err := fsio.Stat(root, path)
 	if err != nil {

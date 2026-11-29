@@ -104,8 +104,9 @@ thin, schema-introspecting adapter with zero per-type code.**
    khub's own vocabulary, which the embedded base and a workspace not yet
    upgraded are written in. Both produce the same declarations, and
    `ossie_write.go` translates the second into the first for `init` and
-   `upgrade`. A workspace in khub's own vocabulary is read only by `upgrade`
-   (`introspect.LoadSchemaForUpgrade`); every other command refuses it.
+   `upgrade`. A workspace in khub's own vocabulary is read only by `upgrade` and
+   `init` (`introspect.LoadSchemaAnyVocabulary`); every other command refuses
+   it.
 3. **Core** — the write verbs (`internal/entity/`), integrity
    (`internal/integrity/{validate,check}.go`), graph walks (`internal/graph/`),
    query/search (`internal/query/`, `internal/search/`), git-derived history

@@ -43,9 +43,11 @@ re-run recreates only missing files and keeps the schema and entities.
 
 A workspace whose `.khub/ontology.yaml` is still in khub's own vocabulary, as
 `khub init` wrote it before 0.36.0, refuses every command but `khub upgrade`
-(`schema_needs_upgrade`, exit 2). `khub upgrade` converts the file to an
-[Ossie ontology](schema.md#authoring-a-type), and `khub upgrade --no-schema`
-does so for a workspace that declares types of its own.
+and `khub init --force` (`schema_needs_upgrade`, exit 2). `khub upgrade`
+converts the file to an [Ossie ontology](schema.md#authoring-a-type), and
+`khub upgrade --no-schema` does so for a workspace that declares types of its
+own. `khub init <preset> . --force` still recreates a missing file there, such
+as `config.yaml`, which the upgrade needs.
 
 ### JSON record shape
 

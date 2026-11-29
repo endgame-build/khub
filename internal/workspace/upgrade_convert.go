@@ -113,7 +113,7 @@ func convertOntology(target, khubDir, preset, version string) (ConfigChange, boo
 // types, which is what a conversion must leave as it was. The text before the
 // conversion is read from khub's own vocabulary.
 func schemaText(target string) (string, error) {
-	resolved, err := introspect.LoadSchemaForUpgrade(osPath(target))
+	resolved, err := introspect.LoadSchemaAnyVocabulary(osPath(target))
 	if err != nil {
 		return "", err
 	}

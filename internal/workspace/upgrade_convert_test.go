@@ -38,7 +38,7 @@ func khubVocabularyWS(t *testing.T, extra string) (ws, original string) {
 
 func schemaOf(t *testing.T, ws string) string {
 	t.Helper()
-	resolved, err := introspect.LoadSchemaForUpgrade(ws)
+	resolved, err := introspect.LoadSchemaAnyVocabulary(ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,5 +266,27 @@ func TestUpgradeNoSchemaConvertsWithoutThePreset(t *testing.T) {
 	}
 	if !strings.HasPrefix(readFile(t, ontology), "# khub-preset: note@9.9.9\nversion: 0.3.0.dev0\n") {
 		t.Errorf("the ontology is not an Ossie document:\n%.160s", readFile(t, ontology))
+	}
+}
+
+// A workspace in khub's own vocabulary that lost its config.yaml is repaired
+// by `init --force`, which recreates the file the upgrade needs, and then
+// upgrades. Every other command refuses it, so init is the one way back.
+func TestInitForceRepairsAKhubVocabularyWorkspace(t *testing.T) {
+	ws, original := khubVocabularyWS(t, "")
+	config := filepath.Join(ws, ".khub", "config.yaml")
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
+	mustInit(t, "build-hub", ws, InitOptions{Force: true})
+	if _, err := os.Stat(config); err != nil {
+		t.Fatalf("init --force did not recreate config.yaml: %v", err)
+	}
+	if got := readFile(t, filepath.Join(ws, ".khub", "ontology.yaml")); got != original {
+		t.Fatal("init --force rewrote the ontology")
+	}
+	res := mustUpgrade(t, ws, UpgradeOptions{})
+	if len(res.Config) == 0 || res.Config[0].Name != ".khub/ontology.yaml" || res.Config[0].Action != ActionConverted {
+		t.Fatalf("config = %+v, want the ontology converted", res.Config)
 	}
 }

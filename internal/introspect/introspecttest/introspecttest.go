@@ -16,9 +16,10 @@ import (
 
 // Layers splits text, which may carry ontology, policy and storage blocks in
 // one document, into the layer files a workspace holds, with the ontology in
-// Ossie. Text that is not in khub's own vocabulary, or has no Ossie form, is
-// the ontology file unchanged, so a test of a malformed schema still sees the
-// resolver's own error.
+// Ossie. Text that does not parse, or is not in khub's own vocabulary, is the
+// ontology file unchanged, so a test of a malformed schema still sees the
+// resolver's own error. A schema in khub's vocabulary that has no Ossie form
+// fails the test.
 func Layers(tb testing.TB, text string) map[string]string {
 	tb.Helper()
 	unchanged := map[string]string{"ontology.yaml": text}
@@ -44,7 +45,7 @@ func Layers(tb testing.TB, text string) map[string]string {
 	}
 	ossie, err := schema.OssieOntology(base, ontology, "test")
 	if err != nil {
-		return unchanged
+		tb.Fatalf("translate the test schema to Ossie: %v", err)
 	}
 	out["ontology.yaml"] = dump(tb, ossie)
 	return out

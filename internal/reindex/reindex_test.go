@@ -331,7 +331,7 @@ func TestCheckReadsCRLFAsCurrent(t *testing.T) {
 }
 
 // index.md is khub's own output and is compared, never parsed, so the cap on
-// documents khub parses does not apply: a large workspace writes an index past
+// documents khub parses does not apply. A large workspace writes an index past
 // it, and the check must read that index back.
 func TestCheckReadsAnIndexPastTheTextCap(t *testing.T) {
 	root := firmOpsWS(t)

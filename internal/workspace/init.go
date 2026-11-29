@@ -366,7 +366,7 @@ func scaffold(
 	// re-init preserving one generation's ontology beside another's storage)
 	// fails HERE, loudly, instead of minting a green init over a workspace no
 	// command can load.
-	resolved, err := introspect.LoadSchema(osPath(target))
+	resolved, err := introspect.LoadSchemaAnyVocabulary(osPath(target))
 	if err != nil {
 		return "", nil, err
 	}
