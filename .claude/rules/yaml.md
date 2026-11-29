@@ -52,8 +52,13 @@ line holding its value's last token. A deleted pair takes exactly those lines;
 a value the splice cannot change in place has those lines rewritten, keeping
 only the comment on the key's line; a key appended to a nested block, or an
 item appended to a block list, lands right after the owned lines; and a
-standalone comment between pairs belongs to neither. The rule is written out
-in `splice.go`'s fallback policy; change it there and in T4–T7 together.
+standalone comment between pairs belongs to neither. An item of a block list
+of mappings owns its dash's line through its last token, and the same edits
+apply inside it, the items matched by `name` (else `vendor_name`, else
+position); a dropped named item takes exactly its lines. When that cannot
+express a change, the splice falls back to rewriting the list's pair, never
+worse than before items were addressed. The rule is written out in
+`splice.go`'s fallback policy; change it there and in T4–T9 together.
 
 ## Two resolvers, deliberately
 
@@ -99,7 +104,7 @@ reads `internal/canon/testdata/alias-bomb.yaml`, which sits outside
 ## The standing regression
 
 ```bash
-go run ./parity/yamlgate parity/corpus     # T1c round-trip, T2 surgical edit, T4-T7 delete, rename, nested-append, list-append splices
+go run ./parity/yamlgate parity/corpus     # T1c round-trip, T2 surgical edit, T4-T7 delete, rename, nested-append, list-append splices, T8-T9 list-item splices
 go run ./parity/yamlgate/emit              # T3 emitter differential, both profiles
 ```
 

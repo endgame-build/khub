@@ -1,0 +1,20 @@
+version: 0.3.0.dev0
+name: flush
+datasets:
+- name: events
+  source: raw.events
+  fields:
+  - name: kind
+    expression: {sql: kind}
+  - name: at
+    expression: {sql: at}
+- name: users
+  source: raw.users
+metrics:
+- name: active_users
+  expression:
+    sql: |
+      COUNT(DISTINCT events.user_id)
+  description: Users with an event.
+- name: event_count
+  expression: {sql: COUNT(events.kind)}

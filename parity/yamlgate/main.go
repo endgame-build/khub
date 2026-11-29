@@ -14,8 +14,14 @@
 //	     output is the input with exactly that one line inserted
 //	T7   canon list append: add an item to each list under a key in turn → a
 //	     block sequence gains exactly that one `- item` line
+//	T8   canon item edits: inside each item of every block list of mappings,
+//	     add a key, edit a one-line scalar and delete a key (each but the one
+//	     on the dash's line) → only that key's lines change
+//	T9   canon items: drop each named item of a block list in turn, then
+//	     append a named item → one contiguous run of whole lines removed, or
+//	     exactly one `- name: added_item` line inserted
 //
-// T1–T2 use no product code; T4–T7 drive canon's splice writer. CI asserts
+// T1–T2 use no product code; T4–T9 drive canon's splice writer. CI asserts
 // the counts.
 package main
 
@@ -38,12 +44,13 @@ import (
 )
 
 type result struct {
-	file                              string
-	t1a, t1b, t1c, t2, t4, t5, t6, t7 string // "ok" | "diff" | "error: …" | "skip"
-	t1aDiff, t1bDiff                  string
-	t1cDiff, t2Diff                   string
-	t4Diff, t5Diff, t6Diff, t7Diff    string
-	t4n, t5n, t6n, t7n                int // splices performed
+	file                                      string
+	t1a, t1b, t1c, t2, t4, t5, t6, t7, t8, t9 string // "ok" | "diff" | "error: …" | "skip"
+	t1aDiff, t1bDiff                          string
+	t1cDiff, t2Diff                           string
+	t4Diff, t5Diff, t6Diff, t7Diff            string
+	t8Diff, t9Diff                            string
+	t4n, t5n, t6n, t7n, t8n, t9n              int // splices performed
 }
 
 func main() {
@@ -134,6 +141,8 @@ func gate(path string) result {
 	r.t5, r.t5Diff, r.t5n = opsGate(yamlText, renameCheck)
 	r.t6, r.t6Diff, r.t6n = appendGate(yamlText)
 	r.t7, r.t7Diff, r.t7n = listGate(yamlText)
+	r.t8, r.t8Diff, r.t8n = itemEditGate(yamlText)
+	r.t9, r.t9Diff, r.t9n = itemGate(yamlText)
 
 	// T2 — surgical edit of the first `updated:` scalar via token splice
 	edited, found := spliceUpdated(yamlText)
@@ -157,9 +166,17 @@ func reconcat(src string) string {
 	for _, tok := range tokens {
 		b.WriteString(tok.Origin)
 	}
-	out := b.String()
-	if strings.HasSuffix(src, "\n") && !strings.HasSuffix(out, "\n") {
-		out += "\n"
+	return finalBreak(src, b.String())
+}
+
+// finalBreak restores the line break that ends src when the last token's
+// Origin dropped it, `\r\n` included.
+func finalBreak(src, out string) string {
+	switch {
+	case strings.HasSuffix(src, "\r\n") && !strings.HasSuffix(out, "\r\n"):
+		return strings.TrimSuffix(out, "\r") + "\r\n"
+	case strings.HasSuffix(src, "\n") && !strings.HasSuffix(out, "\n"):
+		return out + "\n"
 	}
 	return out
 }
@@ -183,11 +200,7 @@ func spliceUpdated(src string) (string, bool) {
 			for _, tok := range tokens {
 				b.WriteString(tok.Origin)
 			}
-			out := b.String()
-			if strings.HasSuffix(src, "\n") && !strings.HasSuffix(out, "\n") {
-				out += "\n"
-			}
-			return out, true
+			return finalBreak(src, b.String()), true
 		}
 	}
 	return "", false
@@ -328,7 +341,7 @@ func appendGate(src string) (string, string, int) {
 		for p < len(o) && o[p] == e[p] {
 			p++
 		}
-		if strings.TrimLeft(e[p], " ") != "added_key: x" || !slices.Equal(o[p:], e[p+1:]) {
+		if insertedLine(src, e[p]) != "added_key: x" || !slices.Equal(o[p:], e[p+1:]) {
 			return "diff", fmt.Sprintf("path %q: not one inserted line at line %d", path, p+1), n
 		}
 	}
@@ -370,8 +383,322 @@ func listGate(src string) (string, string, int) {
 		for p < len(o) && o[p] == e[p] {
 			p++
 		}
-		if strings.TrimLeft(e[p], " ") != "- added_item" || !slices.Equal(o[p:], e[p+1:]) {
+		if insertedLine(src, e[p]) != "- added_item" || !slices.Equal(o[p:], e[p+1:]) {
 			return "diff", fmt.Sprintf("path %q: not one inserted item line at line %d", path, p+1), n
+		}
+	}
+	if n == 0 {
+		return "skip", "", 0
+	}
+	return "ok", "", n
+}
+
+// step is one move down a loaded document: a mapping key, or a list item.
+type step struct {
+	key   string
+	index int
+	item  bool
+}
+
+// itemLists lists the path of every non-empty list of mappings held under a
+// mapping key and written as a block sequence (a flow list is rewritten whole
+// by design, as T7 notes).
+func itemLists(src string, v any, path []step) [][]step {
+	var out [][]step
+	switch x := v.(type) {
+	case *omap.Map:
+		for _, k := range x.Keys() {
+			sub, _ := x.Get(k)
+			out = append(out, itemLists(src, sub, append(slices.Clone(path), step{key: k}))...)
+		}
+	case []any:
+		maps := len(x) > 0
+		for _, it := range x {
+			if _, ok := it.(*omap.Map); !ok {
+				maps = false
+			}
+		}
+		if maps && len(path) > 0 && !path[len(path)-1].item && !flowList(src, path[len(path)-1].key) {
+			out = append(out, path)
+		}
+		for i, it := range x {
+			out = append(out, itemLists(src, it, append(slices.Clone(path), step{index: i, item: true}))...)
+		}
+	}
+	return out
+}
+
+// flowList reports whether the list under key is written in flow style.
+func flowList(src, key string) bool {
+	for _, l := range strings.Split(src, "\n") {
+		t := strings.TrimLeft(l, " -")
+		if strings.HasPrefix(t, key+":") && strings.Contains(t[len(key)+1:], "[") {
+			return true
+		}
+	}
+	return false
+}
+
+// flowItem reports whether a list item is written as a flow mapping,
+// `- {key: value, …}`.
+func flowItem(src string, item *omap.Map) bool {
+	if item.Len() == 0 {
+		return false
+	}
+	first := item.Keys()[0] + ":"
+	for _, l := range strings.Split(src, "\n") {
+		if t := strings.TrimLeft(l, " "); strings.HasPrefix(t, "- {") && strings.Contains(t, first) {
+			return true
+		}
+	}
+	return false
+}
+
+// deepCopy copies a loaded value so a change to the copy leaves the source.
+func deepCopy(v any) any {
+	switch x := v.(type) {
+	case *omap.Map:
+		out := omap.New()
+		for _, k := range x.Keys() {
+			sub, _ := x.Get(k)
+			out.Set(k, deepCopy(sub))
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i := range x {
+			out[i] = deepCopy(x[i])
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// at walks root down path.
+func at(root any, path []step) any {
+	for _, s := range path {
+		if s.item {
+			root = root.([]any)[s.index]
+		} else {
+			root, _ = root.(*omap.Map).Get(s.key)
+		}
+	}
+	return root
+}
+
+// setAt replaces the value at path, which ends in a mapping key, in root.
+func setAt(root any, path []step, v any) {
+	parent := at(root, path[:len(path)-1])
+	parent.(*omap.Map).Set(path[len(path)-1].key, v)
+}
+
+// spliced runs canon's splice of want over src: done=false when canon
+// declines, which is policy, and err for anything else.
+func spliced(src string, want *omap.Map) (string, bool, error) {
+	out, err := canon.SpliceMapping([]byte(src), want, canon.Mode12)
+	if errors.Is(err, canon.ErrNoSplice) {
+		return "", false, nil
+	}
+	return string(out), err == nil, err
+}
+
+// oneRunRemoved reports whether got is src with one contiguous run of whole
+// lines removed, a run that holds needle.
+func oneRunRemoved(src, got, needle string) string {
+	o, e := strings.Split(src, "\n"), strings.Split(got, "\n")
+	cut := len(o) - len(e)
+	if cut <= 0 {
+		return "no line removed"
+	}
+	p := 0
+	for p < len(e) && o[p] == e[p] {
+		p++
+	}
+	if !slices.Equal(o[p+cut:], e[p:]) {
+		return fmt.Sprintf("not one contiguous run of lines from line %d", p+1)
+	}
+	if !strings.Contains(strings.Join(o[p:p+cut], "\n"), needle) {
+		return fmt.Sprintf("removed lines %d-%d do not hold %q", p+1, p+cut, needle)
+	}
+	return ""
+}
+
+// insertedLine is an inserted line with its indent trimmed, or "" when it
+// does not end as src's lines do (`\r\n` in a CRLF file).
+func insertedLine(src, l string) string {
+	if strings.Contains(src, "\r\n") {
+		var ok bool
+		if l, ok = strings.CutSuffix(l, "\r"); !ok {
+			return ""
+		}
+	}
+	return strings.TrimLeft(l, " ")
+}
+
+// oneLineInserted reports whether got is src with exactly one line inserted,
+// reading line once its indent and any dash are trimmed.
+func oneLineInserted(src, got, line string) string {
+	o, e := strings.Split(src, "\n"), strings.Split(got, "\n")
+	if len(e) != len(o)+1 {
+		return fmt.Sprintf("line count %d -> %d", len(o), len(e))
+	}
+	p := 0
+	for p < len(o) && o[p] == e[p] {
+		p++
+	}
+	if insertedLine(src, e[p]) != line || !slices.Equal(o[p:], e[p+1:]) {
+		return fmt.Sprintf("not one inserted line at line %d: %q", p+1, e[p])
+	}
+	return ""
+}
+
+// oneLineChanged reports whether exactly one line changed, now holding value.
+func oneLineChanged(src, got, value string) string {
+	o, e := strings.Split(src, "\n"), strings.Split(got, "\n")
+	if len(o) != len(e) {
+		return fmt.Sprintf("line count %d -> %d", len(o), len(e))
+	}
+	changed := -1
+	for i := range o {
+		if o[i] != e[i] {
+			if changed >= 0 {
+				return fmt.Sprintf("lines %d and %d both changed", changed+1, i+1)
+			}
+			changed = i
+		}
+	}
+	if changed < 0 || !strings.Contains(e[changed], value) {
+		return "the edited line does not hold the new value"
+	}
+	return ""
+}
+
+// itemEditGate is T8: every edit inside every item of every block list of
+// mappings touches only that key's lines.
+func itemEditGate(src string) (string, string, int) {
+	have, nonMap, err := canon.LoadDocMap(src, canon.Mode12)
+	if err != nil || nonMap != nil || have == nil {
+		return "skip", "", 0
+	}
+	n := 0
+	for _, list := range itemLists(src, have, nil) {
+		items := at(have, list).([]any)
+		for i := range items {
+			ip := append(slices.Clone(list), step{index: i, item: true})
+			if flowItem(src, items[i].(*omap.Map)) {
+				continue // a flow mapping shares its line, and is rewritten whole by design
+			}
+			keys := items[i].(*omap.Map).Keys()
+			for _, k := range keys[1:] { // the first key shares the dash's line
+				kp := append(slices.Clone(ip), step{key: k})
+				checks := []struct {
+					want  func() *omap.Map
+					check func(string) string
+				}{
+					{func() *omap.Map {
+						w := deepCopy(have).(*omap.Map)
+						at(w, ip).(*omap.Map).Delete(k)
+						return w
+					}, func(got string) string { return oneRunRemoved(src, got, k) }},
+				}
+				if s, ok := at(have, kp).(string); ok && !strings.ContainsAny(s, "\n") && s != "" {
+					checks = append(checks, struct {
+						want  func() *omap.Map
+						check func(string) string
+					}{func() *omap.Map {
+						w := deepCopy(have).(*omap.Map)
+						setAt(w, kp, "edited_value")
+						return w
+					}, func(got string) string { return oneLineChanged(src, got, "edited_value") }})
+				}
+				for _, c := range checks {
+					got, done, err := spliced(src, c.want())
+					if err != nil {
+						return "diff", err.Error(), n
+					}
+					if !done {
+						continue
+					}
+					n++
+					if d := c.check(got); d != "" {
+						return "diff", fmt.Sprintf("item %v key %q: %s", ip, k, d), n
+					}
+				}
+			}
+			w := deepCopy(have).(*omap.Map)
+			at(w, ip).(*omap.Map).Set("added_key", "x")
+			got, done, err := spliced(src, w)
+			if err != nil {
+				return "diff", err.Error(), n
+			}
+			if done {
+				n++
+				if d := oneLineInserted(src, got, "added_key: x"); d != "" {
+					return "diff", fmt.Sprintf("item %v add: %s", ip, d), n
+				}
+			}
+		}
+	}
+	if n == 0 {
+		return "skip", "", 0
+	}
+	return "ok", "", n
+}
+
+// itemGate is T9: dropping a named item cuts exactly its lines, and a named
+// item appended is exactly one new line.
+func itemGate(src string) (string, string, int) {
+	have, nonMap, err := canon.LoadDocMap(src, canon.Mode12)
+	if err != nil || nonMap != nil || have == nil {
+		return "skip", "", 0
+	}
+	n := 0
+	for _, list := range itemLists(src, have, nil) {
+		items := at(have, list).([]any)
+		var names []string
+		for _, it := range items {
+			name, ok := it.(*omap.Map).Get("name")
+			s, isStr := name.(string)
+			if !ok || !isStr {
+				names = nil
+				break
+			}
+			names = append(names, s)
+		}
+		if names == nil {
+			continue
+		}
+		for i := range items {
+			if len(items) < 2 {
+				break
+			}
+			w := deepCopy(have).(*omap.Map)
+			setAt(w, list, slices.Delete(slices.Clone(at(w, list).([]any)), i, i+1))
+			got, done, err := spliced(src, w)
+			if err != nil {
+				return "diff", err.Error(), n
+			}
+			if done {
+				n++
+				if d := oneRunRemoved(src, got, names[i]); d != "" {
+					return "diff", fmt.Sprintf("list %v drop %q: %s", list, names[i], d), n
+				}
+			}
+		}
+		w := deepCopy(have).(*omap.Map)
+		fresh := omap.New()
+		fresh.Set("name", "added_item")
+		setAt(w, list, append(slices.Clone(at(w, list).([]any)), fresh))
+		got, done, err := spliced(src, w)
+		if err != nil {
+			return "diff", err.Error(), n
+		}
+		if done {
+			n++
+			if d := oneLineInserted(src, got, "- name: added_item"); d != "" {
+				return "diff", fmt.Sprintf("list %v append: %s", list, d), n
+			}
 		}
 	}
 	if n == 0 {
@@ -516,8 +843,8 @@ func short(err error) string {
 }
 
 func report(results []result) {
-	counts := map[string]map[string]int{"t1a": {}, "t1b": {}, "t1c": {}, "t2": {}, "t4": {}, "t5": {}, "t6": {}, "t7": {}}
-	t4n, t5n, t6n, t7n := 0, 0, 0, 0
+	counts := map[string]map[string]int{"t1a": {}, "t1b": {}, "t1c": {}, "t2": {}, "t4": {}, "t5": {}, "t6": {}, "t7": {}, "t8": {}, "t9": {}}
+	t4n, t5n, t6n, t7n, t8n, t9n := 0, 0, 0, 0, 0, 0
 	for _, r := range results {
 		counts["t1a"][kind(r.t1a)]++
 		counts["t1b"][kind(r.t1b)]++
@@ -527,25 +854,31 @@ func report(results []result) {
 		counts["t5"][kind(r.t5)]++
 		counts["t6"][kind(r.t6)]++
 		counts["t7"][kind(r.t7)]++
+		counts["t8"][kind(r.t8)]++
+		counts["t9"][kind(r.t9)]++
 		t4n += r.t4n
 		t5n += r.t5n
 		t6n += r.t6n
 		t7n += r.t7n
+		t8n += r.t8n
+		t9n += r.t9n
 	}
 	fmt.Printf("files: %d\n", len(results))
-	for _, t := range []string{"t1a", "t1b", "t1c", "t2", "t4", "t5", "t6", "t7"} {
+	for _, t := range []string{"t1a", "t1b", "t1c", "t2", "t4", "t5", "t6", "t7", "t8", "t9"} {
 		fmt.Printf("%s: ok=%d diff=%d error=%d skip=%d\n", t,
 			counts[t]["ok"], counts[t]["diff"], counts[t]["error"], counts[t]["skip"])
 	}
-	fmt.Printf("splices: t4=%d t5=%d t6=%d t7=%d\n", t4n, t5n, t6n, t7n)
+	fmt.Printf("splices: t4=%d t5=%d t6=%d t7=%d t8=%d t9=%d\n", t4n, t5n, t6n, t7n, t8n, t9n)
 	fmt.Println()
 	for _, r := range results {
 		if kind(r.t1c) == "ok" && kind(r.t2) != "diff" && kind(r.t4) != "diff" &&
-			kind(r.t5) != "diff" && kind(r.t6) != "diff" && kind(r.t7) != "diff" {
+			kind(r.t5) != "diff" && kind(r.t6) != "diff" && kind(r.t7) != "diff" &&
+			kind(r.t8) != "diff" && kind(r.t9) != "diff" {
 			continue
 		}
-		fmt.Printf("%s\n  t1c=%s %s\n  t2=%s %s\n  t4=%s %s\n  t5=%s %s\n  t6=%s %s\n  t7=%s %s\n", r.file,
-			r.t1c, r.t1cDiff, r.t2, r.t2Diff, r.t4, r.t4Diff, r.t5, r.t5Diff, r.t6, r.t6Diff, r.t7, r.t7Diff)
+		fmt.Printf("%s\n  t1c=%s %s\n  t2=%s %s\n  t4=%s %s\n  t5=%s %s\n  t6=%s %s\n  t7=%s %s\n  t8=%s %s\n  t9=%s %s\n", r.file,
+			r.t1c, r.t1cDiff, r.t2, r.t2Diff, r.t4, r.t4Diff, r.t5, r.t5Diff, r.t6, r.t6Diff, r.t7, r.t7Diff,
+			r.t8, r.t8Diff, r.t9, r.t9Diff)
 	}
 }
 

@@ -1,0 +1,58 @@
+# The acme semantic model, kept by hand and by tools.
+version: 0.3.0.dev0
+name: acme
+description: Orders, customers and the revenue they make.
+# the datasets
+datasets:
+  - name: orders   # main table
+    source: sales.public.orders
+    description: One row per placed order.
+    primary_key: [order_id]
+    ai_context:
+      synonyms: [purchases, sales]
+      instructions: Use placed_at for time.
+    fields:
+      - name: order_id
+        expression: {sql: order_id}
+        datatype: Integer
+      - name: amount
+        expression: {sql: amount}   # gross, before refunds
+        datatype: Decimal
+      - name: placed_at
+        expression: {sql: placed_at}
+        dimension: {is_time: true}
+    nonportable_extensions:
+      - vendor_name: KHUB
+        data:
+          generated: {by: auto-ontology, at: '2026-11-20T10:00:00Z'}
+          verified:
+            - {by: 'human:ana', at: '2026-11-21T09:00:00Z', rev: 3f9c2a41b07d}
+  # customers next
+  - name: customers
+    source: sales.public.customers
+    primary_key: [id]
+    ai_context: Everyone who has placed an order.
+  - name: refunds
+    source: sales.public.refunds
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [id]
+  - name: refunds_to_orders
+    from: refunds
+    to: orders
+    from_columns: [order_id]
+    to_columns: [order_id]
+metrics:
+  - name: revenue
+    expression: {sql: SUM(orders.amount)}
+    description: Gross revenue.
+    nonportable_extensions:
+      - vendor_name: KHUB
+        data:
+          status: draft
+          computed_over: [orders]
+  - name: order_count   # simple
+    expression: {sql: COUNT(orders.order_id)}
