@@ -304,6 +304,8 @@ error_codes:
 - saved_query_exists
 - saved_query_unspliceable
 - schema_error
+- schema_needs_upgrade
+- schema_version_unsupported
 - self_link
 - singleton_exists
 - singleton_id
@@ -330,4 +332,4 @@ modes:
 unreachable:  # documented, not fixture-coverable
 - fts_unavailable    # build-dependent: fires only when the sqlite build lacks FTS5
 - 'viz --open'       # opens a real browser; side effect excluded from fixtures
-- duplicate_type     # dead in the Python baseline: the factory has zero callers
+- upgrade_conversion_mismatch  # an invariant: fires only if translating an ontology to Ossie changed its schema

@@ -10,7 +10,7 @@ c7a9217fc83642fa69382c15da7f4fa976f511b33b90e6c2bab49ff2a9aea547 - bundle/knowle
 47b2e9dee5d2343d591853f32fb08bf7234bd1d8d19404a9e0913d1d3e87df1f - bundle/knowledge/use-cases/uc-pay-an-invoice.md
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - dst/.gitignore
 5470747762508eeede5f950cc2c5033d530a765544ce0cce64d5833372eb38bc - dst/.khub/config.yaml
-2fa0f3ab5215af8958adc07d1d5e0144f9cfa23c1dd5b9afd4dfe488cbf72b82 - dst/.khub/ontology.yaml
+6a5000df846df22e0e9365c46aad0ecca462750236eee77f089c554ef9fe56c8 - dst/.khub/ontology.yaml
 69c5ac9a113b5765d667b4d3964ae769a18b688bad35a62b2e82def3db019ee6 - dst/.khub/policy.yaml
 520de6a935606d4f72962af413e25ea63ff96d42c5a99997f721b78b015a9f8d - dst/.khub/storage.yaml
 13302f518dd54c2b269538bc49d9a3ac7f73c88d51b5f6b765d8d86aee55222f - dst/.khub/templates/actor.yaml
@@ -32,7 +32,7 @@ c7a9217fc83642fa69382c15da7f4fa976f511b33b90e6c2bab49ff2a9aea547 - dst/knowledge
 36e4c5fb1859ce6a78d7a0b7285eaa176cb3bfe9f42c425f3af3846bd5a732de - dst/knowledge/use-cases/uc-pay-an-invoice.md
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - src/.gitignore
 78c444910e2ffbf6b9b82889ecd4a01bae5408e81995210d3bec400adf700605 - src/.khub/config.yaml
-2fa0f3ab5215af8958adc07d1d5e0144f9cfa23c1dd5b9afd4dfe488cbf72b82 - src/.khub/ontology.yaml
+6a5000df846df22e0e9365c46aad0ecca462750236eee77f089c554ef9fe56c8 - src/.khub/ontology.yaml
 69c5ac9a113b5765d667b4d3964ae769a18b688bad35a62b2e82def3db019ee6 - src/.khub/policy.yaml
 520de6a935606d4f72962af413e25ea63ff96d42c5a99997f721b78b015a9f8d - src/.khub/storage.yaml
 13302f518dd54c2b269538bc49d9a3ac7f73c88d51b5f6b765d8d86aee55222f - src/.khub/templates/actor.yaml

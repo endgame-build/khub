@@ -4,9 +4,9 @@
     "seed": 1,
     "today": "2026-01-15",
     "preset": "build-hub",
-    "khub_version": "0.32.0",
+    "khub_version": "0.35.0",
     "total": 300,
-    "tree_sha256": "04cc4a89df15f7242b8211e45f4c614dafb3d936d735b056fcea54093aedf56d"
+    "tree_sha256": "dbf509e4c95835b20c2ce7648fbf5cd031e6d64c9308778f6c4e840ee3429b72"
   },
   "env": [
     "KHUB_PARITY_NOW=2026-01-15",

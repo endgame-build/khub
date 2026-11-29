@@ -384,6 +384,14 @@ type ResolvedSchema struct {
 	BaseRelations  *Ordered[*ResolvedRelation]
 	// Ignore is the workspace's `.khub/ignore`; nil ignores nothing.
 	Ignore *IgnoreList
+	// Unevaluated lists the constructs of an Ossie ontology document that khub
+	// keeps as written and does not act on.
+	Unevaluated []Unevaluated
+	// KhubVocabulary reports that the types were declared in khub's own
+	// vocabulary (`ontology.entities`) and not in an Ossie document.
+	KhubVocabulary bool
+	// ossie reports an Ossie document, whose locations errors name.
+	ossie bool
 }
 
 // StorageRelpath is the effective path, shared by scanning and ownership checks.

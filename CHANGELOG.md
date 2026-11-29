@@ -4,6 +4,112 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-11-29
+
+A workspace's domain layer is now an [Apache Ossie](https://github.com/apache/ossie)
+ontology, a vendor-neutral format other tools read. `khub init` writes one, and
+both shipped presets are authored as one. This release changes the workspace
+format, and `khub upgrade` converts each workspace in place: run it once after
+updating the binary. Until then every other command refuses the workspace and
+names `khub upgrade`. The resolved schema and every entity file are unchanged,
+and so is every command's JSON apart from the two changes under Changed.
+
+### Breaking
+
+- **`.khub/ontology.yaml` is an Ossie ontology.** A type is a concept of type
+  `EntityType`, a field or a relation is a relationship, and `IN`,
+  `REGEXP_LIKE` and presence rules are `enum`, `pattern` and `required`. What
+  Ossie has no word for (the capture cue, an inverse, `acyclic`, a default, a
+  union's targets, an object's fields) sits under `annotations.khub`. khub
+  reads Ossie `0.3.0.dev0`. See
+  [docs/schema.md](docs/schema.md#authoring-a-type).
+- **A workspace not yet upgraded is refused.** While `.khub/ontology.yaml` is
+  in khub's own vocabulary, every command but `khub upgrade` exits 2 with
+  `schema_needs_upgrade`, naming `khub upgrade` and, for a workspace with types
+  of its own, `khub upgrade --no-schema`. `khub doctor` fails its schema check
+  with the same code. `khub init --force` still recreates a missing file, such
+  as `config.yaml`, so the upgrade can run.
+- **An older khub cannot read a converted workspace.** Every command refuses
+  with `schema_error`, `Cannot parse schema: schema file …/.khub/ontology.yaml:
+  'ontology' is not a mapping`, and its `upgrade` would put the old vocabulary
+  back. Move everyone working in a repository to this version together.
+
+### Added
+
+- **`khub upgrade` converts the ontology.** A file in khub's own vocabulary
+  that resolves to the same schema as the shipped ontology is reported as
+  `converted` and leaves no `.bak`, since it held nothing of the workspace's
+  own. Any
+  other is `replaced` by the shipped ontology, as before, with the original
+  kept as `.khub/ontology.yaml.bak`.
+- **`khub upgrade --no-schema` converts too.** It keeps the workspace's own
+  types and moves only the file's language, so it is the path for a
+  hand-written ontology. The original is kept as `.khub/ontology.yaml.bak`.
+  The schema is read before and after, and a difference refuses the run with
+  nothing written (`upgrade_conversion_mismatch`). It used to leave every
+  layer file alone.
+- **`khub upgrade --no-schema` runs without the preset.** A workspace made
+  from a `--preset-source` directory that is not on this machine, as after a
+  clone elsewhere, used to refuse every upgrade (`unknown_preset`). Under
+  `--no-schema` it now converts, reports no `schema_drift`, and prints one
+  note saying the preset was not read. A plain upgrade still needs the preset.
+- **A `--preset-source` preset may stay in khub's own vocabulary.** `khub
+  init` and `khub upgrade` translate it, so the workspace gets an Ossie
+  ontology.
+- **`khub schema` lists what it does not evaluate.** An Ossie rule in another
+  form, a derivation, a supertype and a relationship among three concepts stay
+  in the file as written, and `schema` names each under `unevaluated` with the
+  reason. The key is absent when there is none.
+- **An ontology in another Ossie version is refused, never replaced**
+  (`schema_version_unsupported`, exit 2), by every command and by `upgrade`.
+
+### Changed
+
+- **A pattern RE2 cannot compile is located in the Ossie file.** The refusal
+  reads `Invalid schema at ontology.<ValueType>.requires.<n>: Value error,
+  invalid pattern: …`, where it read `Invalid pattern at
+  ontology.entities.<type>.attributes.<name>: …`. The code is still
+  `invalid_schema`.
+- **`khub upgrade --help`** describes the conversion and what `--no-schema`
+  keeps.
+
+### Fixed
+
+- **`khub reindex --check` reads an index of any size.** On a workspace of
+  tens of thousands of entities khub writes an `index.md` past 4 MiB, and the
+  check refused its own file as `malformed_entity`. The cap guards documents
+  khub parses; `index.md` is only compared.
+
+### Migration
+
+1. Update the binary, then run `khub upgrade --dry-run` in each workspace. It
+   plans `converted .khub/ontology.yaml` and writes nothing.
+2. Run `khub upgrade`. A workspace whose ontology was edited by hand, or that
+   adds types of its own, runs `khub upgrade --no-schema` instead, which keeps
+   those types. Plain `khub upgrade` there puts the shipped ontology in place
+   and reports the workspace's own types as `removed_types`, as it always has.
+3. Commit `.khub/ontology.yaml`. A `.bak` beside it is the file as it was;
+   delete it once the upgrade is committed. The converted file is written
+   whole, so a comment in the old one survives only in the `.bak`. Copy any
+   you want to keep before deleting it.
+
+`--no-schema` refuses four shapes that have no Ossie form, and names the fix:
+a `policy:` or `storage:` block inside `ontology.yaml` (move it to its own
+file), an `ontology:` block inside `policy.yaml` or `storage.yaml` (move its
+types into `ontology.yaml`), a type named like a built-in Ossie concept such
+as `String` or `Date` (rename it), and an empty attribute or relation name.
+
+### Notes
+
+- A preset's own version now sits under `annotations.khub.version` of its
+  `ontology.yaml`, because the top-level `version` is the Ossie
+  specification's. `init` still records it in `.khub/config.yaml`.
+- The base block every type inherits stays embedded in the binary, in khub's
+  own vocabulary. `khub schema base` prints it.
+- Both shipped presets resolve to the schema they did before. Each
+  relationship carries a sentence that reads it (`verbalizes`), such as
+  "{use-case} is served by {component}". khub does not read the sentences yet.
+
 ## [0.35.0] — 2026-11-24
 
 A reviewer signs off several entities at once. On the served page, Space marks

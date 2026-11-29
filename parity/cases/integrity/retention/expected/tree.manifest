@@ -1,6 +1,6 @@
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - .gitignore
 13738e1d8cbc25812213d75aa3626c0a609fb5a1bc24aefa8b1d464a169062f3 - .khub/config.yaml
-92a4392c72a762eeb6e6c2a51537824487bb4b583e0ccd7490bb2699254349b5 - .khub/ontology.yaml
+261dcbcaf2b411b6145306858c810576b4d463b3cb69ac8b17515956930efcb7 - .khub/ontology.yaml
 a7de43bfdb807baecc140d4065c4687c633c0d65e7a644fc6498483ae61d0831 - .khub/policy.yaml
 dcd60dc914ec0fac43c74fa675b889aa98486065dbe0a6a8b3cdac8121faf04a - .khub/storage.yaml
 ffbcfb0d421eca860cb71d37f2271fdcad5b503f6194c657b73d6a4dfb710bc2 - decisions/ship-it.md

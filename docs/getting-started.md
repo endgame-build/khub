@@ -66,7 +66,7 @@ init wrote a `.khub/` control directory and one folder per entity type:
 my-hub/
 ├── .khub/
 │   ├── config.yaml            # workspace name, preset, stale_days
-│   ├── ontology.yaml          # the domain: types, attributes, relations, capture cues
+│   ├── ontology.yaml          # the domain, an Apache Ossie ontology: types, fields, relations, capture cues
 │   ├── policy.yaml            # workspace gates: required singletons, orphan exemptions
 │   └── storage.yaml           # layouts, inventory paths, id prefixes, template links
 ├── clients/
@@ -107,7 +107,7 @@ For opencode, Cursor, Codex and the rest, [`npx skills`](https://skills.sh) copi
 npx skills add endgame-build/khub
 ```
 
-After upgrading khub, run `khub upgrade --dry-run`, inspect the candidate outcomes, then run `khub upgrade`. The preview creates no workspace artifacts. The real run refreshes `.khub/` from the preset (an edited file is kept in `<name>.bak`), validates and publishes the core changes transactionally, then re-wires agent files and rebuilds `index.md`.
+After upgrading khub, run `khub upgrade --dry-run`, inspect the candidate outcomes, then run `khub upgrade`. The preview creates no workspace artifacts. The real run refreshes `.khub/` from the preset (an edited file is kept in `<name>.bak`), validates and publishes the core changes transactionally, then re-wires agent files and rebuilds `index.md`. A workspace made with a khub older than 0.36.0 keeps its ontology in khub's own vocabulary, and every other command refuses it (`schema_needs_upgrade`), until this run rewrites it as an Ossie ontology; a workspace with a hand-written ontology uses `khub upgrade --no-schema`, which converts the file, keeps its types and leaves the original in `.khub/ontology.yaml.bak`.
 
 A workspace set up with khub 0.27.0 or earlier still holds the skill copies that release wrote under `.claude/skills/`, `.agents/skills/` and `.opencode/skills/`. khub leaves them, so delete those folders and their `.gitignore` lines by hand.
 

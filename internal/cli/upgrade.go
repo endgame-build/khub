@@ -84,6 +84,9 @@ func registerUpgrade(root *cobra.Command) {
 					return err
 				}
 
+				if result.PresetMissing != "" {
+					Note("the preset was not read, so `schema_drift` lists nothing: " + result.PresetMissing)
+				}
 				payload := upgradePayload(result, wireStep, indexStep)
 				return Emit(payload, format, func() {
 					if dryRun {
@@ -106,7 +109,11 @@ func registerUpgrade(root *cobra.Command) {
 					} else {
 						for _, c := range result.Config {
 							fmt.Printf("%s %s\n", c.Action, c.Name)
-							if c.Backup != "" {
+							switch {
+							case c.Backup == "":
+							case c.Action == workspace.ActionConverted:
+								fmt.Printf("  the original, in khub's vocabulary, is in %s\n", c.Backup)
+							default:
 								fmt.Printf("  your edits are in %s — khub replaced a file you had changed\n",
 									c.Backup)
 							}
@@ -159,13 +166,14 @@ func registerUpgrade(root *cobra.Command) {
 	cmd.Args = clickArity(0)
 	cmd.Long = cmd.Short + "\n\nReplaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from " +
 		"the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; " +
+		"converts an ontology written in khub's own vocabulary to an Ossie ontology; " +
 		"migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; " +
 		"preflights the candidate schema and scaffolds before publishing, then re-wires the agent " +
 		"files and regenerates index.md. " +
 		"Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes."
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview core and tail outcomes without changing the workspace.")
 	cmd.Flags().BoolVar(&noSchema, "no-schema", false,
-		"Keep this workspace's .khub/ files — schema and templates — as they are; "+
+		"Keep this workspace's own schema and templates, converting only the ontology's language; "+
 			"report what the shipped ontology has that they do not.")
 	cmd.Flags().BoolVar(&noWire, "no-wire", false, "Skip re-wiring CLAUDE.md and AGENTS.md.")
 	cmd.Flags().StringArrayVar(&unlock, "unlock", nil,

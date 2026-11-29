@@ -23,18 +23,22 @@
 # reads. That half only reports. A miss prints WARN and never fails the run,
 # because a format change NEW makes is one OLD cannot read by design.
 #
-# Before the upgrade, NEW reads the raw OLD tree as it is — the common case,
-# a user who bumped the npm pin and never ran `upgrade`. When OLD knows
+# Before the upgrade, NEW reads a raw tree in Ossie as it is — the common
+# case, a user who bumped the npm pin and never ran `upgrade`. When OLD knows
 # `schema snapshot` (0.27 and later) it takes the snapshot, and NEW's
 # `schema diff` must then report nothing pending.
 #
 # A tree whose entities still carry the retired `draft` key predates OKF 0.2
-# and migrates. There the raw `validate` fails with errors that each name
-# `khub upgrade`, the upgrade rewrites exactly the entity files its
-# `migrated` names, and the schema diffs against OLD's snapshot print an
-# uncounted note, because the base block moved. The authoring vocabulary is
-# read from the scaffolded ontology (build-hub 0.7.0 records an adr's choice
+# and migrates. The upgrade rewrites exactly the entity files its `migrated`
+# names, and the schema diff against OLD's snapshot prints an uncounted
+# note, because the base block moved. The authoring vocabulary is
+# read from the schema OLD resolves (build-hub 0.7.0 records an adr's choice
 # in `decision`), never from `--version`.
+#
+# A tree OLD wrote before 0.36.0 carries its ontology in khub's own
+# vocabulary. NEW refuses every raw read there with `schema_needs_upgrade`,
+# and the upgrade rewrites it as an Ossie ontology with the original as
+# `.khub/ontology.yaml.bak`, under `--no-schema` too.
 #
 # Env pinned exactly as parity/runner does: KHUB_PARITY_NOW, the git identity,
 # GIT_CONFIG_GLOBAL/SYSTEM, TTY_COMPATIBLE=0 (every call is a pipe). Needs
@@ -98,7 +102,10 @@ author() {
   mkdir -p "$dir"; cd "$dir" || exit 1
   ok 0 "init $preset ($($bin --version))" "$bin" init "$preset" . "$@"
   local okf=0
-  grep -qE '^ +decision:' .khub/ontology.yaml 2>/dev/null && okf=1
+  # Asked of the schema OLD resolved, never read from the file's text: the
+  # ontology is khub's vocabulary before 0.36.0 and an Ossie document after.
+  "$bin" schema show adr --format json 2>/dev/null |
+    jq -e '[.fields[].name]|index("decision")!=null' >/dev/null 2>&1 && okf=1
   case $preset in
     build-hub)
       if [ "$okf" = 1 ]; then
@@ -179,26 +186,32 @@ backward() {
   local before_cfg; before_cfg=$(cat .khub/config.yaml)
   local singletons_glob='knowledge/arc42.md'
 
-  # ---- read without upgrading: the common case
-  if [ "$MIGRATES" = 1 ]; then
-    ok 1 "raw tree: validate fails on the legacy shapes" "$NEW" validate --format json
-    jq_eq "raw tree: every error names khub upgrade" '[.errors[]|select(.reason|test("khub upgrade")|not)]' '[]'
+  # ---- read without upgrading: refused in khub's own vocabulary, else the common case
+  local own_vocabulary=0
+  grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml && own_vocabulary=1
+  if [ "$own_vocabulary" = 1 ]; then
+    local calls=("validate" "check" "query" "get $ANCHOR --edges" "status") call
+    [ "$old_snapshot" = 1 ] && calls+=("schema diff")
+    for call in "${calls[@]}"; do
+      # shellcheck disable=SC2086 # each entry is a command and its arguments
+      ok 2 "raw tree: $call refuses" "$NEW" $call --format json
+      jq_eq "raw tree: $call refuses as schema_needs_upgrade" '.error.code' '"schema_needs_upgrade"'
+      jq_eq "raw tree: $call names khub upgrade" '.error.message|test("khub upgrade")' 'true'
+    done
   else
+    # Only a tree in khub's own vocabulary carries legacy entity shapes, so
+    # this tree's reads pass as written.
     ok 0 "raw tree: validate" "$NEW" validate --format json
     jq_eq "raw tree: no errors" '.errors' '[]'
-  fi
-  ok 0 "raw tree: check" "$NEW" check --format json
-  jq_eq "raw tree: check passed" '.passed' 'true'
-  ok 0 "raw tree: query" "$NEW" query --format json
-  jq_eq "raw tree: query sees the authored set" 'length' "$((AUTHORED + $(find . -path ./.git -prune -o -name '*.md' -print | grep -cE '^\./(knowledge/(prd|arc42)|charter)\.md$' || true)))"
-  ok 0 "raw tree: get --edges" "$NEW" get "$ANCHOR" --edges --format json
-  jq_eq "raw tree: anchor edges" '[.edges[]|select(.derived==false)]|length' "$ANCHOR_EDGES"
-  ok 0 "raw tree: status" "$NEW" status --format json
-  if [ "$old_snapshot" = 1 ]; then
-    ok 0 "raw tree: schema diff against OLD's snapshot" "$NEW" schema diff --format json
-    if [ "$MIGRATES" = 1 ]; then
-      note "raw tree: base block moved, schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
-    else
+    ok 0 "raw tree: check" "$NEW" check --format json
+    jq_eq "raw tree: check passed" '.passed' 'true'
+    ok 0 "raw tree: query" "$NEW" query --format json
+    jq_eq "raw tree: query sees the authored set" 'length' "$((AUTHORED + $(find . -path ./.git -prune -o -name '*.md' -print | grep -cE '^\./(knowledge/(prd|arc42)|charter)\.md$' || true)))"
+    ok 0 "raw tree: get --edges" "$NEW" get "$ANCHOR" --edges --format json
+    jq_eq "raw tree: anchor edges" '[.edges[]|select(.derived==false)]|length' "$ANCHOR_EDGES"
+    ok 0 "raw tree: status" "$NEW" status --format json
+    if [ "$old_snapshot" = 1 ]; then
+      ok 0 "raw tree: schema diff against OLD's snapshot" "$NEW" schema diff --format json
       jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
     fi
   fi
@@ -211,9 +224,14 @@ backward() {
   printf '       plan: %s -> %s config=%s singletons=%s wire=%s index=%s\n' "$(printf '%s' "$OUT" | jq -r .version_from)" "$(printf '%s' "$OUT" | jq -r .version_to)" "$(printf '%s' "$OUT" | jq -c '[.config[]|.action+" "+.name]')" "$(printf '%s' "$OUT" | jq -c .singletons_created)" "$(printf '%s' "$OUT" | jq -c '[.wire[].action]')" "$(printf '%s' "$OUT" | jq -r .index)"
   [ -z "$(git status --porcelain)" ] && pass "dry-run moved nothing (git status clean)" || fail "dry-run moved files" "$(git status --porcelain)"
   [ -z "$(ls -d .khub/generated/upgrade-* 2>/dev/null)" ] && pass "dry-run left no journal" || fail "dry-run left a journal"
+  # An ontology in khub's vocabulary is converted to Ossie even here, where
+  # the workspace keeps its own types. That is the one change --no-schema plans.
+  local wants_conversion='[]'
+  grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml &&
+    wants_conversion='[{"name":".khub/ontology.yaml","action":"converted","backup":".khub/ontology.yaml.bak"}]'
   ok 0 "upgrade --no-schema --dry-run" "$NEW" upgrade --no-schema --dry-run --format json
   jq_eq "--no-schema reports no drift (same preset types)" '.schema_drift' '[]'
-  jq_eq "--no-schema replaces no layer file" '.config' '[]'
+  jq_eq "--no-schema converts the ontology's language and replaces no layer file" '.config' "$wants_conversion"
 
   # ---- the upgrade
   ok 0 "upgrade" "$NEW" upgrade --format json

@@ -330,6 +330,24 @@ func TestCheckReadsCRLFAsCurrent(t *testing.T) {
 	}
 }
 
+// index.md is khub's own output and is compared, never parsed, so the cap on
+// documents khub parses does not apply. A large workspace writes an index past
+// it, and the check must read that index back.
+func TestCheckReadsAnIndexPastTheTextCap(t *testing.T) {
+	root := firmOpsWS(t)
+	mustReindex(t, root, false)
+	filler := strings.Repeat("* [entry](entry.md)\n", canon.MaxTextBytes/20+1)
+	writeRaw(t, root, "index.md", readRaw(t, root, "index.md")+filler)
+
+	result, err := Check(root)
+	if err != nil {
+		t.Fatalf("check over an index past the cap: %v", err)
+	}
+	if !result.Stale || result.Missing {
+		t.Fatalf("large index: Stale=%v Missing=%v", result.Stale, result.Missing)
+	}
+}
+
 // Staleness is decided on bytes. The display diff splits lines over runes, so
 // an invalid byte decodes to U+FFFD and would match a real U+FFFD; the verdict
 // must not depend on it.

@@ -158,64 +158,100 @@ The facet id lives in `aliases`, as `facet:FUNC-007`: the `source_id` alias the 
 
 ## The ladder
 
-Each step is a schema edit in the workspace's `.khub/ontology.yaml` and a row in `storage.yaml`; no surface code changes. Order matters more than the list.
+Each step is a schema edit in the workspace's `.khub/ontology.yaml` and a row in `storage.yaml`; no surface code changes. Order matters more than the list. A type is a concept appended to the `ontology:` list, written as in [Authoring a type](schema.md#authoring-a-type).
 
 **1. `entity`** — where is Customer stored, who writes it. Around fifteen components.
 
 ```yaml
-entity:
-  when: a thing the system stores is identified, with one owner and a lifecycle
-  attributes: { title: { required: true } }
-  relations:
-    owner: { to: component, required: true }   # single-writer, schema-enforced
+- concept: entity
+  type: EntityType
+  requires: [entity.title, entity.owner]   # one owner: single-writer, schema-enforced
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{entity} is titled {String}'] }
+    - { name: owner, roles: [{ concept: component }], multiplicity: ManyToOne, verbalizes: ['{entity} is owned by {component}'] }
+  annotations:
+    khub: { when: 'a thing the system stores is identified, with one owner and a lifecycle' }
 # storage:  entity: { layout: file, path: knowledge/entities, id_prefix: ent }
 ```
 
 **2. `domain`** — bounded contexts, once components stop being the map.
 
 ```yaml
-domain:
-  when: a bounded area of the problem space is named as having its own language and rules
-  attributes:
-    title:        { required: true }
-    tier:         { enum: [core, supporting, generic] }
-    relationship: { enum: [conformist, customer-supplier, partnership, shared-kernel, acl] }
-  relations:
-    depends_on: { to: domain, many: true }   # narrows the base edge; cycle-checked
-# component gains  domain: { to: domain }
+- concept: DomainTier
+  type: ValueType
+  extends: [String]
+  requires: ["DomainTier IN ('core', 'supporting', 'generic')"]
+- concept: DomainRelationship
+  type: ValueType
+  extends: [String]
+  requires: ["DomainRelationship IN ('conformist', 'customer-supplier', 'partnership', 'shared-kernel', 'acl')"]
+- concept: domain
+  type: EntityType
+  requires: [domain.title]
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{domain} is titled {String}'] }
+    - { name: tier, roles: [{ concept: DomainTier }], multiplicity: ManyToOne, verbalizes: ['{domain} is of tier {DomainTier}'] }
+    - { name: relationship, roles: [{ concept: DomainRelationship }], multiplicity: ManyToOne, verbalizes: ['{domain} relates as {DomainRelationship}'] }
+    - name: depends_on                     # narrows the base edge to domains; cycle-checked
+      roles: [{ concept: domain, name: depends_on }]
+      verbalizes: ['{domain} depends on {depends_on}']
+      annotations: { khub: { acyclic: true } }
+  annotations:
+    khub: { when: 'a bounded area of the problem space is named as having its own language and rules' }
+# component gains a relationship `domain` whose role is the concept domain
 # storage:  domain: { layout: file, path: knowledge/domains, id_prefix: dom }
 ```
 
 **3. `team`** — promote `owner` when ownership is a walk.
 
 ```yaml
-team:
-  when: a team is named as owning something, or as the people to ask
-  attributes: { title: { required: true }, channel: { type: text } }
-# component.owner and system.owner change from { type: text } to { to: team }
+- concept: team
+  type: EntityType
+  requires: [team.title]
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{team} is titled {String}'] }
+    - { name: channel, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{team} is reached at {String}'] }
+  annotations:
+    khub: { when: 'a team is named as owning something, or as the people to ask' }
+# the role of component.owner and of system.owner changes from String to team
 # storage:  team: { layout: file, path: knowledge/teams, id_prefix: team }
 ```
 
 **4. `quality-attribute` and `boundary`** — only when `requirement.kind` and `enforcement` stop being enough: a target needs `scenario` and `measurement` as queryable fields, or an invariant needs a named enforcement mechanism with its own fan-out.
 
 ```yaml
-quality-attribute:
-  when: a non-functional target is named with a number worth holding to
-  attributes:
-    title:       { required: true }
-    scenario:    { required: true }
-    measurement: { type: text }
-    enforcement: { enum: [architecture-test, ci-gate, linter, code-review, manual, monitoring-alert] }
-  relations:
-    applies_to: { to: [system, component], many: true }
-boundary:
-  when: a limit is stated that separates what we control from what we do not
-  attributes:
-    title:       { required: true }
-    rule:        { required: true }
-    enforcement: { enum: [architecture-test, ci-gate, linter, code-review, manual] }
-  relations:
-    affects: { to: any, many: true }
+- concept: QualityEnforcement
+  type: ValueType
+  extends: [String]
+  requires: ["QualityEnforcement IN ('architecture-test', 'ci-gate', 'linter', 'code-review', 'manual', 'monitoring-alert')"]
+- concept: BoundaryEnforcement
+  type: ValueType
+  extends: [String]
+  requires: ["BoundaryEnforcement IN ('architecture-test', 'ci-gate', 'linter', 'code-review', 'manual')"]
+- concept: quality-attribute
+  type: EntityType
+  requires: ['"quality-attribute".title', '"quality-attribute".scenario']
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{quality-attribute} is titled {String}'] }
+    - { name: scenario, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{quality-attribute} is shown by {String}'] }
+    - { name: measurement, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{quality-attribute} is measured by {String}'] }
+    - { name: enforcement, roles: [{ concept: QualityEnforcement }], multiplicity: ManyToOne, verbalizes: ['{quality-attribute} is enforced by {QualityEnforcement}'] }
+    - name: applies_to                     # a system or a component, and several of them
+      roles: [{ concept: Any }]
+      verbalizes: ['{quality-attribute} applies to {Any}']
+      annotations: { khub: { to: [system, component] } }
+  annotations:
+    khub: { when: 'a non-functional target is named with a number worth holding to' }
+- concept: boundary
+  type: EntityType
+  requires: [boundary.title, boundary.rule]
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{boundary} is titled {String}'] }
+    - { name: rule, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{boundary} states {String}'] }
+    - { name: enforcement, roles: [{ concept: BoundaryEnforcement }], multiplicity: ManyToOne, verbalizes: ['{boundary} is enforced by {BoundaryEnforcement}'] }
+    - { name: affects, roles: [{ concept: Any }], verbalizes: ['{boundary} affects {Any}'] }
+  annotations:
+    khub: { when: 'a limit is stated that separates what we control from what we do not' }
 # storage:  quality-attribute: { layout: file, path: knowledge/quality-attributes, id_prefix: qa }
 #           boundary:          { layout: file, path: knowledge/boundaries,          id_prefix: bound }
 ```
@@ -223,12 +259,15 @@ boundary:
 **5. `event`** — only if `api` with `kind: events` is not enough: who reacts to OrderPlaced, by name.
 
 ```yaml
-event:
-  when: a business event is named that more than one component reacts to
-  attributes: { title: { required: true } }
-  relations:
-    produced_by: { to: component, required: true }
-# component gains  reacts_to: { to: event, many: true, inverse: consumed_by }
+- concept: event
+  type: EntityType
+  requires: [event.title, event.produced_by]
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{event} is titled {String}'] }
+    - { name: produced_by, roles: [{ concept: component }], multiplicity: ManyToOne, verbalizes: ['{event} is produced by {component}'] }
+  annotations:
+    khub: { when: 'a business event is named that more than one component reacts to' }
+# component gains  reacts_to: roles [{ concept: event }], no multiplicity, annotations.khub.inverse consumed_by
 # storage:  event: { layout: file, path: knowledge/events, id_prefix: evt }
 ```
 

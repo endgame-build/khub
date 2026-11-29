@@ -174,6 +174,7 @@ jobs:
           - { target: FuzzEmitRoundTrip, pkg: internal/canon }
           - { target: FuzzMigrateIdempotent, pkg: internal/migrate }
           - { target: FuzzImportRead, pkg: internal/okfimport }
+          - { target: FuzzTranslateRoundTrip, pkg: internal/schema }
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

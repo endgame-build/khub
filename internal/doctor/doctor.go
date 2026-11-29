@@ -88,7 +88,12 @@ func Run(root string, rootErr error) *Report {
 	r.Checks = append(r.Checks, checkGit(root))
 	resolved, layers, err := introspect.LoadSchemaLayers(root)
 	if err != nil {
-		r.Checks = append(r.Checks, Check{Name: "schema", Status: Fail, Code: "schema_error", Err: err})
+		code := "schema_error"
+		var located *errs.Located
+		if errors.As(err, &located) {
+			code = located.Code
+		}
+		r.Checks = append(r.Checks, Check{Name: "schema", Status: Fail, Code: code, Err: err})
 	} else {
 		r.Checks = append(r.Checks, Check{Name: "schema", Status: OK, Message: fmt.Sprintf(
 			"%s resolved from %s", plural(resolved.Types.Len(), "type"), strings.Join(layers, ", "))})

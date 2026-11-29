@@ -1,0 +1,1 @@
+Schema file .khub/ontology.yaml is in khub's own vocabulary, which this khub reads only to convert it. Run `khub upgrade` to convert it to an Ossie ontology (`khub upgrade --no-schema` where the workspace declares types of its own)

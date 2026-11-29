@@ -23,23 +23,21 @@ func addRepoType(t *testing.T, ws, format, path string) {
 	op := filepath.Join(ws, ".khub", "ontology.yaml")
 	ontDoc := loadYAML(t, op)
 	ontAny, _ := ontDoc.Get("ontology")
-	entitiesAny, _ := ontAny.(*omap.Map).Get("entities")
-	entities := entitiesAny.(*omap.Map)
+	concepts := ontAny.([]any)
 
-	attrs := omap.New()
-	attrs.Set("repo", kv("type", "text", "required", true))
-	attrs.Set("status", kv("enum", []any{"active", "archived"}))
-	rels := omap.New()
-	rels.Set("project", kv("to", "project"))
-
-	decl := omap.New()
-	decl.Set("attributes", attrs)
-	decl.Set("relations", rels)
-	entities.Set("repo", decl)
-
-	projectAny, _ := entities.Get("project")
-	projectRels, _ := projectAny.(*omap.Map).Get("relations")
-	projectRels.(*omap.Map).Set("code", kv("to", "repo"))
+	for _, c := range concepts {
+		m := c.(*omap.Map)
+		if name, _ := m.Get("concept"); name == "project" {
+			rels, _ := m.Get("relationships")
+			m.Set("relationships", append(rels.([]any), ossieOne("code", "repo")))
+		}
+	}
+	concepts = append(concepts,
+		kv("concept", "RepoStatus", "type", "ValueType", "extends", []any{"String"},
+			"requires", []any{"RepoStatus IN ('active', 'archived')"}),
+		kv("concept", "repo", "type", "EntityType", "requires", []any{"repo.repo"},
+			"relationships", []any{ossieOne("repo", "String"), ossieOne("status", "RepoStatus"), ossieOne("project", "project")}))
+	ontDoc.Set("ontology", concepts)
 
 	text, err := canon.DumpWide(ontDoc)
 	requireNoError(t, err)

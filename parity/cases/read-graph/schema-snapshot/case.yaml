@@ -9,7 +9,8 @@ steps:
 - argv: ["schema", "diff"]
 - argv: ["schema", "snapshot"]
 - argv: ["schema", "diff"]
-- sh: 'perl -0pi -e "s/(        stack:\n          type: text\n)/\$1        region:\n          type: text\n/; s/          - deprecated\n//; s/        consumes:\n          to: api\n          many: true\n          inverse: consumed_by\n//" .khub/ontology.yaml'
+- sh: |
+    perl -0pi -e 's/(    - \x27\{component\} is built on \{String\}\x27\n)/$1  - { name: region, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ["{component} has region {String}"] }\n/; s/, \x27deprecated\x27\)/)/; s/  - name: consumes\n(?:    .*\n)*//' .khub/ontology.yaml
 - argv: ["schema", "diff", "--format", "json"]
 - argv: ["schema", "snapshot", "--format", "json"]
 - argv: ["schema", "diff"]

@@ -3,6 +3,7 @@ steps:
 - argv: ["add", "account", "--title", "A", "--amount", "not-a-number"]
 - argv: ["add", "account", "--title", "A", "--due", "not-a-date"]
 - argv: ["add", "account", "--title", "A", "--amount", "0.8", "--due", "2026-02-01", "--format", "json"]
-- sh: "printf '        paid: { type: bool }\\n' >> .khub/ontology.yaml"
+- sh: |
+    perl -0pi -e 's/(  annotations:\n    khub:\n      when: parity corpus\n)\z/  - { name: paid, roles: [{ concept: Boolean }], multiplicity: ManyToOne, verbalizes: ["{account} is paid {Boolean}"] }\n$1/' .khub/ontology.yaml
 - argv: ["edit", "account/a", "paid", "not-a-bool"]
 - argv: ["edit", "account/a", "body", "reserved-on-non-md"]

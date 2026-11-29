@@ -15,6 +15,7 @@ import (
 	"github.com/endgame-build/khub/internal/integrity"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/schema"
 	"github.com/endgame-build/khub/internal/trust"
 )
 
@@ -36,9 +37,11 @@ func registerValidate(root *cobra.Command) {
 				if err != nil {
 					return err
 				}
-				if err := addShadowErrors(cmd.Root(), ws, report, target); err != nil {
+				resolved, err := introspect.LoadSchema(ws)
+				if err != nil {
 					return err
 				}
+				addShadowErrors(cmd.Root(), resolved, report, target)
 				if eerr := Emit(validatePayload(report), format, func() { validateHuman(report) }); eerr != nil {
 					return eerr
 				}
@@ -430,11 +433,7 @@ func shadowReason(f integrity.FlagShadow) string {
 
 // addShadowErrors adds each shadowed field to validate's errors, one row per
 // field against its type (`<type>/*`), within the target's types.
-func addShadowErrors(root *cobra.Command, ws string, report *integrity.ValidateReport, target *string) error {
-	resolved, err := introspect.LoadSchema(ws)
-	if err != nil {
-		return err
-	}
+func addShadowErrors(root *cobra.Command, resolved *schema.ResolvedSchema, report *integrity.ValidateReport, target *string) {
 	for _, f := range shadowedFields(root, resolved) {
 		if target != nil && strings.SplitN(*target, "/", 2)[0] != f.Type {
 			continue
@@ -443,7 +442,6 @@ func addShadowErrors(root *cobra.Command, ws string, report *integrity.ValidateR
 			Type: f.Type, Slug: "*", Field: f.Field, Reason: shadowReason(f),
 		})
 	}
-	return nil
 }
 
 func checkHuman(report *integrity.CheckReport) {

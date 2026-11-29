@@ -131,11 +131,10 @@ func readCurrent(root, path, content string) (current, error) {
 	if err != nil {
 		text = ""
 	}
-	cur := current{
-		diff: unifiedDiff(
-			splitLinesKeepEnds(text), splitLinesKeepEnds(content), IndexName, IndexName),
-		missing: missing,
-		stale:   missing || text != content,
+	cur := current{missing: missing, stale: missing || text != content}
+	if cur.stale {
+		cur.diff = unifiedDiff(
+			splitLinesKeepEnds(text), splitLinesKeepEnds(content), IndexName, IndexName)
 	}
 	if err != nil && !missing {
 		return cur, err
@@ -147,6 +146,9 @@ func readCurrent(root, path, content string) (current, error) {
 // regular file there is refused as the write in a real reindex refuses it, so
 // a check never reports a state the corrective reindex cannot fix. (Reading a
 // directory would otherwise surface as a path khub built wrong.)
+//
+// The file is khub's own output and is compared, never parsed, so canon's cap
+// on parsed documents does not apply. A large workspace writes an index past it.
 func readIndex(root, path string) (string, error) {
 	info, err := fsio.Stat(root, path)
 	if err != nil {
@@ -155,7 +157,11 @@ func readIndex(root, path string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", &fs.PathError{Op: "read", Path: path, Err: fs.ErrInvalid}
 	}
-	return canon.ReadTextIn(root, path)
+	raw, err := fsio.ReadFile(root, path)
+	if err != nil {
+		return "", err
+	}
+	return canon.NormalizeNewlines(string(raw)), nil
 }
 
 // BuildIndexDoc is reindex.build_index_doc: the rendered OKF index.md and its

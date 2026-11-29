@@ -69,9 +69,28 @@ func LayerFiles(root string) ([]string, error) {
 // so policy/storage without it is a half-workspace, not an empty one — quietly
 // resolving it to zero types would make every gate pass over a corpus the
 // schema no longer sees. A workspace with none of the three files gets the
-// ordinary schema_error naming ontology.yaml. There is no other layout: khub
-// supports no backward compatibility, so nothing else is detected or advised.
+// ordinary schema_error naming ontology.yaml. The three files are the one
+// layout. The ontology in them is an Ossie document. One still in khub's own
+// vocabulary is refused (schema_needs_upgrade); only upgrade and init read it,
+// through LoadSchemaAnyVocabulary.
 func LoadSchemaLayers(root string) (*schema.ResolvedSchema, []string, error) {
+	resolved, layers, err := loadSchemaLayers(root)
+	if err == nil && resolved.KhubVocabulary {
+		return nil, nil, errs.SchemaNeedsUpgrade(".khub/" + presets.OntologyFile)
+	}
+	return resolved, layers, err
+}
+
+// LoadSchemaAnyVocabulary is LoadSchema that also reads an ontology in khub's
+// own vocabulary. `khub upgrade` reads it to convert it, and `khub init`
+// reads it to repair a workspace before the upgrade, as when its config.yaml
+// is gone.
+func LoadSchemaAnyVocabulary(root string) (*schema.ResolvedSchema, error) {
+	resolved, _, err := loadSchemaLayers(root)
+	return resolved, err
+}
+
+func loadSchemaLayers(root string) (*schema.ResolvedSchema, []string, error) {
 	layers, err := LayerFiles(root)
 	if err != nil {
 		return nil, nil, err
@@ -137,6 +156,9 @@ var embeddedBase = sync.OnceValues(func() (*omap.Map, error) {
 	return schema.ParseDoc(presets.CorePath, string(raw))
 })
 
+// EmbeddedBase returns the base block document khub ships in the binary.
+func EmbeddedBase() (*omap.Map, error) { return embeddedBase() }
+
 // TypesList returns the declared type names in declaration order.
 func TypesList(resolved *schema.ResolvedSchema) []string { return resolved.Types.Keys() }
 
@@ -183,7 +205,32 @@ func SchemaView(resolved *schema.ResolvedSchema, provenance *omap.Map) *omap.Map
 		types = append(types, typeView(resolved, rtype))
 	}
 	out.Set("types", types)
+	if rows := UnevaluatedView(resolved); len(rows) > 0 {
+		out.Set("unevaluated", rows)
+	}
 	return out
+}
+
+// UnevaluatedView renders what an Ossie ontology carries that khub keeps as
+// written and does not act on, in document order. A construct on the document
+// has a null concept, and one on a concept has a null relationship.
+func UnevaluatedView(resolved *schema.ResolvedSchema) []any {
+	orNull := func(s string) any {
+		if s == "" {
+			return nil
+		}
+		return s
+	}
+	rows := make([]any, 0, len(resolved.Unevaluated))
+	for _, u := range resolved.Unevaluated {
+		row := omap.New()
+		row.Set("concept", orNull(u.Concept))
+		row.Set("relationship", orNull(u.Relationship))
+		row.Set("rule", u.Rule)
+		row.Set("reason", u.Reason)
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // EdgesView renders the relation vocabulary: one row per DISTINCT declaration.

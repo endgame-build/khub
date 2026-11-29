@@ -35,8 +35,8 @@ import (
 
 // UpgradeOptions controls planning and schema refresh. NoSchema keeps
 // the workspace's .khub/ files — layers, templates and the provenance stamp —
-// exactly as they are and reports what the shipped ontology has that they do
-// not.
+// as they are and reports what the shipped ontology has that they do not. An
+// ontology in khub's own vocabulary is still converted to Ossie.
 type UpgradeOptions struct {
 	NoSchema bool
 	DryRun   bool
@@ -55,10 +55,12 @@ type UpgradeOptions struct {
 
 // ConfigChange is one workspace-owned file upgrade touched. Name and Backup
 // are workspace-relative (.khub/storage.yaml, .khub/storage.yaml.bak); Action
-// is "created" (the workspace had none — nothing to lose, no backup) or
-// "replaced". An unchanged file is not reported at all. Backup is "" when
-// nothing was at risk: a replaced file whose only difference was the
-// provenance header collects no .bak.
+// is "created" (the workspace had none — nothing to lose, no backup),
+// "replaced", or "converted" for an ontology whose language moved to Ossie
+// and whose schema did not. An unchanged file is not reported at all. Backup
+// is "" when nothing was at risk: a replaced file whose only difference was
+// the provenance header collects no .bak, and neither does an ontology that
+// already declared what the preset ships.
 type ConfigChange struct {
 	Name   string
 	Action string
@@ -86,9 +88,13 @@ type UpgradeResult struct {
 	SingletonsCreated []string
 	// SchemaDrift lists the shipped types the workspace ontology lacks. Filled
 	// only under NoSchema: after a refresh the files are never stale.
-	SchemaDrift  []string
-	DryRun       bool
-	RemovedTypes []string
+	SchemaDrift []string
+	// PresetMissing is why the preset could not be read under NoSchema, where
+	// the upgrade goes on without it and SchemaDrift stays empty. It is "" when
+	// the preset was read.
+	PresetMissing string
+	DryRun        bool
+	RemovedTypes  []string
 	// Migrated lists the entities rewritten from a legacy shape, and
 	// MigrationConflicts the ones left unchanged because their fields disagree.
 	Migrated           []migrate.Entity
@@ -163,10 +169,8 @@ func rawLocks(root string) (*schema.ResolvedSchema, error) {
 			}
 			continue
 		}
-		if entities, ok := mapAt(doc, "ontology", "entities"); ok {
-			for _, tn := range entities.Keys() {
-				declare(tn)
-			}
+		for _, tn := range schema.DeclaredTypes(doc) {
+			declare(tn)
 		}
 		if policy, ok := mapAt(doc, "policy"); ok {
 			policies = append(policies, policy)
@@ -236,10 +240,17 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 	// replaced it, and config.yaml is restamped with the canonical name below.
 	preset := presets.Canonical(recorded, source)
 	schemaPath, err := presets.Resolve(preset, source)
-	if err != nil {
-		return nil, err
+	var merged *flattened
+	if err == nil {
+		merged, err = flatten(preset, source, schemaPath)
 	}
-	merged, err := flatten(preset, source, schemaPath)
+	// `--no-schema` keeps the workspace's own schema, so a preset that is not
+	// on this machine does not stop it. Only the drift report needs the preset.
+	presetMissing := ""
+	var unknown *errs.Located
+	if opt.NoSchema && errors.As(err, &unknown) && unknown.Code == "unknown_preset" {
+		presetMissing, err = unknown.Message, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -265,6 +276,15 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 			}
 		}
 		versionTo = merged.Version
+	} else {
+		// The workspace keeps its own types, and their language still moves.
+		change, reported, err := convertOntology(target, khubDir, preset, versionFrom)
+		if err != nil {
+			return nil, err
+		}
+		if reported {
+			config = append(config, change)
+		}
 	}
 
 	// Re-read what is now on disk and provision off the RESOLVED types, exactly
@@ -284,10 +304,11 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 	}
 
 	drift := []string{}
-	if opt.NoSchema {
+	if opt.NoSchema && merged != nil {
 		drift = schemaDrift(merged, resolved)
 	}
 	return &UpgradeResult{
+		PresetMissing:     presetMissing,
 		Path:              target,
 		Preset:            preset,
 		VersionFrom:       versionFrom,
@@ -303,16 +324,15 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 // replaceConfig puts every shipped file back over the workspace copy: the
 // three layer files in write order, then the templates by name. policy.yaml
 // and storage.yaml keep the workspace's own per-type keys (carryEdits); the
-// ontology is replaced whole. Only what changed is reported.
+// ontology is replaced whole. Only what changed is reported. An ontology in
+// khub's vocabulary that already declares what the preset ships is reported
+// as converted and leaves no .bak, since nothing in it was the workspace's
+// own. Any other is replaced, with the original as its .bak.
 func replaceConfig(target, khubDir, preset string, merged *flattened, source fs.FS, sameVersion bool) ([]ConfigChange, []Carried, []Dropped, error) {
 	changes := []ConfigChange{}
 	declared := map[string]bool{}
-	if entities, ok := mapIn(merged.Ontology, "ontology"); ok {
-		if types, ok := mapIn(entities, "entities"); ok {
-			for _, t := range types.Keys() {
-				declared[t] = true
-			}
-		}
+	for _, t := range schema.DeclaredTypes(merged.Ontology) {
+		declared[t] = true
 	}
 	settled, carried, dropped, err := settleCarried(target, khubDir, merged, declared, sameVersion)
 	if err != nil {
@@ -320,6 +340,15 @@ func replaceConfig(target, khubDir, preset string, merged *flattened, source fs.
 	}
 	carried = append([]Carried{}, carried...)
 	dropped = append([]Dropped{}, dropped...)
+	// An ontology still in khub's vocabulary is translated first, to tell a
+	// workspace whose schema is the shipped one from one that was edited. The
+	// two are compared as resolved schemas, since the shipped file words its
+	// sentences by hand. A file with no Ossie form counts as edited, and is
+	// replaced.
+	shippedSchema := false
+	if doc, inKhubVocabulary, cerr := workspaceAsOssie(target, khubDir, preset); inKhubVocabulary && cerr == nil {
+		shippedSchema = declareOneSchema(doc, merged.Ontology)
+	}
 	for _, layer := range merged.layers() {
 		doc := layer.Doc
 		path := pyJoin(khubDir, layer.File)
@@ -330,9 +359,13 @@ func replaceConfig(target, khubDir, preset string, merged *flattened, source fs.
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		change, reported, err := replaceFile(target, path, incoming, true)
+		sameSchema := layer.File == presets.OntologyFile && shippedSchema
+		change, reported, err := replaceFile(target, path, incoming, true, sameSchema)
 		if err != nil {
 			return nil, nil, nil, err
+		}
+		if sameSchema {
+			change.Action = ActionConverted
 		}
 		if reported {
 			changes = append(changes, change)
@@ -350,7 +383,7 @@ func replaceConfig(target, khubDir, preset string, merged *flattened, source fs.
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		change, reported, err := replaceFile(target, pyJoin(tplDir, pyName(tpl)), string(payload), false)
+		change, reported, err := replaceFile(target, pyJoin(tplDir, pyName(tpl)), string(payload), false, false)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -366,9 +399,11 @@ func replaceConfig(target, khubDir, preset string, merged *flattened, source fs.
 // no .bak. A file equal to what khub ships is left alone and unreported. With
 // headed set, the layer provenance line is stripped before comparing: a file
 // whose only difference is the header — the version bump itself — is replaced
-// without a backup, since there is no edit to preserve. Anything else is
-// copied to <name>.bak first.
-func replaceFile(target, path, incoming string, headed bool) (ConfigChange, bool, error) {
+// without a backup, since there is no edit to preserve. The same holds when
+// the caller says the file is unedited, as an ontology is when it differs from
+// the shipped one in language alone. Anything else is copied to <name>.bak
+// first.
+func replaceFile(target, path, incoming string, headed, unedited bool) (ConfigChange, bool, error) {
 	name := relTo(target, path)
 	raw, err := fsio.ReadFile(osPath(target), osPath(path))
 	if err != nil {
@@ -388,7 +423,7 @@ func replaceFile(target, path, incoming string, headed bool) (ConfigChange, bool
 		return ConfigChange{}, false, nil
 	}
 	backup := ""
-	if !headed || stripHeader(current) != stripHeader(incoming) {
+	if !unedited && (!headed || stripHeader(current) != stripHeader(incoming)) {
 		backupPath := path + ".bak"
 		if werr := fsio.AtomicWriteIn(osPath(target), osPath(backupPath), []byte(current)); werr != nil {
 			return ConfigChange{}, false, werr
@@ -466,23 +501,7 @@ func restampConfig(configPath, key, value string) error {
 // them.
 func schemaDrift(merged *flattened, resolved *schema.ResolvedSchema) []string {
 	drift := []string{}
-	ontology, ok := merged.Ontology.Get("ontology")
-	if !ok {
-		return drift
-	}
-	ont, ok := ontology.(*omap.Map)
-	if !ok {
-		return drift
-	}
-	entities, ok := ont.Get("entities")
-	if !ok {
-		return drift
-	}
-	shipped, ok := entities.(*omap.Map)
-	if !ok {
-		return drift
-	}
-	for _, name := range shipped.Keys() {
+	for _, name := range schema.DeclaredTypes(merged.Ontology) {
 		if _, declared := resolved.Types.Get(name); !declared {
 			drift = append(drift, name)
 		}

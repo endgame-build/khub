@@ -83,7 +83,9 @@ a FAIL.
   (`internal/migrate`) holds that a second migration changes nothing and no
   key is lost. `FuzzImportRead` (`internal/okfimport`) holds that a concept
   file an attacker wrote loads or refuses with a known code, and that no
-  link resolves outside the bundle. `go test` runs the seeds; `go test
+  link resolves outside the bundle. `FuzzTranslateRoundTrip`
+  (`internal/schema`) holds that a khub-vocabulary ontology and its Ossie
+  translation resolve to the same schema. `go test` runs the seeds; `go test
   -fuzz=FuzzEmitRoundTrip ./internal/canon` explores. Every rustfmt/ruff
   idempotency bug on record was an input nobody's corpus held.
 - **Run-to-run drift.** A fixture records one run, so output that ranges a
