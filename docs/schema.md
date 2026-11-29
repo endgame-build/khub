@@ -86,6 +86,8 @@ khub's own facets sit under `annotations.khub`, which Ossie leaves open:
 
 A regular identifier in a rule matches without regard to case, and a double-quoted one matches exactly, so a name with a hyphen is written `"use-case"`. A pattern keeps khub's semantics, so the whole value must match.
 
+A type may be spelled like a built-in except for case, such as `string` or `date`. khub quotes the name in every rule, so it reads back as the type. Another Ossie tool may still take it for the built-in, so rename such a type if other tools read the file.
+
 Any other construct stays in the file as written and is not acted on, and [`khub schema`](cli.md#workspace) lists each one with the reason:
 
 - a rule in another form, and a rule declared on the document or on a relationship

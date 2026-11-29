@@ -22,9 +22,10 @@ under Changed.
   union's targets, an object's fields) sits under `annotations.khub`. khub
   reads Ossie `0.3.0.dev0`. See
   [docs/schema.md](docs/schema.md#authoring-a-type).
-- **An older khub cannot read a converted workspace.** It refuses the file, and
-  its `upgrade` would put the old vocabulary back. Move everyone working in a
-  repository to this version together.
+- **An older khub cannot read a converted workspace.** Every command refuses
+  with `schema_error`, `Cannot parse schema: schema file …/.khub/ontology.yaml:
+  'ontology' is not a mapping`, and its `upgrade` would put the old vocabulary
+  back. Move everyone working in a repository to this version together.
 
 ### Added
 
@@ -75,7 +76,9 @@ under Changed.
    those types. Plain `khub upgrade` there puts the shipped ontology in place
    and reports the workspace's own types as `removed_types`, as it always has.
 3. Commit `.khub/ontology.yaml`. A `.bak` beside it is the file as it was;
-   delete it once the upgrade is committed.
+   delete it once the upgrade is committed. The converted file is written
+   whole, so a comment in the old one survives only in the `.bak`, so copy
+   any you want to keep before deleting it.
 
 `--no-schema` refuses four shapes that have no Ossie form, and names the fix:
 a `policy:` or `storage:` block inside `ontology.yaml` (move it to its own
