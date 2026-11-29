@@ -92,7 +92,8 @@ publication is transactional and writes the version last; wire and index
 failures are reported after it. `khub upgrade --no-schema`
 keeps the workspace's own schema and reports what the shipped one has that it
 does not. From khub 0.36.0 an upgrade also rewrites an ontology written in
-khub's own vocabulary as an Apache Ossie ontology. A workspace that declares
+khub's own vocabulary as an Apache Ossie ontology, and until it runs every
+other command refuses with `schema_needs_upgrade`. A workspace that declares
 types of its own runs `khub upgrade --no-schema`, which keeps them and leaves
 the original in `.khub/ontology.yaml.bak`. That step is one-way: an
 older khub cannot read the converted file, so everyone working in the

@@ -15,6 +15,7 @@ import (
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/values"
 )
@@ -92,13 +93,18 @@ func newWSFrom(t *testing.T, preset, dir string) string {
 	if v, has := ont.Get("version"); has && v != nil {
 		version = scalarText(v)
 	}
-	for _, layer := range []string{"ontology.yaml", "policy.yaml", "storage.yaml"} {
+	for _, layer := range []string{"policy.yaml", "storage.yaml"} {
 		data, readErr := os.ReadFile(filepath.Join(dir, preset, layer))
 		if readErr != nil {
 			continue // policy/storage are optional layers
 		}
 		writeFile(t, filepath.Join(root, ".khub", layer), string(data))
 	}
+	data, err := os.ReadFile(filepath.Join(dir, preset, "ontology.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	introspecttest.WriteSchema(t, filepath.Join(root, ".khub"), string(data))
 
 	defaults := omap.New()
 	defaults.Set("stale_days", int64(90))

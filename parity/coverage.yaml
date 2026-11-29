@@ -304,6 +304,7 @@ error_codes:
 - saved_query_exists
 - saved_query_unspliceable
 - schema_error
+- schema_needs_upgrade
 - schema_version_unsupported
 - self_link
 - singleton_exists

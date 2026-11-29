@@ -70,9 +70,25 @@ func LayerFiles(root string) ([]string, error) {
 // resolving it to zero types would make every gate pass over a corpus the
 // schema no longer sees. A workspace with none of the three files gets the
 // ordinary schema_error naming ontology.yaml. The three files are the one
-// layout. The ontology in them is an Ossie document or khub's own vocabulary,
-// and the resolver reads both.
+// layout. The ontology in them is an Ossie document. One still in khub's own
+// vocabulary is refused (schema_needs_upgrade); only upgrade reads it, through
+// LoadSchemaForUpgrade, to convert it.
 func LoadSchemaLayers(root string) (*schema.ResolvedSchema, []string, error) {
+	resolved, layers, err := loadSchemaLayers(root)
+	if err == nil && resolved.KhubVocabulary {
+		return nil, nil, errs.SchemaNeedsUpgrade(".khub/" + presets.OntologyFile)
+	}
+	return resolved, layers, err
+}
+
+// LoadSchemaForUpgrade is LoadSchema that also reads an ontology in khub's own
+// vocabulary, for `khub upgrade` to convert.
+func LoadSchemaForUpgrade(root string) (*schema.ResolvedSchema, error) {
+	resolved, _, err := loadSchemaLayers(root)
+	return resolved, err
+}
+
+func loadSchemaLayers(root string) (*schema.ResolvedSchema, []string, error) {
 	layers, err := LayerFiles(root)
 	if err != nil {
 		return nil, nil, err

@@ -89,11 +89,6 @@ func Run(root string, rootErr error) *Report {
 	resolved, layers, err := introspect.LoadSchemaLayers(root)
 	if err != nil {
 		r.Checks = append(r.Checks, Check{Name: "schema", Status: Fail, Code: "schema_error", Err: err})
-	} else if resolved.KhubVocabulary {
-		r.Checks = append(r.Checks, Check{Name: "schema", Status: Warn, Code: "schema_legacy", Message: fmt.Sprintf(
-			"%s resolved from %s, with the ontology in khub's own vocabulary; `khub upgrade` converts it to Ossie "+
-				"(`khub upgrade --no-schema` where the workspace declares types of its own)",
-			plural(resolved.Types.Len(), "type"), strings.Join(layers, ", "))})
 	} else {
 		r.Checks = append(r.Checks, Check{Name: "schema", Status: OK, Message: fmt.Sprintf(
 			"%s resolved from %s", plural(resolved.Types.Len(), "type"), strings.Join(layers, ", "))})

@@ -17,6 +17,7 @@ import (
 	"github.com/endgame-build/khub/internal/clock"
 	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -110,6 +111,12 @@ func writeRaw(t *testing.T, root, relpath, text string) {
 	p := filepath.Join(root, filepath.FromSlash(relpath))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	// A workspace ontology is authored here in khub's own vocabulary and
+	// written as the Ossie ontology a workspace holds.
+	if relpath == ".khub/ontology.yaml" {
+		introspecttest.WriteSchema(t, filepath.Dir(p), text)
+		return
 	}
 	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
 		t.Fatal(err)

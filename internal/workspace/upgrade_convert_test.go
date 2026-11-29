@@ -38,7 +38,7 @@ func khubVocabularyWS(t *testing.T, extra string) (ws, original string) {
 
 func schemaOf(t *testing.T, ws string) string {
 	t.Helper()
-	resolved, err := introspect.LoadSchema(ws)
+	resolved, err := introspect.LoadSchemaForUpgrade(ws)
 	if err != nil {
 		t.Fatal(err)
 	}

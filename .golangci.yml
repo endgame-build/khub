@@ -79,6 +79,13 @@ linters:
           deny:
             - pkg: github.com/endgame-build/khub/internal/ossie/ossietest
               desc: "ossietest is a test oracle; import it from _test.go files only"
+        introspecttest-in-tests:
+          list-mode: lax
+          files:
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/endgame-build/khub/internal/introspect/introspecttest
+              desc: "introspecttest writes test schemas; import it from _test.go files only"
   exclusions:
     presets:
       - std-error-handling

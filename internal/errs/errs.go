@@ -98,6 +98,15 @@ func SchemaVersionUnsupported(file, got, want string) *Located {
 	return &Located{Code: "schema_version_unsupported", Message: message, Target: got}
 }
 
+// SchemaNeedsUpgrade is `schema_needs_upgrade`. The workspace ontology is in
+// khub's own vocabulary, which khub reads only so `khub upgrade` can convert it.
+func SchemaNeedsUpgrade(file string) *Located {
+	return &Located{Code: "schema_needs_upgrade", Message: fmt.Sprintf(
+		"Schema file %s is in khub's own vocabulary, which this khub reads only to convert it. "+
+			"Run `khub upgrade` to convert it to an Ossie ontology "+
+			"(`khub upgrade --no-schema` where the workspace declares types of its own)", file)}
+}
+
 // DuplicateType is `duplicate_type`: a type declared more than once.
 func DuplicateType(type_ string) *Located {
 	return &Located{Code: "duplicate_type", Message: fmt.Sprintf("Duplicate type '%s'", type_), Type: type_}

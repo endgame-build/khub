@@ -42,7 +42,6 @@ func registerValidate(root *cobra.Command) {
 					return err
 				}
 				addShadowErrors(cmd.Root(), resolved, report, target)
-				noteKhubVocabulary(resolved)
 				if eerr := Emit(validatePayload(report), format, func() { validateHuman(report) }); eerr != nil {
 					return eerr
 				}
@@ -87,7 +86,6 @@ func registerCheck(root *cobra.Command) {
 					return err
 				}
 				report.FlagShadowed = shadowedFields(cmd.Root(), resolved)
-				noteKhubVocabulary(resolved)
 				if eerr := Emit(checkPayload(report), format, func() { checkHuman(report) }); eerr != nil {
 					return eerr
 				}
@@ -580,14 +578,5 @@ func printSuperseded(report *integrity.CheckReport, note string) {
 	for _, s := range report.Superseded {
 		fmt.Printf("superseded verification %s: verified[%d] by %s saw rev %s, and the content has changed since%s\n",
 			s.ID(), s.Event, s.By, s.Rev, note)
-	}
-}
-
-// noteKhubVocabulary tells the caller of a gate that the workspace schema is
-// still written in khub's vocabulary, which `khub upgrade` converts.
-func noteKhubVocabulary(resolved *schema.ResolvedSchema) {
-	if resolved.KhubVocabulary {
-		Note("`.khub/ontology.yaml` is in khub's own vocabulary; `khub upgrade` converts it to an Ossie ontology " +
-			"(`khub upgrade --no-schema` where the workspace declares types of its own)")
 	}
 }

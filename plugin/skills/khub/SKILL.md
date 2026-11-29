@@ -55,7 +55,7 @@ Never hardcode a type or a field: the first four rows read the live schema.
 | check the whole graph before you finish | `khub check --format json` | fix the findings your change caused |
 | refresh the generated `index.md` | `khub reindex` (human text, no `--format`) | — |
 
-The schema lives at `.khub/ontology.yaml` (the domain model) with `.khub/policy.yaml` and `.khub/storage.yaml` beside it. The domain model is an Apache Ossie ontology, or khub's own vocabulary in a workspace made before khub 0.36.0; read either through `khub schema`, never by parsing the file. The active preset (`firm-ops` or `build-hub`; `build-lite` is an alias that `init` resolves and records as `build-hub`) is recorded in `.khub/config.yaml`. `khub wire` links the schema into the agent context files (`CLAUDE.md`, `AGENTS.md`), so the ontology may already be in your context.
+The schema lives at `.khub/ontology.yaml` (the domain model) with `.khub/policy.yaml` and `.khub/storage.yaml` beside it. The domain model is an Apache Ossie ontology; read it through `khub schema`, never by parsing the file. A refusal with `schema_needs_upgrade` means the workspace predates khub 0.36.0, and `khub upgrade` converts it (`khub upgrade --no-schema` when it declares types of its own). The active preset (`firm-ops` or `build-hub`; `build-lite` is an alias that `init` resolves and records as `build-hub`) is recorded in `.khub/config.yaml`. `khub wire` links the schema into the agent context files (`CLAUDE.md`, `AGENTS.md`), so the ontology may already be in your context.
 
 ## Retrieve: exact first, then the graph, then text
 

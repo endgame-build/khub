@@ -110,9 +110,10 @@ func convertOntology(target, khubDir, preset, version string) (ConfigChange, boo
 }
 
 // schemaText is the resolved schema as `khub schema --format json` prints its
-// types, which is what a conversion must leave as it was.
+// types, which is what a conversion must leave as it was. The text before the
+// conversion is read from khub's own vocabulary.
 func schemaText(target string) (string, error) {
-	resolved, err := introspect.LoadSchema(osPath(target))
+	resolved, err := introspect.LoadSchemaForUpgrade(osPath(target))
 	if err != nil {
 		return "", err
 	}

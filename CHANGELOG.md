@@ -8,10 +8,9 @@ A workspace's domain layer is now an [Apache Ossie](https://github.com/apache/os
 ontology, a vendor-neutral format other tools read. `khub init` writes one, and
 both shipped presets are authored as one. This release changes the workspace
 format, and `khub upgrade` converts each workspace in place: run it once after
-updating the binary. Until then every command still reads the old file, and
-`validate` and `check` say so in one note. The resolved schema and every entity
-file are unchanged, and so is every command's JSON apart from the two changes
-under Changed.
+updating the binary. Until then every other command refuses the workspace and
+names `khub upgrade`. The resolved schema and every entity file are unchanged,
+and so is every command's JSON apart from the two changes under Changed.
 
 ### Breaking
 
@@ -22,6 +21,11 @@ under Changed.
   union's targets, an object's fields) sits under `annotations.khub`. khub
   reads Ossie `0.3.0.dev0`. See
   [docs/schema.md](docs/schema.md#authoring-a-type).
+- **A workspace not yet upgraded is refused.** While `.khub/ontology.yaml` is
+  in khub's own vocabulary, every command but `khub upgrade` exits 2 with
+  `schema_needs_upgrade`, naming `khub upgrade` and, for a workspace with types
+  of its own, `khub upgrade --no-schema`. `khub doctor` fails its schema check
+  with the same code.
 - **An older khub cannot read a converted workspace.** Every command refuses
   with `schema_error`, `Cannot parse schema: schema file …/.khub/ontology.yaml:
   'ontology' is not a mapping`, and its `upgrade` would put the old vocabulary
@@ -46,10 +50,9 @@ under Changed.
   clone elsewhere, used to refuse every upgrade (`unknown_preset`). Under
   `--no-schema` it now converts, reports no `schema_drift`, and prints one
   note saying the preset was not read. A plain upgrade still needs the preset.
-- **khub's own vocabulary still reads.** A workspace not yet upgraded works as
-  before. `validate` and `check` print one stderr note naming `khub upgrade`,
-  and `khub doctor` warns `schema_legacy`. A preset given with
-  `--preset-source` may stay in that vocabulary: `init` translates it.
+- **A `--preset-source` preset may stay in khub's own vocabulary.** `khub
+  init` and `khub upgrade` translate it, so the workspace gets an Ossie
+  ontology.
 - **`khub schema` lists what it does not evaluate.** An Ossie rule in another
   form, a derivation, a supertype and a relationship among three concepts stay
   in the file as written, and `schema` names each under `unevaluated` with the
@@ -84,8 +87,8 @@ under Changed.
    and reports the workspace's own types as `removed_types`, as it always has.
 3. Commit `.khub/ontology.yaml`. A `.bak` beside it is the file as it was;
    delete it once the upgrade is committed. The converted file is written
-   whole, so a comment in the old one survives only in the `.bak`, so copy
-   any you want to keep before deleting it.
+   whole, so a comment in the old one survives only in the `.bak`. Copy any
+   you want to keep before deleting it.
 
 `--no-schema` refuses four shapes that have no Ossie form, and names the fix:
 a `policy:` or `storage:` block inside `ontology.yaml` (move it to its own

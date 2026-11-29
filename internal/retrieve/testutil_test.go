@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -48,7 +49,7 @@ func wsFromSchema(t *testing.T, presetYAML string) string {
 	root := t.TempDir()
 	khub := filepath.Join(root, ".khub")
 	mkdirAll(t, khub)
-	writeFile(t, filepath.Join(khub, "ontology.yaml"), presetYAML)
+	introspecttest.WriteSchema(t, khub, presetYAML)
 	cfg := omap.New()
 	cfg.Set("name", "ws")
 	cfg.Set("preset", "fixture")

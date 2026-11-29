@@ -37,9 +37,9 @@
 # in `decision`), never from `--version`.
 #
 # A tree OLD wrote before 0.36.0 carries its ontology in khub's own
-# vocabulary. NEW reads it raw as it reads any tree, and the upgrade rewrites
-# it as an Ossie ontology with the original as `.khub/ontology.yaml.bak`,
-# under `--no-schema` too.
+# vocabulary. NEW refuses every raw read there with `schema_needs_upgrade`,
+# and the upgrade rewrites it as an Ossie ontology with the original as
+# `.khub/ontology.yaml.bak`, under `--no-schema` too.
 #
 # Env pinned exactly as parity/runner does: KHUB_PARITY_NOW, the git identity,
 # GIT_CONFIG_GLOBAL/SYSTEM, TTY_COMPATIBLE=0 (every call is a pipe). Needs
@@ -187,27 +187,39 @@ backward() {
   local before_cfg; before_cfg=$(cat .khub/config.yaml)
   local singletons_glob='knowledge/arc42.md'
 
-  # ---- read without upgrading: the common case
-  if [ "$MIGRATES" = 1 ]; then
-    ok 1 "raw tree: validate fails on the legacy shapes" "$NEW" validate --format json
-    jq_eq "raw tree: every error names khub upgrade" '[.errors[]|select(.reason|test("khub upgrade")|not)]' '[]'
+  # ---- read without upgrading: refused in khub's own vocabulary, else the common case
+  local own_vocabulary=0
+  grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml && own_vocabulary=1
+  if [ "$own_vocabulary" = 1 ]; then
+    local reads=("validate" "check" "query" "get $ANCHOR --edges" "status") read
+    [ "$old_snapshot" = 1 ] && reads+=("schema diff")
+    for read in "${reads[@]}"; do
+      # shellcheck disable=SC2086 # each entry is a command and its arguments
+      ok 2 "raw tree: $read refuses" "$NEW" $read --format json
+      jq_eq "raw tree: $read names khub upgrade" '.error.code' '"schema_needs_upgrade"'
+    done
   else
-    ok 0 "raw tree: validate" "$NEW" validate --format json
-    jq_eq "raw tree: no errors" '.errors' '[]'
-  fi
-  ok 0 "raw tree: check" "$NEW" check --format json
-  jq_eq "raw tree: check passed" '.passed' 'true'
-  ok 0 "raw tree: query" "$NEW" query --format json
-  jq_eq "raw tree: query sees the authored set" 'length' "$((AUTHORED + $(find . -path ./.git -prune -o -name '*.md' -print | grep -cE '^\./(knowledge/(prd|arc42)|charter)\.md$' || true)))"
-  ok 0 "raw tree: get --edges" "$NEW" get "$ANCHOR" --edges --format json
-  jq_eq "raw tree: anchor edges" '[.edges[]|select(.derived==false)]|length' "$ANCHOR_EDGES"
-  ok 0 "raw tree: status" "$NEW" status --format json
-  if [ "$old_snapshot" = 1 ]; then
-    ok 0 "raw tree: schema diff against OLD's snapshot" "$NEW" schema diff --format json
     if [ "$MIGRATES" = 1 ]; then
-      note "raw tree: base block moved, schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
+      ok 1 "raw tree: validate fails on the legacy shapes" "$NEW" validate --format json
+      jq_eq "raw tree: every error names khub upgrade" '[.errors[]|select(.reason|test("khub upgrade")|not)]' '[]'
     else
-      jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
+      ok 0 "raw tree: validate" "$NEW" validate --format json
+      jq_eq "raw tree: no errors" '.errors' '[]'
+    fi
+    ok 0 "raw tree: check" "$NEW" check --format json
+    jq_eq "raw tree: check passed" '.passed' 'true'
+    ok 0 "raw tree: query" "$NEW" query --format json
+    jq_eq "raw tree: query sees the authored set" 'length' "$((AUTHORED + $(find . -path ./.git -prune -o -name '*.md' -print | grep -cE '^\./(knowledge/(prd|arc42)|charter)\.md$' || true)))"
+    ok 0 "raw tree: get --edges" "$NEW" get "$ANCHOR" --edges --format json
+    jq_eq "raw tree: anchor edges" '[.edges[]|select(.derived==false)]|length' "$ANCHOR_EDGES"
+    ok 0 "raw tree: status" "$NEW" status --format json
+    if [ "$old_snapshot" = 1 ]; then
+      ok 0 "raw tree: schema diff against OLD's snapshot" "$NEW" schema diff --format json
+      if [ "$MIGRATES" = 1 ]; then
+        note "raw tree: base block moved, schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
+      else
+        jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
+      fi
     fi
   fi
   [ -z "$(git status --porcelain)" ] && pass "reads moved nothing" || fail "a read moved files" "$(git status --porcelain)"

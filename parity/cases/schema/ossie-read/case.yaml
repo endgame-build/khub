@@ -1,6 +1,7 @@
 # An Apache Ossie ontology document as `.khub/ontology.yaml`. The same schema
-# is written twice, first in khub's vocabulary and then in Ossie, and
-# `schema --format json` prints the same bytes for both (steps 3 and 5). A
+# is written twice, first in khub's vocabulary, which `schema` refuses with
+# `schema_needs_upgrade` (step 3), then in Ossie, which it reads (step 5).
+# `TestOssieTranslationKeepsEverySchema` holds the two forms to one schema. A
 # value type's IN rule is the enum a write is held to, a presence rule is
 # `required`, and a khub annotation carries the inverse, the union targets and
 # the capture cue.
