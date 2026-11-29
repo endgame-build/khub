@@ -172,6 +172,25 @@ func TestSpliceItemKeyAddAfterDashLine(t *testing.T) {
 	}
 }
 
+// An item written as a flow mapping takes a new key by being rewritten whole,
+// in block style; the items around it keep their bytes, comments included.
+func TestSpliceFlowItemRewrittenAlone(t *testing.T) {
+	const src = "datasets:\n  - {name: a, source: s.a}   # first\n  # between\n  - name: b   # second\n    source: s.b\n"
+	want, _, err := LoadDocMap(src, Mode12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item(t, want, "datasets", 0).Set("description", "A.")
+	out, err := SpliceMapping([]byte(src), want, Mode12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := "datasets:\n  - name: a\n    source: s.a\n    description: A.\n  # between\n  - name: b   # second\n    source: s.b\n"
+	if string(out) != exp {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, exp)
+	}
+}
+
 // A CRLF document splices: its last line break is restored whole, so the
 // untouched bytes survive and the new line ends as the others do.
 func TestSpliceCRLF(t *testing.T) {

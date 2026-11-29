@@ -544,11 +544,7 @@ func PathNotEntity(rel, reason string) *Located {
 // file, which holds many entities. It names the first ids and the calls that
 // read one or list them all.
 func PathIsCollection(rel, type_ string, ids []string) *Located {
-	const shown = 10
-	list := strings.Join(ids, ", ")
-	if len(ids) > shown {
-		list = fmt.Sprintf("%s and %d more", strings.Join(ids[:shown], ", "), len(ids)-shown)
-	}
+	list := firstIDs(ids)
 	noun := "entities"
 	if len(ids) == 1 {
 		noun = "entity"
@@ -566,11 +562,7 @@ func PathIsCollection(rel, type_ string, ids []string) *Located {
 // PathIsModel is `path_is_collection` for an Ossie semantic model, whose items
 // several types read, one list each.
 func PathIsModel(rel string, types, ids []string) *Located {
-	const shown = 10
-	list := strings.Join(ids, ", ")
-	if len(ids) > shown {
-		list = fmt.Sprintf("%s and %d more", strings.Join(ids[:shown], ", "), len(ids)-shown)
-	}
+	list := firstIDs(ids)
 	return &Located{
 		Code: "path_is_collection",
 		Message: fmt.Sprintf("'%s' is an Ossie semantic model holding %d entities: %s. "+
@@ -579,6 +571,15 @@ func PathIsModel(rel string, types, ids []string) *Located {
 		Type:   types[0],
 		Target: rel,
 	}
+}
+
+// firstIDs lists ids, the first ten of them and how many more.
+func firstIDs(ids []string) string {
+	const shown = 10
+	if len(ids) > shown {
+		return fmt.Sprintf("%s and %d more", strings.Join(ids[:shown], ", "), len(ids)-shown)
+	}
+	return strings.Join(ids, ", ")
 }
 
 // --- query -------------------------------------------------------------------

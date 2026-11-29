@@ -1,0 +1,25 @@
+# A semantic model khub cannot read is malformed, whole: its items are not
+# entities until it is fixed, and `check` names the file. Each model below
+# breaks one thing khub relies on: the Ossie version, a root key Ossie does
+# not define, a name holding `/`, two KHUB entries on one item, a KHUB field
+# the item itself carries, and a model with no dataset.
+steps:
+- argv: ["init", "preset-semantic", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- sh: |
+    printf 'version: 0.1.1\nname: m\ndatasets:\n- {name: a, source: s}\n' > semantic.yaml
+- argv: ["check", "--format", "json"]
+- sh: |
+    printf 'version: 0.3.0.dev0\nname: m\nsemantic_model: []\ndatasets:\n- {name: a, source: s}\n' > semantic.yaml
+- argv: ["validate", "--format", "json"]
+- sh: |
+    printf 'version: 0.3.0.dev0\nname: m\ndatasets:\n- {name: a/b, source: s}\n' > semantic.yaml
+- argv: ["validate", "--format", "json"]
+- sh: |
+    printf 'version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a\n  source: s\n  nonportable_extensions:\n  - {vendor_name: KHUB, data: {}}\n  - {vendor_name: KHUB, data: {}}\n' > semantic.yaml
+- argv: ["validate", "--format", "json"]
+- sh: |
+    printf 'version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a\n  source: s\n  owner: ana\n  nonportable_extensions:\n  - {vendor_name: KHUB, data: {owner: bo}}\n' > semantic.yaml
+- argv: ["validate", "--format", "json"]
+- sh: |
+    printf 'version: 0.3.0.dev0\nname: m\nmetrics:\n- {name: m, expression: {sql: COUNT(*)}}\n' > semantic.yaml
+- argv: ["query", "--format", "json"]

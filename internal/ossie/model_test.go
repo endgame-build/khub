@@ -152,7 +152,7 @@ func TestUnprojectRefusesAliasesOnTextContext(t *testing.T) {
 	rec := omap.New()
 	rec.Set("ai_context", "Every order.")
 	rec.Set("aliases", []any{"purchases"})
-	if _, err := Unproject("datasets", "orders", rec, nil); !errors.Is(err, ErrAliasesOnText) {
+	if _, err := Unproject("datasets", "orders", rec, nil); !errors.Is(err, errAliasesOnText) {
 		t.Fatalf("err = %v", err)
 	}
 }

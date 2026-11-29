@@ -551,7 +551,13 @@ func getView(root string, idx *index.Index, node index.Node) (*EntityView, error
 		if _, hasType := meta.Get("type"); !hasType {
 			meta.Set("type", node.Type) // the binding supplies it, as at scan
 		}
-		raw, err = collection.RenderRow(rtype, node.Slug, row) // the row, never the file
+		model := ""
+		if rtype.Storage.Fmt == "ossie" {
+			if model, err = canon.ReadTextIn(root, path); err != nil {
+				return nil, err
+			}
+		}
+		raw, err = collection.RenderRow(rtype, node.Slug, row, model) // the row, never the file
 		if err != nil {
 			return nil, err
 		}

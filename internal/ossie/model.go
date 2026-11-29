@@ -22,7 +22,8 @@ var Lists = []string{"datasets", "metrics", "relationships"}
 var ModelKeys = []string{"version", "name", "description", "ai_context", "datasets", "relationships", "metrics", "nonportable_extensions"}
 
 // ItemKeys are the keys an item of each list may hold, in the order the
-// specification lists them. An item is closed to any other key.
+// specification lists them. A key outside them that an item already holds is
+// kept on it as written; khub writes none of its own there.
 var ItemKeys = map[string][]string{
 	"datasets":      {"name", "source", "primary_key", "unique_keys", "description", "ai_context", "fields", "metrics", "nonportable_extensions"},
 	"metrics":       {"name", "expression", "description", "datatype", "ai_context", "nonportable_extensions"},
@@ -45,6 +46,9 @@ func CheckModel(doc *omap.Map) error {
 			return fmt.Errorf("the model holds '%s', which Ossie %s does not define", k, Version)
 		}
 	}
+	if v, _ := doc.Get("datasets"); !nonEmptyList(v) {
+		return errors.New("the model holds no datasets; an Ossie model holds at least one")
+	}
 	for _, list := range Lists {
 		v, has := doc.Get(list)
 		if !has {
@@ -62,7 +66,7 @@ func CheckModel(doc *omap.Map) error {
 			}
 			name, err := itemName(item)
 			if err != nil {
-				return fmt.Errorf("%s[%d]: %w", list, i, err)
+				return fmt.Errorf("%s[%d]: %s", list, i, err.Error())
 			}
 			folded := strings.ToLower(name)
 			if prior, dup := seen[folded]; dup {
@@ -70,7 +74,7 @@ func CheckModel(doc *omap.Map) error {
 			}
 			seen[folded] = name
 			if err := checkBlock(list, item); err != nil {
-				return fmt.Errorf("%s '%s': %w", list, name, err)
+				return fmt.Errorf("%s '%s': %s", list, name, err.Error())
 			}
 		}
 	}
@@ -92,8 +96,8 @@ func itemName(item *omap.Map) (string, error) {
 // checkBlock checks khub's entry in an item: at most one, a mapping of data,
 // and no field that is also a key of the item.
 func checkBlock(list string, item *omap.Map) error {
-	v, has := item.Get("nonportable_extensions")
-	if !has {
+	v, present := item.Get("nonportable_extensions")
+	if !present {
 		return nil
 	}
 	exts, ok := v.([]any)
@@ -113,13 +117,18 @@ func checkBlock(list string, item *omap.Map) error {
 			return fmt.Errorf("it holds two %s entries", Vendor)
 		}
 		found = true
+		for _, k := range ext.Keys() {
+			if k != "vendor_name" && k != "data" {
+				return fmt.Errorf("its %s entry holds '%s'; an entry holds vendor_name and data alone", Vendor, k)
+			}
+		}
 		data, _ := ext.Get("data")
 		dm, ok := data.(*omap.Map)
 		if !ok {
 			return fmt.Errorf("its %s entry's data is not a mapping", Vendor)
 		}
 		for _, k := range dm.Keys() {
-			if k == "aliases" || slices.Contains(ItemKeys[list], k) {
+			if k == "aliases" || slices.Contains(ItemKeys[list], k) || has(item, k) {
 				return fmt.Errorf("its %s entry holds '%s', which the item itself carries", Vendor, k)
 			}
 		}
@@ -159,14 +168,18 @@ func Project(item *omap.Map) (string, *omap.Map) {
 			}
 		case "nonportable_extensions":
 			var others []any
-			for _, e := range v.([]any) {
-				ext := e.(*omap.Map)
-				if vn, _ := ext.Get("vendor_name"); vn == Vendor {
-					data, _ := ext.Get("data")
-					lifted = data.(*omap.Map)
-					continue
+			exts, _ := v.([]any)
+			for _, e := range exts {
+				if ext, ok := e.(*omap.Map); ok {
+					if vn, _ := ext.Get("vendor_name"); vn == Vendor {
+						data, _ := ext.Get("data")
+						if dm, ok := data.(*omap.Map); ok {
+							lifted = dm
+							continue
+						}
+					}
 				}
-				others = append(others, ext)
+				others = append(others, e)
 			}
 			if len(others) > 0 {
 				rec.Set(k, others)
@@ -185,19 +198,28 @@ func Project(item *omap.Map) (string, *omap.Map) {
 	return s, rec
 }
 
-// ErrAliasesOnText refuses aliases on an item whose ai_context is text, which
+// errRename refuses a new name: an item's name is its id, which other tools
+// use in their expressions.
+var errRename = errors.New("its name is its id, which khub never changes; add an item under the new name instead")
+
+// errAliasesOnText refuses aliases on an item whose ai_context is text, which
 // has nowhere to hold synonyms.
-var ErrAliasesOnText = errors.New("its ai_context is text, which holds no synonyms; " +
+var errAliasesOnText = errors.New("its ai_context is text, which holds no synonyms; " +
 	"write ai_context as a mapping to give it aliases")
 
 // Unproject writes rec back as an item of list named name, the inverse of
 // Project. prior is the item as the file holds it, or nil for a new item: a
 // key keeps the place it had, a key native to the item stays on it, even one
-// khub does not know, and every other field goes into khub's entry, which is
-// created at the end of the item and dropped when it would be empty.
+// khub does not know, and every other field goes into khub's entry, created at
+// the end of the item when it holds something. A key cleared to null is
+// dropped, since Ossie gives no key a null value, and the name, the id, never
+// changes.
 func Unproject(list, name string, rec, prior *omap.Map) (*omap.Map, error) {
 	if prior == nil {
 		prior = omap.New()
+	}
+	if v, renamed := rec.Get("name"); renamed && v != name {
+		return nil, errRename
 	}
 	native := func(k string) bool {
 		return k == "aliases" || slices.Contains(ItemKeys[list], k) || has(prior, k)
@@ -229,7 +251,7 @@ func Unproject(list, name string, rec, prior *omap.Map) (*omap.Map, error) {
 				out.Set(k, exts)
 			}
 		default:
-			if v, has := rec.Get(k); has {
+			if v, has := rec.Get(k); has && (v != nil || heldNull(prior, k)) {
 				out.Set(k, expression(k, unqualify(list, k, v), prior))
 			}
 		}
@@ -271,7 +293,7 @@ func aiContext(rec, prior *omap.Map) (any, bool, error) {
 		return ai, true, nil
 	}
 	if _, isText := ai.(string); isText {
-		return nil, false, ErrAliasesOnText
+		return nil, false, errAliasesOnText
 	}
 	rest, _ := ai.(*omap.Map)
 	if rest == nil {
@@ -379,4 +401,16 @@ func unqualify(list, k string, v any) any {
 func has(m *omap.Map, k string) bool {
 	_, ok := m.Get(k)
 	return ok
+}
+
+func nonEmptyList(v any) bool {
+	l, ok := v.([]any)
+	return ok && len(l) > 0
+}
+
+// heldNull reports whether prior holds k with a null value, which the item
+// keeps as written.
+func heldNull(prior *omap.Map, k string) bool {
+	v, ok := prior.Get(k)
+	return ok && v == nil
 }

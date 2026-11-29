@@ -238,6 +238,13 @@ jobs:
           # holds the lists of named mappings they splice.
           grep -qE "^t8: ok=[1-9][0-9]* diff=0 error=0" gate.txt
           grep -qE "^t9: ok=[1-9][0-9]* diff=0 error=0" gate.txt
+          # A splice that declines is skipped, not failed, so a regression
+          # that stops item splices would still read ok; the counts have a
+          # floor (raise it when the corpus grows).
+          t8n=$(sed -n 's/^splices: .* t8=\([0-9]*\) t9=[0-9]*$/\1/p' gate.txt)
+          t9n=$(sed -n 's/^splices: .* t9=\([0-9]*\)$/\1/p' gate.txt)
+          test "${t8n:-0}" -ge 312 || { echo "t8 made $t8n item splices, want at least 312"; exit 1; }
+          test "${t9n:-0}" -ge 31 || { echo "t9 made $t9n item splices, want at least 31"; exit 1; }
           emit=$(go run ./parity/yamlgate/emit | tail -1)
           echo "$emit"
           # "T3: rt N/M  safe P/Q" — every case must pass on both profiles.

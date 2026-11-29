@@ -252,6 +252,11 @@ func importSlug(rtype *schema.ResolvedType, meta *omap.Map, stem string) (string
 	if rtype.Storage.Layout == schema.LayoutSingleton {
 		return rtype.Name, "", nil
 	}
+	if rtype.Storage.Fmt == "ossie" {
+		// An Ossie item keeps its name as written: other tools name it in SQL.
+		slug, err := chooseSlug(rtype, meta, stem)
+		return slug, "", err
+	}
 	base, err := slugBase(stem)
 	if err != nil {
 		// A stem with no usable name mints from the title, as add does.

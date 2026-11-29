@@ -102,13 +102,13 @@ func TestSchemaMatrix(t *testing.T) {
 			name:  "explicit md is never a collection format",
 			store: `repo: { layout: collection, format: md, path: repo.md }`,
 			want: "Invalid schema at storage.repo: Value error, format 'md' is not a collection " +
-				"format; use json, jsonl, or yaml (md is per-item only)",
+				"format; use json, jsonl, yaml, or ossie (md is per-item only)",
 		},
 		{
 			name:  "explicit md never rebinds to the path suffix",
 			store: `repo: { layout: collection, format: md, path: repo.yaml }`,
 			want: "Invalid schema at storage.repo: Value error, format 'md' is not a collection " +
-				"format; use json, jsonl, or yaml (md is per-item only)",
+				"format; use json, jsonl, yaml, or ossie (md is per-item only)",
 		},
 		{
 			name:  "no format and no path suffix",
@@ -220,7 +220,7 @@ func TestSchemaRejectsUnimplementedFormats(t *testing.T) {
 			name: "gjson on a collection",
 			decl: `fragment: { layout: collection, format: gjson, path: r.gjson }`,
 			want: "Invalid schema at storage.fragment: Value error, format 'gjson' is not a " +
-				"collection format; use json, jsonl, or yaml (md is per-item only)",
+				"collection format; use json, jsonl, yaml, or ossie (md is per-item only)",
 		},
 	}
 	for _, tc := range cases {

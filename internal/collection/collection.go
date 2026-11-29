@@ -152,8 +152,13 @@ func (d *Doc) renderModel() (string, bool, error) {
 			"An Ossie semantic model always holds at least one dataset. Add a dataset before "+
 				"the first join or metric; the last dataset cannot be removed")
 	}
+	// khub never writes a model it would then refuse to read: two names Ossie
+	// reads as one, say, would hide every item of the file.
+	if err := ossie.CheckModel(out); err != nil {
+		return "", false, errs.New("invalid_value", "Refusing to write the semantic model: "+err.Error())
+	}
 	if d.model == nil {
-		text, err := canon.DumpRT(ordered(out))
+		text, err := canon.DumpRT(out)
 		return text, false, err
 	}
 	text, err := canon.SpliceMapping([]byte(d.text), out, canon.Mode12)
@@ -170,26 +175,21 @@ func holds(m *omap.Map, k string) bool {
 	return ok && len(l) > 0
 }
 
-// ordered is a new model's keys in the specification's order.
-func ordered(m *omap.Map) *omap.Map {
-	out := omap.New()
-	for _, k := range ossie.ModelKeys {
-		if v, ok := m.Get(k); ok {
-			out.Set(k, v)
-		}
-	}
-	return out
-}
-
 // RenderRow is one row as `get --format raw` prints it: the row, never the
-// file. An Ossie item prints as the one-item list it would be in the model.
-func RenderRow(rtype *schema.ResolvedType, slug string, row *omap.Map) (string, error) {
+// file. An Ossie item prints as the one-item list the model holds, read from
+// text, the model file.
+func RenderRow(rtype *schema.ResolvedType, slug string, row *omap.Map, text string) (string, error) {
 	if rtype.Storage.Fmt != "ossie" {
 		return canon.RenderRow(slug, row, rtype.Storage.Fmt)
 	}
-	item, err := ossie.Unproject(rtype.Storage.Rows, slug, row, nil)
+	d, err := Load(text, rtype)
 	if err != nil {
 		return "", err
+	}
+	d.Rows(rtype)
+	item, ok := d.lists[rtype.Storage.Rows].prior[slug]
+	if !ok {
+		return "", fmt.Errorf("no %s item named '%s'", rtype.Storage.Rows, slug)
 	}
 	one := omap.New()
 	one.Set(rtype.Storage.Rows, []any{item})

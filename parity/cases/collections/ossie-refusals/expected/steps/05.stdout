@@ -1,1 +1,1 @@
-{"error": {"code": "ossie_needs_dataset", "message": "An Ossie semantic model always holds at least one dataset. Add a dataset before the first join or metric; the last dataset cannot be removed"}}
+{"error": {"code": "invalid_value", "message": "Cannot write 'orders' in datasets: its name is its id, which khub never changes; add an item under the new name instead"}}

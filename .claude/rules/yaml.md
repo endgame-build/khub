@@ -55,9 +55,9 @@ item appended to a block list, lands right after the owned lines; and a
 standalone comment between pairs belongs to neither. An item of a block list
 of mappings owns its dash's line through its last token, and the same edits
 apply inside it, the items matched by `name` (else `vendor_name`, else
-position); a dropped named item takes exactly its lines. When that cannot
-express a change, the splice falls back to rewriting the list's pair, never
-worse than before items were addressed. The rule is written out in
+position); a dropped named item takes exactly its lines, and a changed item
+written as a flow mapping is rewritten whole. When that cannot express a
+change, the splice falls back to rewriting the list's pair. The rule is written out in
 `splice.go`'s fallback policy; change it there and in T4–T9 together.
 
 ## Two resolvers, deliberately

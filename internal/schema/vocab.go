@@ -29,6 +29,7 @@ import (
 
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/ossie"
 )
 
 // Attribute types (schema_model.ScalarType, plus `object`). An object's
@@ -45,9 +46,6 @@ var layoutLiterals = []string{"file", "folder", "collection", "singleton"}
 var (
 	PerItem    = map[string]bool{"md": true, "json": true, "yaml": true}
 	Collection = map[string]bool{"json": true, "jsonl": true, "yaml": true, "ossie": true}
-
-	// OssieRows is the lists of an Ossie semantic model a type may read.
-	OssieRows = []string{"datasets", "metrics", "relationships"}
 )
 
 // IDPrefixPattern is schema_model.ID_PREFIX_RE: a prefix is a slug token — it
@@ -231,8 +229,8 @@ func (t *TypeDecl) ossieStorage(suffix string) error {
 	if suffix != "yaml" && suffix != "yml" {
 		return errors.New("a `format: ossie` collection needs a path to a .yaml or .yml model file")
 	}
-	if !slices.Contains(OssieRows, t.Rows) {
-		return fmt.Errorf("a `format: ossie` collection needs rows: %s", strings.Join(OssieRows, ", "))
+	if !slices.Contains(ossie.Lists, t.Rows) {
+		return fmt.Errorf("a `format: ossie` collection needs rows: %s", strings.Join(ossie.Lists, ", "))
 	}
 	if t.IDPrefix != nil || t.IDDate {
 		return errors.New("an Ossie item's id is its name; drop 'id_prefix' and 'id_date'")
@@ -292,7 +290,7 @@ func (t *TypeDecl) storageMatrix() error {
 				"(or a path carrying that extension)")
 		}
 		if !Collection[fmtv] {
-			return fmt.Errorf("format '%s' is not a collection format; use json, jsonl, or yaml "+
+			return fmt.Errorf("format '%s' is not a collection format; use json, jsonl, yaml, or ossie "+
 				"(md is per-item only)", fmtv)
 		}
 		if fmtv == "ossie" {

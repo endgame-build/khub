@@ -36,10 +36,10 @@ package canon
 //
 // A list item owns the lines from its dash's line through the line holding
 // its last token, as a pair owns its key's. A key added to an item lands after
-// the item's last pair, at that key's column. When the item-by-item splice
-// cannot express a change, the splice runs again treating each changed list as
-// one value (its pair rewritten), as it did before items were addressed, so no
-// document splices worse than it did then.
+// the item's last pair, at that key's column. A changed item written as a
+// flow mapping is rewritten whole, in block style. When the item-by-item
+// splice cannot express a change, the fallback treats each changed list as one
+// value and rewrites its pair.
 //
 // Anything else — a reordered key, a new key inside a flow or empty mapping,
 // a change inside a flow mapping that is not a scalar in place — falls back to
@@ -162,8 +162,8 @@ func SpliceCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename
 //
 // A list of mappings is first spliced item by item, so an edit inside one
 // item leaves the others' lines alone. When that is not expressible, the
-// splice runs again treating each changed list as one value, as it did before
-// items were addressed, so no document splices worse than it did then.
+// splice runs again treating each changed list as one value, its pair
+// rewritten.
 func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rename) ([]byte, error) {
 	out, err := spliceMapping(src, want, mode, true, renames)
 	if errors.Is(err, ErrNoSplice) {
@@ -207,6 +207,20 @@ func spliceMapping(src []byte, want *omap.Map, mode ResolveMode, items bool, ren
 		}
 		if len(dels) > 0 {
 			if text, err = deleteItems(text, toks, dels); err != nil {
+				return nil, err
+			}
+			if toks, have, err = spliceable(text, mode); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if items {
+		locs, lerr := keyLocs(text)
+		if lerr != nil {
+			return nil, ErrNoSplice
+		}
+		if reps := flowItems(have, want, nil, locs); len(reps) > 0 {
+			if text, err = replaceItems(text, toks, locs, reps); err != nil {
 				return nil, err
 			}
 			if toks, have, err = spliceable(text, mode); err != nil {
@@ -922,6 +936,96 @@ func deleteItems(text string, toks token.Tokens, dels [][]string) (string, error
 	return text, nil
 }
 
+// itemReplace is one list item to rewrite whole, with the value it becomes.
+type itemReplace struct {
+	path  []string
+	value any
+}
+
+// flowItems lists the changed items written as a flow mapping
+// (`- {name: a, …}`), at every depth where both sides match item for item.
+// Their pairs share a line, so a key cannot be added or dropped in place: the
+// item is rewritten whole, in block style, and its neighbours keep their bytes.
+func flowItems(have, want *omap.Map, path []string, locs map[string]keyLoc) []itemReplace {
+	var out []itemReplace
+	for _, k := range have.Keys() {
+		hv, _ := have.Get(k)
+		wv, ok := want.Get(k)
+		if !ok {
+			continue
+		}
+		here := append(slices.Clone(path), k)
+		if hm, isMap := hv.(*omap.Map); isMap {
+			if wm, isMap := wv.(*omap.Map); isMap {
+				out = append(out, flowItems(hm, wm, here, locs)...)
+			}
+			continue
+		}
+		hl, wl, ok := listPair(hv, wv, true)
+		if !ok {
+			continue
+		}
+		for i := range hl {
+			hi, wi := hl[i].(*omap.Map), wl[i].(*omap.Map)
+			ip := append(slices.Clone(here), itemSeg(i))
+			if equalValue(hi, wi) {
+				continue
+			}
+			if hi.Len() > 0 {
+				if loc, ok := locs[pathKey(append(slices.Clone(ip), hi.Keys()[0]))]; ok && !loc.block {
+					out = append(out, itemReplace{ip, wi})
+					continue
+				}
+			}
+			out = append(out, flowItems(hi, wi, ip, locs)...)
+		}
+	}
+	return out
+}
+
+// replaceItems rewrites each item's whole lines as the emitter renders the
+// item at its dash's column.
+func replaceItems(text string, toks token.Tokens, locs map[string]keyLoc, reps []itemReplace) (string, error) {
+	byOffset := tokenIndex(toks)
+	starts := tokenStarts(toks)
+	type cut struct {
+		from, to int
+		text     string
+	}
+	cuts := make([]cut, 0, len(reps))
+	for _, r := range reps {
+		loc, ok := locs[pathKey(r.path)]
+		if !ok {
+			return "", ErrNoSplice
+		}
+		di, ok := byOffset[loc.offset]
+		if !ok {
+			return "", ErrNoSplice
+		}
+		from, to, ok := itemLines(text, toks, starts, di)
+		if !ok {
+			return "", ErrNoSplice
+		}
+		e := &emitter{width: 80}
+		if err := e.emitSeq([]any{r.value}, toks[di].Position.Column-1); err != nil {
+			return "", ErrNoSplice
+		}
+		rendered := e.b.String()
+		if strings.HasSuffix(text[:to], "\r\n") {
+			rendered = strings.ReplaceAll(rendered, "\n", "\r\n")
+		}
+		cuts = append(cuts, cut{from, to, rendered})
+	}
+	sort.Slice(cuts, func(i, j int) bool { return cuts[i].from > cuts[j].from })
+	for i, c := range cuts {
+		if i > 0 && c.to > cuts[i-1].from {
+			return "", ErrNoSplice
+		}
+		text = text[:c.from] + c.text + text[c.to:]
+	}
+	return text, nil
+}
+
 // itemLines returns the byte range of the whole lines a block sequence item
 // occupies: from the start of its dash's line through the end of the line
 // holding the item's last token. A token belongs to the item while it sits on
@@ -1073,7 +1177,7 @@ func collectPair(mv *ast.MappingValueNode, path []string, out map[string]spliceT
 	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
 		*ast.NullNode, *ast.InfinityNode, *ast.NanNode:
 	default:
-		return // sequence, literal/folded block, anchor, alias, tag — not spliceable
+		return // a literal or folded block, an anchor, an alias or a tag: not a same-line scalar
 	}
 	valTok := mv.Value.GetToken()
 	if valTok == nil || valTok.Position == nil {
@@ -1090,8 +1194,8 @@ func collectPair(mv *ast.MappingValueNode, path []string, out map[string]spliceT
 func pathKey(path []string) string { return strings.Join(path, "\x00") }
 
 // itemMark opens a path segment that addresses a list item by its position,
-// where every other segment is a mapping key. spliceable refuses a document
-// whose keys hold it, so the two never meet.
+// where every other segment is a mapping key. The item-aware splice refuses
+// a document whose keys hold it, so the two never meet.
 const itemMark = "\x01"
 
 func itemSeg(i int) string { return itemMark + strconv.Itoa(i) }
@@ -1203,9 +1307,10 @@ func keyLocs(text string) (map[string]keyLoc, error) {
 
 func collectKeys(n ast.Node, path []string, out map[string]keyLoc) {
 	var pairs []*ast.MappingValueNode
+	flow := false // goccy marks a flow mapping on the mapping, not on each pair
 	switch x := n.(type) {
 	case *ast.MappingNode:
-		pairs = x.Values
+		pairs, flow = x.Values, x.IsFlowStyle
 	case *ast.MappingValueNode:
 		pairs = []*ast.MappingValueNode{x}
 	case *ast.SequenceNode:
@@ -1234,7 +1339,7 @@ func collectKeys(n ast.Node, path []string, out map[string]keyLoc) {
 		switch mv.Key.(type) {
 		case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
 			*ast.NullNode, *ast.InfinityNode, *ast.NanNode:
-			out[pathKey(here)] = keyLoc{offset: tok.Position.Offset, block: !mv.IsFlowStyle}
+			out[pathKey(here)] = keyLoc{offset: tok.Position.Offset, block: !mv.IsFlowStyle && !flow}
 		}
 		// An anchored, tagged or merge key is not addressed: its token is not
 		// the key text.
