@@ -1,0 +1,30 @@
+# What an Ossie semantic model refuses. A model holds a dataset before
+# anything else and never loses its last one (`ossie_needs_dataset`). An item
+# whose ai_context is text has nowhere to keep aliases. An item's name is its
+# id and never changes, and a second item whose name differs only in case is
+# refused, since Ossie reads the two as one. A key cleared to nothing is
+# dropped from the item. A model khub cannot
+# read, here two datasets named alike but for case, which Ossie reads as one
+# name, is malformed and its items are not entities.
+steps:
+- argv: ["init", "preset-semantic", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- argv: ["add", "metric", "--id", "revenue", "--expression", "SUM(orders.amount)", "--format", "json"]
+- argv: ["add", "dataset", "--id", "orders", "--source", "sales.public.orders", "--ai_context", "Every order.", "--format", "json"]
+- argv: ["edit", "orders", "--aliases", "purchases", "--format", "json"]
+- argv: ["edit", "orders", "--name", "shipments", "--format", "json"]
+- argv: ["add", "dataset", "--id", "Orders", "--source", "sales.public.orders_v2", "--format", "json"]
+- argv: ["edit", "orders", "--ai_context", "", "--format", "json"]
+- argv: ["remove", "orders", "--force", "--format", "json"]
+- sh: cat semantic.yaml
+- sh: |
+    cat > semantic.yaml <<'MODEL'
+    version: 0.3.0.dev0
+    name: acme
+    datasets:
+      - name: Orders
+        source: a
+      - name: orders
+        source: b
+    MODEL
+- argv: ["query", "--format", "json"]
+- argv: ["check", "--format", "json"]

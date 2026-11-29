@@ -135,26 +135,30 @@ func (r *pathResolver) scannedSpelling(rel string) (string, bool) {
 // collection refuses rel when it is a collection type's file: one path names
 // one entity, and that file holds a row per entity.
 func (r *pathResolver) collection(rel string) error {
+	var types, ids []string
 	for _, tname := range r.idx.Resolved.Types.Keys() {
 		rtype, _ := r.idx.Resolved.Types.Get(tname)
 		if rtype.Storage.Layout != schema.LayoutCollection || path.Clean(rtype.CollectionRelpath()) != rel {
 			continue
 		}
-		var ids []string
+		types = append(types, tname)
 		for _, n := range r.idx.Order {
 			if n.Type == tname {
 				ids = append(ids, n.ID())
 			}
 		}
-		switch {
-		case slices.Contains(r.idx.Malformed, rel):
-			return errs.PathNotEntity(rel, "the file is malformed; khub check reports it")
-		case len(ids) == 0:
-			return errs.PathNotEntity(rel, "the "+tname+" collection holds no entities")
-		}
-		return errs.PathIsCollection(rel, tname, ids)
 	}
-	return nil
+	switch {
+	case len(types) == 0:
+		return nil
+	case slices.Contains(r.idx.Malformed, rel):
+		return errs.PathNotEntity(rel, "the file is malformed; khub check reports it")
+	case len(ids) == 0:
+		return errs.PathNotEntity(rel, "the "+strings.Join(types, ", ")+" collection holds no entities")
+	case len(types) > 1:
+		return errs.PathIsModel(rel, types, ids)
+	}
+	return errs.PathIsCollection(rel, types[0], ids)
 }
 
 // relative is arg as a clean workspace-relative slash path. A backslash

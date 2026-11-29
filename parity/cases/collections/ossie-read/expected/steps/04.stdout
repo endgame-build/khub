@@ -1,0 +1,10 @@
+metrics:
+- name: revenue
+  expression:
+    sql: SUM(orders.amount)
+  nonportable_extensions:
+  - vendor_name: KHUB
+    data:
+      status: draft
+      computed_over:
+      - orders

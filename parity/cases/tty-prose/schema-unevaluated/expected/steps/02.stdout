@@ -1,4 +1,4 @@
- schema: build-hub@0.7.0
+ schema: build-hub@0.8.0
 ┏━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━┓
 ┃ type    │ fields │ relations │ layout ┃
 ┡━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━┩

@@ -369,8 +369,8 @@ func TestGoldenWiredFiles(t *testing.T) {
 	ws := freshWS(t, "build-hub")
 	mustWire(t, ws, Options{})
 	want := map[string]string{
-		"CLAUDE.md": "bfa1f4939c6c0d0424db53825ce2e4dd022041e73e093b0cead2767a7f80fd6c",
-		"AGENTS.md": "bf3b52b9766a64a10c412aa304f0826cd8dacd55ce11b1e5ebc28dc475f639cc",
+		"CLAUDE.md": "2fd3e81247f317b42da53ac8944cd0152472f1a5f8ec124b0bc8af0e034c7ed8",
+		"AGENTS.md": "4e8db97d8847531d179abd04c07563d35734d1ae2390f21d8285636dae549dc2",
 	}
 	for name, digest := range want {
 		sum := sha256.Sum256([]byte(read(t, filepath.Join(ws, name))))

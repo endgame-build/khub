@@ -4,7 +4,11 @@
 // it strings.
 package ossie
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/endgame-build/khub/internal/omap"
+)
 
 // Version is the Ossie specification version khub reads.
 const Version = "0.3.0.dev0"
@@ -151,10 +155,56 @@ func (t token) is(c byte) bool     { return t.kind == tPunct && t.text == string
 func (t token) name() Name         { return Name{Text: t.text, Quoted: t.kind == tQuoted} }
 func (t token) word(w string) bool { return t.kind == tIdent && strings.EqualFold(t.text, w) }
 
+// QualifiedNames are the first parts of the qualified names an expression
+// uses, `orders` in `SUM(orders.amount)`, read from its sql and from every
+// dialect's expression. expr is text, or the mapping Ossie writes.
+func QualifiedNames(expr any) []Name {
+	var texts []string
+	switch e := expr.(type) {
+	case string:
+		texts = append(texts, e)
+	case *omap.Map:
+		if s, ok := e.Get("sql"); ok {
+			if str, ok := s.(string); ok {
+				texts = append(texts, str)
+			}
+		}
+		ds, _ := e.Get("dialects")
+		list, _ := ds.([]any)
+		for _, d := range list {
+			if dm, ok := d.(*omap.Map); ok {
+				if x, ok := dm.Get("expression"); ok {
+					if str, ok := x.(string); ok {
+						texts = append(texts, str)
+					}
+				}
+			}
+		}
+	}
+	var out []Name
+	for _, text := range texts {
+		toks, _ := lexAll(text, true)
+		for i := 0; i+2 < len(toks); i++ {
+			if !toks[i].ident() || !toks[i+1].is('.') || !toks[i+2].ident() {
+				continue
+			}
+			out = append(out, toks[i].name())
+			for i+2 < len(toks) && toks[i+1].is('.') && toks[i+2].ident() {
+				i += 2 // `a.b.c` names a, never b
+			}
+		}
+	}
+	return out
+}
+
 // lex splits an expression into identifiers, quoted identifiers, string
 // literals and the four punctuation marks the three rule forms use. It fails
 // on anything else, which sends the expression to Unevaluated.
-func lex(s string) ([]token, bool) {
+func lex(s string) ([]token, bool) { return lexAll(s, false) }
+
+// lexAll is lex, or with tolerant set, lex that skips every other byte and
+// stops at an unterminated quote, for reading names out of any expression.
+func lexAll(s string, tolerant bool) ([]token, bool) {
 	var out []token
 	for i := 0; i < len(s); {
 		c := s[i]
@@ -167,7 +217,7 @@ func lex(s string) ([]token, bool) {
 		case c == '"' || c == '\'':
 			text, next, ok := quoted(s, i)
 			if !ok {
-				return nil, false
+				return out, tolerant
 			}
 			kind := tString
 			if c == '"' {
@@ -182,6 +232,8 @@ func lex(s string) ([]token, bool) {
 			}
 			out = append(out, token{tIdent, s[i:j]})
 			i = j
+		case tolerant:
+			i++
 		default:
 			return nil, false
 		}

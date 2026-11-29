@@ -22,7 +22,7 @@ stale	List entities past the `updated` threshold, oldest first: khub stale [--da
 recent	List entities touched within the window, newest first: khub recent [--days N].
 reindex	Regenerate the OKF index.md from the graph: khub reindex [--dry-run | --check].
 export	Write the workspace as an OKF 0.2 bundle: khub export --okf DIR.
-import	Read an OKF bundle into the workspace as drafts: khub import --okf DIR.
+import	Read an OKF bundle or an Ossie semantic model: khub import --okf DIR | --ossie FILE.
 viz	Render the typed graph to a self-contained Cytoscape HTML: khub viz [--out F] [--open] [--type T] [--aspect A].
 serve	Serve a read-only graph view on loopback: khub serve [--port 7777] [--aspect A].
 backfill	Backfill missing dates and frontmatter: khub backfill [--type T] [--infer-type] [--dry-run].

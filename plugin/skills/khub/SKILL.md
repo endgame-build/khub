@@ -50,6 +50,7 @@ Never hardcode a type or a field: the first four rows read the live schema.
 | connect or disconnect two entities | `khub link` / `khub unlink <id> <predicate> <target> --format json` | `changed: false` was a no-op |
 | delete an entity | `khub remove <id> --format json` | refused while something points at it: `neighbors <id> --in` |
 | read in an external OKF bundle | `khub import --okf <bundle> [--type-map <file>] --format json` | read `skipped` and `unresolved` |
+| merge another tool's Apache Ossie semantic model | `khub import --ossie <model.yaml> --format json` (khub 0.37.0 and later) | read `skipped`; new items land as drafts, existing ones keep their khub fields |
 | record that someone reviewed an entity | `khub verify <id> --by <actor> --format json` | see **Write** for who may be named |
 | check one entity you wrote | `khub validate <type>/<slug> --format json` | fix what `errors` names, then `validate` again |
 | check the whole graph before you finish | `khub check --format json` | fix the findings your change caused |

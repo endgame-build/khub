@@ -632,6 +632,9 @@ func idPrefixView(p *schema.IDPrefix) any {
 // nested path templates, an accepted slug ordinal, path references — so a
 // schema that uses none prints exactly what it printed before they existed.
 func storageExtras(v *omap.Map, rtype *schema.ResolvedType) {
+	if rtype.Storage.Rows != "" {
+		v.Set("rows", rtype.Storage.Rows)
+	}
 	if rtype.Templated() {
 		paths := make([]any, len(rtype.Storage.Templates))
 		for i, tp := range rtype.Storage.Templates {

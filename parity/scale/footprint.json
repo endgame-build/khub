@@ -4,9 +4,9 @@
     "seed": 1,
     "today": "2026-01-15",
     "preset": "build-hub",
-    "khub_version": "0.35.0",
+    "khub_version": "0.37.0",
     "total": 300,
-    "tree_sha256": "dbf509e4c95835b20c2ce7648fbf5cd031e6d64c9308778f6c4e840ee3429b72"
+    "tree_sha256": "72d34b1748038eb36bba47c4df92255b6f655100ef622baaaa3099fb06d604ef"
   },
   "env": [
     "KHUB_PARITY_NOW=2026-01-15",
@@ -22,10 +22,10 @@
         "status"
       ],
       "exit": 0,
-      "stdout_bytes": 382,
+      "stdout_bytes": 420,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "cdb939ed6f361e367ef4afb092ff520d8b6368b9d6f633692a879eb61c58de92"
+      "sha256": "a28aefbb892e4a8087a3edb107a0afa229ad18416db76c83f46db52898a3f9b0"
     },
     {
       "label": "schema",
@@ -33,10 +33,10 @@
         "schema"
       ],
       "exit": 0,
-      "stdout_bytes": 58007,
+      "stdout_bytes": 74435,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "ee097d5592b2b5bfa005d5eba890609dec89dbcab47d1fb3d4cb03afae6e9081"
+      "sha256": "b6a5b05f5a0950a56e13aef6a3bad798c60543ee04bdcbe7cd39a8f676549130"
     },
     {
       "label": "check",
@@ -44,10 +44,10 @@
         "check"
       ],
       "exit": 0,
-      "stdout_bytes": 4121,
+      "stdout_bytes": 3884,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "9fc75c72775124cff5d5d68191800d16520a3925b8d45ac05db10841f930b474"
+      "sha256": "823f2ce44fe97050b1e2372dbbe64d9810a03d6af19bf3c4f51460a98cb1fd07"
     },
     {
       "label": "check --strict",
@@ -56,10 +56,10 @@
         "--strict"
       ],
       "exit": 1,
-      "stdout_bytes": 4121,
+      "stdout_bytes": 3884,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "aa56d32a655b5f3cd5ff0abbc92bc3eb1e4655b16ef8214a859e9637edf7e6f7"
+      "sha256": "46b06771a11492790765491efa8f217b8d8ff60a557631d1d9f02be9e6000d98"
     },
     {
       "label": "check --stale",
@@ -68,10 +68,10 @@
         "--stale"
       ],
       "exit": 1,
-      "stdout_bytes": 5746,
+      "stdout_bytes": 5437,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "6aa7ee63d20b92adec3c2fbe310bdae5c50ea5df200dfa6dbba0a8f86dead692"
+      "sha256": "70eca02ba6d07c935edc7db81509eb1546209fbf89defb47c290146997e8df1c"
     },
     {
       "label": "check --require-verified",
@@ -80,10 +80,10 @@
         "--require-verified"
       ],
       "exit": 1,
-      "stdout_bytes": 35960,
+      "stdout_bytes": 35411,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "00b6c33f64a882d275a0d7711ce9596534c8831d1714fa6f2d67769b6d2d3bfa"
+      "sha256": "fbf716140186c272d6d02beb863d2df7a409e15d48011b67d526041dd149fed2"
     },
     {
       "label": "validate (whole corpus)",
@@ -100,13 +100,13 @@
       "label": "validate \u003cone entity\u003e",
       "argv": [
         "validate",
-        "requirement/req-refund-tax-filings-before-the-cutoff"
+        "requirement/req-settle-payment-intents-before-the-cutoff"
       ],
       "exit": 0,
-      "stdout_bytes": 1269,
+      "stdout_bytes": 1618,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "8d24270a91226714bff92bfaf9019cf61e7617fbf3af402a37eb3ceb6e03fb44"
+      "sha256": "d8cd21012c69bbfe627b0755f8489d405c32bd6a776f90c5dfabe2e18b45e7f1"
     },
     {
       "label": "query",
@@ -114,10 +114,10 @@
         "query"
       ],
       "exit": 0,
-      "stdout_bytes": 75434,
+      "stdout_bytes": 73743,
       "stderr_bytes": 0,
       "rows": 300,
-      "sha256": "9f5d6ac3604ecc5b502d2f5935b40fb9e646ce3475688406d62b044f34f67135"
+      "sha256": "e9759109dc518f6eea7618cf09905f5c1657cf7d9f1db930f1590668aa35abf9"
     },
     {
       "label": "query --type requirement",
@@ -127,10 +127,10 @@
         "requirement"
       ],
       "exit": 0,
-      "stdout_bytes": 39067,
+      "stdout_bytes": 32428,
       "stderr_bytes": 0,
-      "rows": 142,
-      "sha256": "0ff79a2fc04952f5702e89d79d5b0d47b99a644a9deb1b93e0eaa5beff8dd857"
+      "rows": 118,
+      "sha256": "e23d2d477e2bd16f42a854f2dddcc8cd420fd6914fc2bc70ad11b464d28f3e9b"
     },
     {
       "label": "query --orphan",
@@ -139,10 +139,10 @@
         "--orphan"
       ],
       "exit": 0,
-      "stdout_bytes": 5212,
+      "stdout_bytes": 4539,
       "stderr_bytes": 0,
-      "rows": 19,
-      "sha256": "ad0b3e463117540398740803b203682c2b9c15156f770678c24824cf876d180a"
+      "rows": 17,
+      "sha256": "0036a03146f241d80e9443eae4f02155459c2fa2bd5de5465c03e71033be02d4"
     },
     {
       "label": "query --tag",
@@ -152,10 +152,10 @@
         "platform"
       ],
       "exit": 0,
-      "stdout_bytes": 18532,
+      "stdout_bytes": 17243,
       "stderr_bytes": 0,
-      "rows": 73,
-      "sha256": "8f61805917e5f8bd310d6baea3fe381aac213deee8d2b90a69f8c66018feb87b"
+      "rows": 69,
+      "sha256": "79c5ca6f10aa600cd0c68588c3375fdf1c9d7dfee9da3f8e79c61c094267e591"
     },
     {
       "label": "query --trust human",
@@ -165,10 +165,10 @@
         "human"
       ],
       "exit": 0,
-      "stdout_bytes": 13968,
+      "stdout_bytes": 13617,
       "stderr_bytes": 0,
       "rows": 56,
-      "sha256": "cd551d394a2df2f280e6319f942a2947365f74f0d330f72e02495f012964584e"
+      "sha256": "e047a12cf8b343fab40a22a785db496243fad7ff97e1e4cd90c90cc669656bf7"
     },
     {
       "label": "search (one hit)",
@@ -177,10 +177,10 @@
         "xylotrope"
       ],
       "exit": 0,
-      "stdout_bytes": 516,
+      "stdout_bytes": 565,
       "stderr_bytes": 0,
       "rows": 1,
-      "sha256": "822bc87a6153304cab086af67b67f5817d4213601e798537a7792c8dfca698cb"
+      "sha256": "77ae29ba15bbcee1d37212fd5a7d2934f66d19e3518aa0123a958233781ac724"
     },
     {
       "label": "search (many hits)",
@@ -189,10 +189,10 @@
         "platform"
       ],
       "exit": 0,
-      "stdout_bytes": 2376,
+      "stdout_bytes": 2326,
       "stderr_bytes": 0,
       "rows": 5,
-      "sha256": "0edc64523d2345fb9055d08a6291b89d8dbbe9c7ff3160687a01c748390d41f1"
+      "sha256": "50da68fbd0396b262ee9d61739a14e694d44fa5f3cf5b6ceed35d0c6ed849c28"
     },
     {
       "label": "search (no hit)",
@@ -210,13 +210,13 @@
       "label": "get",
       "argv": [
         "get",
-        "req-refund-tax-filings-before-the-cutoff"
+        "req-settle-payment-intents-before-the-cutoff"
       ],
       "exit": 0,
-      "stdout_bytes": 990,
+      "stdout_bytes": 849,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "1fbeb64c73c85cecc62353411ebaeb1252d127645073342066ec70ce7cd355a5"
+      "sha256": "4fd4edf2dbb6c80797e0ba138affb5a8016e5fe063a9fb1d497c064d20eb0261"
     },
     {
       "label": "get --edges",
@@ -226,49 +226,49 @@
         "--edges"
       ],
       "exit": 0,
-      "stdout_bytes": 1163,
+      "stdout_bytes": 1304,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "3c5efa0c3dbc82516b358800f4c67cb898cd159a58eb43bdacd615a8676c2b55"
+      "sha256": "5a2ab5f79890e4fa38d10cb76ee10483bf3bd99743481d6cadf8e73e9d8a1cc2"
     },
     {
       "label": "get \u003cchain middle\u003e --edges",
       "argv": [
         "get",
-        "ad-2025-05-09-consolidate-on-row-level-security-for-the-ledger",
+        "ad-2026-01-08-consolidate-on-openapi-for-the-notification-fan-out",
         "--edges"
       ],
       "exit": 0,
-      "stdout_bytes": 2073,
+      "stdout_bytes": 2278,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "b06a1adac4b182568f21f8ec040a9db5eddf6aa771f1bf03f238b96af4bb319c"
+      "sha256": "3726d4fa72c2f37303feaed06b005e68eb3c9bc9bff819d6b8dc9bb14a33b956"
     },
     {
       "label": "neighbors",
       "argv": [
         "neighbors",
-        "cmp-ledger-helpers"
+        "cmp-webhooks-reconciler"
       ],
       "exit": 0,
-      "stdout_bytes": 2665,
+      "stdout_bytes": 2949,
       "stderr_bytes": 0,
-      "rows": 12,
-      "sha256": "039df7e5fe290204b089b7517b438807b9f2ac0c5e2e741ad5965a205cbf183d"
+      "rows": 13,
+      "sha256": "ff97545e6fc3fc026ca64bd24f71299f1cea1e8737b1e0c504d63e898c6e6557"
     },
     {
       "label": "neighbors --depth 12",
       "argv": [
         "neighbors",
-        "cmp-ledger-helpers",
+        "cmp-webhooks-reconciler",
         "--depth",
         "12"
       ],
       "exit": 0,
-      "stdout_bytes": 117591,
+      "stdout_bytes": 116271,
       "stderr_bytes": 0,
-      "rows": 533,
-      "sha256": "5118d9cc7d2a827597aee01897844e110d2397f31915a0b13ca250976c31fb6e"
+      "rows": 524,
+      "sha256": "c5429d09cd3703c8768515ce35fee21adf594fb69846497fa689921fa7b492eb"
     },
     {
       "label": "impact",
@@ -299,13 +299,13 @@
       "label": "history",
       "argv": [
         "history",
-        "ad-2025-12-21-split-out-signed-webhooks-in-the-settlement-path"
+        "ad-2023-06-26-consolidate-on-row-level-security-for-the-ledger"
       ],
       "exit": 0,
-      "stdout_bytes": 1431,
+      "stdout_bytes": 1486,
       "stderr_bytes": 0,
       "rows": 6,
-      "sha256": "4f2b48458f1a75779f943f5528a6caba0e1f7872f9b281875e1dcb6cb45e37a5"
+      "sha256": "f3e90844d48f3138c88d56dd260225814e583fb461f16d5330cab9207ddd1060"
     },
     {
       "label": "stale --days 90",
@@ -315,10 +315,10 @@
         "90"
       ],
       "exit": 0,
-      "stdout_bytes": 34654,
+      "stdout_bytes": 34643,
       "stderr_bytes": 0,
-      "rows": 160,
-      "sha256": "396f0bb7746309d093402caa018fc482100e0f8bfd0497aaea1be4ba4a6b7816"
+      "rows": 162,
+      "sha256": "48f73bd3fc06dc7a22e0701794ff39177c004ffb6254ee87ec994a07ed92fd84"
     },
     {
       "label": "reindex --dry-run",
@@ -343,7 +343,7 @@
       "stdout_bytes": 292,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "7b06a8f7f033f2981195dbdb77e996587bc62265ed01460197112e3662207e7e"
+      "sha256": "22e9e74d32b44163f7e6f36ae59fbf34172ee1da29c99561216e559882d8e320"
     },
     {
       "label": "upgrade",
@@ -355,7 +355,7 @@
       "stdout_bytes": 293,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "1057315e2d67295f32277f683a1c223c453c7e1d1e7de07a37e5cb9257f98482"
+      "sha256": "6f063f0e8a96edd9c4c534f6ebeaa08f614807124eadbc23d70816546634c68e"
     },
     {
       "label": "schema show \u003ctype\u003e",

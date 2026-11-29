@@ -85,7 +85,11 @@ a FAIL.
   file an attacker wrote loads or refuses with a known code, and that no
   link resolves outside the bundle. `FuzzTranslateRoundTrip`
   (`internal/schema`) holds that a khub-vocabulary ontology and its Ossie
-  translation resolve to the same schema. `go test` runs the seeds; `go test
+  translation resolve to the same schema. Two cover the semantic model.
+  `FuzzProjectRoundTrip` (`internal/ossie`) holds that an item reads back
+  from its record unchanged, and `FuzzModelImportRead` (`internal/entity`)
+  that a model `import --ossie` reads loads or refuses with a known code and
+  merges without a panic. `go test` runs the seeds; `go test
   -fuzz=FuzzEmitRoundTrip ./internal/canon` explores. Every rustfmt/ruff
   idempotency bug on record was an input nobody's corpus held.
 - **Run-to-run drift.** A fixture records one run, so output that ranges a

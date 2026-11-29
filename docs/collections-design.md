@@ -104,23 +104,43 @@ upgrade when a real corpus hits a 500-row file with one typo.
   row by slug: one `LogEntry` per changed row, same two-`git show`s-per-commit
   cost as today. `gitlog.path_to_node` becomes one-path-to-many-nodes.
 
+## Semantic models
+
+A `format: ossie` collection is one list of an Apache Ossie semantic model
+(`rows: datasets | metrics | relationships`), and up to three types share the
+file. The behaviour is specified in
+[`docs/cli.md`](cli.md#semantic-models-format-ossie); the row model under it:
+
+- **Identity is `(list, name)`.** A row's slug is its item's `name`, unique
+  within its list under case folding. The locator spells the pair,
+  `semantic.yaml#metrics/revenue`, because two lists may each hold a name.
+- **A row is a projection of its item.** `internal/ossie` projects an item to
+  a record and back. The write takes the item as the file holds it as its
+  template, so a key keeps its place and only the touched item's lines change
+  (the splice writer matches list items by `name`, then `vendor_name`).
+- **khub's fields live in one vendor entry.** Everything the item has no key
+  for rides in `nonportable_extensions: [{vendor_name: KHUB, data: {...}}]`,
+  which other tools keep and ignore.
+- **The model is one document.** A load reads the whole model, so a fault in
+  one item makes the file malformed for all three types, as for any
+  collection. Every write checks the whole model it would publish.
+
 ## Schema authoring
 
 ```yaml
 repo:
   layout: collection      # third layout value
-  format: jsonl           # jsonl | yaml | json (md is illegal here)
+  format: jsonl           # jsonl | yaml | json | ossie (md is illegal here)
   path: repos.jsonl       # the collection FILE, workspace-relative
 ```
 
 - Compatibility matrix replaces the flat whitelist: `file`/`folder` →
-  {md, json, yaml}; `collection` → {json, jsonl, yaml}. `format` may be
-  omitted when `path` carries the extension (derived); a disagreement between
-  the two is a schema error.
+  {md, json, yaml}; `collection` → {json, jsonl, yaml, ossie}. `format` may be
+  omitted when `path` carries the extension (derived), except `ossie`, which a
+  `.yaml` path cannot imply; a disagreement between the two is a schema error.
 - `init` creates **no** collection file: a missing or empty file means zero
   entities, never malformed (the analog of `scan_type`'s missing-directory
   return). The scaffold loop creates only the parent directory, and
   `.khub/locks/` joins `.khub/generated/` in the gitignore.
 - `workspace._entity_hashes` snapshots `.jsonl` files too, so a collection
   file counts in change detection like any entity file.
-

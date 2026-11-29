@@ -953,16 +953,15 @@ func derivativeDangle(resolved *schema.ResolvedSchema, d Dangling, broken map[st
 // collapse into N copies of the same path).
 func strayLocator(root string, idx *index.Index, node index.Node) string {
 	rtype, _ := idx.Resolved.Types.Get(node.Type)
+	if loc := rtype.RowLocator(node.Slug); loc != "" {
+		return loc
+	}
 	path := entity.EntityPath(root, idx, node)
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		rel = path
 	}
-	rel = filepath.ToSlash(rel)
-	if rtype.Storage.Layout == schema.LayoutCollection {
-		return rel + "#" + node.Slug
-	}
-	return rel
+	return filepath.ToSlash(rel)
 }
 
 // incompleteEntities is integrity._incomplete: active entities missing a

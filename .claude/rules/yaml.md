@@ -52,8 +52,13 @@ line holding its value's last token. A deleted pair takes exactly those lines;
 a value the splice cannot change in place has those lines rewritten, keeping
 only the comment on the key's line; a key appended to a nested block, or an
 item appended to a block list, lands right after the owned lines; and a
-standalone comment between pairs belongs to neither. The rule is written out
-in `splice.go`'s fallback policy; change it there and in T4–T7 together.
+standalone comment between pairs belongs to neither. An item of a block list
+of mappings owns its dash's line through its last token, and the same edits
+apply inside it, the items matched by `name` (else `vendor_name`, else
+position); a dropped named item takes exactly its lines, and a changed item
+written as a flow mapping is rewritten whole. When that cannot express a
+change, the splice falls back to rewriting the list's pair. The rule is written out in
+`splice.go`'s fallback policy; change it there and in T4–T9 together.
 
 ## Two resolvers, deliberately
 
@@ -99,12 +104,14 @@ reads `internal/canon/testdata/alias-bomb.yaml`, which sits outside
 ## The standing regression
 
 ```bash
-go run ./parity/yamlgate parity/corpus     # T1c round-trip, T2 surgical edit, T4-T7 delete, rename, nested-append, list-append splices
+go run ./parity/yamlgate parity/corpus     # T1c round-trip, T2 surgical edit, T4-T7 delete, rename, nested-append, list-append splices, T8-T9 list-item splices
 go run ./parity/yamlgate/emit              # T3 emitter differential, both profiles
 ```
 
-CI fails on any diff, on a corpus that shrinks below 130 files, or on a T3 count
-below 1000. `parity/tools/gen_emit_cases.py` and `gen_load_cases.py` regenerate
+CI fails on any diff, on a corpus that shrinks below 130 files, on a T3 count
+below 1000, or on fewer than 312 T8 or 31 T9 splices. A splice that declines
+is skipped, not failed, so the floors catch the item splice going quiet.
+`parity/tools/gen_emit_cases.py` and `gen_load_cases.py` regenerate
 the corpora (they need `ruamel.yaml`; see `parity/tools/README.md`).
 
 ## Reference implementations

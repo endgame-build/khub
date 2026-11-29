@@ -90,7 +90,22 @@ func slugBase(source string) (string, error) {
 
 // chooseSlug is the slug a create writes under: an explicit --id, slugified
 // and capped exactly like a minted one, else the minted id.
+//
+// An item of an Ossie model is named by an SQL identifier, which other tools
+// write in their expressions: an explicit --id is that name as given, and a
+// minted one joins its words with `_`.
 func chooseSlug(rtype *schema.ResolvedType, meta *omap.Map, id string) (string, error) {
+	if rtype.Storage.Fmt == "ossie" {
+		if id != "" {
+			if strings.ContainsAny(id, "/#") || strings.ContainsFunc(id, unicode.IsControl) || len([]rune(id)) > maxSlug {
+				return "", errs.New("invalid_slug", fmt.Sprintf(
+					"'%s' cannot name an Ossie item: a name holds no '/', '#' or control character and runs to %d characters", id, maxSlug))
+			}
+			return id, nil
+		}
+		slug, err := mintSlug(rtype, meta)
+		return strings.ReplaceAll(slug, "-", "_"), err
+	}
 	if id != "" {
 		return slugBase(id)
 	}

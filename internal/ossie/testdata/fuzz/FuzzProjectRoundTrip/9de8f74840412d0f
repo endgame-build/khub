@@ -1,0 +1,2 @@
+go test fuzz v1
+string("version: 0.3.0.dev0\ndatasets:\n  - name: A\n#0000000000000000000\n    nonportable_extensions:\n      - vendor_name: KHUB\n        data:\n         00: \n        0:")

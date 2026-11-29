@@ -13,4 +13,7 @@
 │ component   │
 │ api         │
 │ repo        │
+│ dataset     │
+│ metric      │
+│ join        │
 └─────────────┘

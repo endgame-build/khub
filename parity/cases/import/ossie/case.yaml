@@ -1,0 +1,68 @@
+# `import --ossie` merges a semantic model into the workspace's, by name
+# within each list. A new item lands as a draft with a `generated` stamp; an
+# existing one takes the input's keys, loses the ones the input omits, and
+# keeps its KHUB entry; an item the input does not hold stays. A name that
+# differs only in case and a join whose dataset is missing are skipped, the
+# input's KHUB entry is ignored, and each metric's SQL links the datasets it
+# names. A dry run plans the same and writes nothing; a second run changes
+# nothing. A file that is not a model refuses whole.
+steps:
+- argv: ["init", "preset-semantic", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- sh: |
+    cat > semantic.yaml <<'MODEL'
+    version: 0.3.0.dev0
+    name: acme
+    # kept by hand
+    datasets:
+      - name: orders   # main table
+        source: sales.public.orders
+        description: One row per placed order.
+        nonportable_extensions:
+          - vendor_name: KHUB
+            data:
+              generated: {by: auto-ontology, at: '2026-11-20T10:00:00Z'}
+      - name: customers
+        source: sales.public.customers
+    metrics:
+      - name: revenue
+        expression: {sql: SUM(orders.amount)}
+    MODEL
+    cat > upstream.yaml <<'MODEL'
+    version: 0.3.0.dev0
+    name: upstream
+    datasets:
+      - name: orders
+        source: warehouse.orders
+        primary_key: [order_id]
+      - name: Customers
+        source: warehouse.customers
+      - name: shipments
+        source: warehouse.shipments
+        nonportable_extensions:
+          - vendor_name: KHUB
+            data: {status: stable}
+    relationships:
+      - name: shipments_to_orders
+        from: shipments
+        to: orders
+        from_columns: [order_id]
+        to_columns: [order_id]
+      - name: ghost_join
+        from: ghosts
+        to: orders
+        from_columns: [a]
+        to_columns: [b]
+    metrics:
+      - name: shipped
+        expression: {sql: COUNT(shipments.id) + COUNT(ghosts.id)}
+    MODEL
+    printf 'version: 9\ndatasets: [{name: a, source: b}]\n' > old.yaml
+- argv: ["import", "--ossie", "upstream.yaml", "--dry-run", "--format", "json"]
+- argv: ["import", "--ossie", "upstream.yaml", "--format", "json"]
+- argv: ["import", "--ossie", "upstream.yaml", "--format", "json"]
+- sh: cat semantic.yaml
+- argv: ["get", "shipped", "--format", "json"]
+- argv: ["check", "--format", "json"]
+- argv: ["import", "--ossie", "old.yaml", "--format", "json"]
+- argv: ["import", "--ossie", "upstream.yaml", "--type-map", "map.yaml"]
+- argv: ["import", "--okf", "bundle", "--ossie", "upstream.yaml"]

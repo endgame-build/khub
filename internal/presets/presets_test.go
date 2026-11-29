@@ -112,11 +112,17 @@ func TestTemplatesShipPerPreset(t *testing.T) {
 			t.Errorf("%s templates = %v, want %v", tc.preset, got, tc.want)
 		}
 	}
-	// One template per type: a type added without one is a body contract an
-	// agent never sees.
+	// One template per md type: a type added without one is a body contract an
+	// agent never sees. A collection row has no body, so it has no template.
 	hub := resolvePreset(t, "build-hub")
-	if got, want := len(Templates("build-hub", Embedded())), len(hub.Types.Keys()); got != want {
-		t.Errorf("build-hub templates = %d, want one per type (%d)", got, want)
+	md := 0
+	for _, name := range hub.Types.Keys() {
+		if ty, _ := hub.Types.Get(name); ty.Storage.Fmt == "md" {
+			md++
+		}
+	}
+	if got := len(Templates("build-hub", Embedded())); got != md {
+		t.Errorf("build-hub templates = %d, want one per md type (%d)", got, md)
 	}
 }
 
@@ -177,10 +183,12 @@ func TestBuildHubPreset(t *testing.T) {
 		"system", "component", "api", "repo",
 	}
 
-	// Eleven types: the two narrative docs and nine minting registries. What
-	// 0.6.0 cut stays cut — the seventeen-type hub's extras and the delivery
-	// layer both build presets dropped before the merge.
-	assertTypeSet(t, s, append(append([]string(nil), singletons...), minted...))
+	// Fourteen types: the two narrative docs, nine minting registries and the
+	// three items of the semantic model. What 0.6.0 cut stays cut — the
+	// seventeen-type hub's extras and the delivery layer both build presets
+	// dropped before the merge.
+	semantic := []string{"dataset", "metric", "join"}
+	assertTypeSet(t, s, append(append(append([]string(nil), singletons...), minted...), semantic...))
 	for _, gone := range []string{
 		"roadmap", "glossary", "erd", "pdr", "boundary", "quality-attribute",
 		"domain", "entity", "contract", "baseline", "external-system",
@@ -190,13 +198,13 @@ func TestBuildHubPreset(t *testing.T) {
 			t.Errorf("cut type %s is back", gone)
 		}
 	}
-	// Twelve predicate names beyond the universal four, one declaration each.
+	// Fifteen predicate names beyond the universal four, one declaration each.
 	assertPredicates(t, s, []string{
-		"actor", "affects", "capabilities", "capability", "consumes", "provider",
-		"realized_in", "repo", "served_by", "supersedes", "system", "use_cases",
+		"actor", "affects", "capabilities", "capability", "computed_over", "consumes", "from", "provider",
+		"realized_in", "repo", "served_by", "supersedes", "system", "to", "use_cases",
 	})
-	if n := countDeclarations(s); n != 12 {
-		t.Errorf("declarations = %d, want 12", n)
+	if n := countDeclarations(s); n != 15 {
+		t.Errorf("declarations = %d, want 15", n)
 	}
 
 	// Two narrative docs above the top of the durability ladder: singleton md,
@@ -232,9 +240,21 @@ func TestBuildHubPreset(t *testing.T) {
 			t.Errorf("%s orphan=%v required=%v", name, ty.Orphan, ty.Required)
 		}
 	}
-	for _, name := range s.Types.Keys() {
+	for _, name := range append(append([]string(nil), singletons...), minted...) {
 		if a, ok := typeOf(t, s, name).Attributes.Get("title"); !ok || !a.Required {
 			t.Errorf("%s.title is not required", name)
+		}
+	}
+	// The semantic layer is the lists of one Ossie model, an item's name its
+	// id, so it mints nothing and its items carry no title or date of their own.
+	for name, rows := range map[string]string{"dataset": "datasets", "metric": "metrics", "join": "relationships"} {
+		ty := typeOf(t, s, name)
+		if ty.Storage.Fmt != "ossie" || ty.Storage.Rows != rows || !ty.Orphan {
+			t.Errorf("%s storage = %s rows %s orphan %v", name, ty.Storage.Fmt, ty.Storage.Rows, ty.Orphan)
+		}
+		assertPath(t, s, name, "knowledge/semantic.yaml")
+		if a, ok := ty.Attributes.Get("created"); ok && a.Required {
+			t.Errorf("%s.created is required", name)
 		}
 	}
 	for _, tc := range []struct{ typ, path, shape string }{

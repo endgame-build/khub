@@ -29,7 +29,17 @@ package canon
 //   - a new key appended to a nested block mapping, or to the root;
 //   - a deleted key in a block mapping;
 //   - a renamed key, asked for explicitly through Rename;
+//   - any of the above inside an item of a block sequence of mappings, the
+//     items matched by `name` (else `vendor_name`, else position);
+//   - a named item dropped from such a sequence, its whole lines cut;
 //   - no change at all.
+//
+// A list item owns the lines from its dash's line through the line holding
+// its last token, as a pair owns its key's. A key added to an item lands after
+// the item's last pair, at that key's column. A changed item written as a
+// flow mapping is rewritten whole, in block style. When the item-by-item
+// splice cannot express a change, the fallback treats each changed list as one
+// value and rewrites its pair.
 //
 // Anything else — a reordered key, a new key inside a flow or empty mapping,
 // a change inside a flow mapping that is not a scalar in place — falls back to
@@ -64,6 +74,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -145,14 +156,30 @@ func SpliceCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename
 
 // SpliceMapping rewrites the YAML text src so its mapping reads back as want,
 // touching only the bytes it must. Renames run first, then deletions (keys of
-// have that want lacks), then the scalar edits and top-level appends. Returns
-// ErrNoSplice when the change is not expressible (see the package-level
-// fallback policy).
+// have that want lacks, then list items), then insertions, appends, and the
+// scalar edits and top-level appends. Returns ErrNoSplice when the change is
+// not expressible (see the package-level fallback policy).
+//
+// A list of mappings is first spliced item by item, so an edit inside one
+// item leaves the others' lines alone. When that is not expressible, the
+// splice runs again treating each changed list as one value, its pair
+// rewritten.
 func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rename) ([]byte, error) {
+	out, err := spliceMapping(src, want, mode, true, renames)
+	if errors.Is(err, ErrNoSplice) {
+		return spliceMapping(src, want, mode, false, renames)
+	}
+	return out, err
+}
+
+func spliceMapping(src []byte, want *omap.Map, mode ResolveMode, items bool, renames []Rename) ([]byte, error) {
 	text := string(src)
 	toks, have, err := spliceable(text, mode)
 	if err != nil {
 		return nil, err
+	}
+	if items && (holdsItemMark(have) || holdsItemMark(want)) {
+		return nil, ErrNoSplice
 	}
 	if len(renames) > 0 {
 		if text, err = renameKeys(text, toks, have, renames); err != nil {
@@ -162,7 +189,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 			return nil, err
 		}
 	}
-	if dels := deletedKeys(have, want, nil); len(dels) > 0 {
+	if dels := deletedKeys(have, want, nil, items); len(dels) > 0 {
 		if want.Len() == 0 {
 			return nil, ErrNoSplice // the emitter writes an emptied document as `{}`
 		}
@@ -173,7 +200,35 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 			return nil, err
 		}
 	}
-	if adds := nestedAdds(have, want, nil, true); len(adds) > 0 {
+	if items {
+		dels, ok := deletedItems(have, want, nil)
+		if !ok {
+			return nil, ErrNoSplice
+		}
+		if len(dels) > 0 {
+			if text, err = deleteItems(text, toks, dels); err != nil {
+				return nil, err
+			}
+			if toks, have, err = spliceable(text, mode); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if items {
+		locs, lerr := keyLocs(text)
+		if lerr != nil {
+			return nil, ErrNoSplice
+		}
+		if reps := flowItems(have, want, nil, locs); len(reps) > 0 {
+			if text, err = replaceItems(text, toks, locs, reps); err != nil {
+				return nil, err
+			}
+			if toks, have, err = spliceable(text, mode); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if adds := nestedAdds(have, want, nil, true, items); len(adds) > 0 {
 		if text, err = insertKeys(text, toks, have, adds); err != nil {
 			return nil, err
 		}
@@ -181,7 +236,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 			return nil, err
 		}
 	}
-	if apps := seqAppends(have, want, nil); len(apps) > 0 {
+	if apps := seqAppends(have, want, nil, items); len(apps) > 0 {
 		if text, err = appendItems(text, toks, apps); err != nil {
 			return nil, err
 		}
@@ -189,7 +244,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 			return nil, err
 		}
 	}
-	edits, adds, err := diffMapping(have, want, nil, true)
+	edits, adds, err := diffMapping(have, want, nil, true, items)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +258,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 		if toks, have, err = spliceable(text, mode); err != nil {
 			return nil, err
 		}
-		if edits, adds, err = diffMapping(have, want, nil, true); err != nil {
+		if edits, adds, err = diffMapping(have, want, nil, true, items); err != nil {
 			return nil, err
 		}
 	}
@@ -336,7 +391,7 @@ type keyAppend struct {
 // splice would need. top marks the root mapping, where a new key is appended
 // after the last line; a new key below the root is the insertion pass's, so
 // one left here means want reordered the block.
-func diffMapping(have, want *omap.Map, path []string, top bool) ([]scalarEdit, []keyAppend, error) {
+func diffMapping(have, want *omap.Map, path []string, top, items bool) ([]scalarEdit, []keyAppend, error) {
 	haveKeys, wantKeys := have.Keys(), want.Keys()
 	if len(wantKeys) < len(haveKeys) {
 		return nil, nil, ErrNoSplice // a key the deletion pass did not remove
@@ -359,12 +414,26 @@ func diffMapping(have, want *omap.Map, path []string, top bool) ([]scalarEdit, [
 		hm, hIsMap := hv.(*omap.Map)
 		wm, wIsMap := wv.(*omap.Map)
 		if hIsMap && wIsMap {
-			subEdits, subAdds, err := diffMapping(hm, wm, here, false)
+			subEdits, subAdds, err := diffMapping(hm, wm, here, false, items)
 			if err != nil {
 				return nil, nil, err
 			}
 			edits = append(edits, subEdits...)
 			adds = append(adds, subAdds...)
+			continue
+		}
+		if hl, wl, ok := listPair(hv, wv, items); ok {
+			for i := range hl {
+				if equalValue(hl[i], wl[i]) {
+					continue
+				}
+				subEdits, _, err := diffMapping(hl[i].(*omap.Map), wl[i].(*omap.Map),
+					append(slices.Clone(here), itemSeg(i)), false, items)
+				if err != nil {
+					return nil, nil, err
+				}
+				edits = append(edits, subEdits...)
+			}
 			continue
 		}
 		edits = append(edits, scalarEdit{path: here, value: wv})
@@ -384,7 +453,7 @@ type nestedAdd struct {
 
 // nestedAdds lists, per nested mapping both sides hold, the keys want has and
 // have lacks. Root keys are diffMapping's appends.
-func nestedAdds(have, want *omap.Map, path []string, top bool) []nestedAdd {
+func nestedAdds(have, want *omap.Map, path []string, top, items bool) []nestedAdd {
 	var out []nestedAdd
 	fresh := omap.New()
 	for _, k := range want.Keys() {
@@ -394,10 +463,17 @@ func nestedAdds(have, want *omap.Map, path []string, top bool) []nestedAdd {
 			fresh.Set(k, wv)
 			continue
 		}
+		here := append(slices.Clone(path), k)
 		hm, hIsMap := hv.(*omap.Map)
 		wm, wIsMap := wv.(*omap.Map)
 		if hIsMap && wIsMap {
-			out = append(out, nestedAdds(hm, wm, append(slices.Clone(path), k), false)...)
+			out = append(out, nestedAdds(hm, wm, here, false, items)...)
+		}
+		if hl, wl, ok := listPair(hv, wv, items); ok {
+			for i := range hl {
+				out = append(out, nestedAdds(hl[i].(*omap.Map), wl[i].(*omap.Map),
+					append(slices.Clone(here), itemSeg(i)), false, items)...)
+			}
 		}
 	}
 	if !top && fresh.Len() > 0 {
@@ -504,7 +580,7 @@ func insertKeys(text string, toks token.Tokens, have *omap.Map, adds []nestedAdd
 		if !ok {
 			return "", ErrNoSplice
 		}
-		_, to, ok := pairLines(text, toks, starts, ki)
+		_, to, ok := pairLines(text, toks, starts, ki, true)
 		if !ok {
 			return "", ErrNoSplice
 		}
@@ -525,7 +601,7 @@ type seqAppend struct {
 
 // seqAppends lists, per list both sides hold under one key, the items want
 // adds after every item have already holds.
-func seqAppends(have, want *omap.Map, path []string) []seqAppend {
+func seqAppends(have, want *omap.Map, path []string, items bool) []seqAppend {
 	var out []seqAppend
 	for _, k := range want.Keys() {
 		wv, _ := want.Get(k)
@@ -537,11 +613,24 @@ func seqAppends(have, want *omap.Map, path []string) []seqAppend {
 		switch h := hv.(type) {
 		case *omap.Map:
 			if w, isMap := wv.(*omap.Map); isMap {
-				out = append(out, seqAppends(h, w, here)...)
+				out = append(out, seqAppends(h, w, here, items)...)
 			}
 		case []any:
-			if w, isList := wv.([]any); isList && len(h) > 0 && len(w) > len(h) && equalValue(h, w[:len(h)]) {
+			w, isList := wv.([]any)
+			if !isList || len(h) == 0 {
+				continue
+			}
+			if len(w) > len(h) && (equalValue(h, w[:len(h)]) || (items && matchedItems(h, w[:len(h)]))) {
+				// The existing items keep their place; edits inside them are
+				// the later passes'.
 				out = append(out, seqAppend{here, w[len(h):]})
+				w = w[:len(h)]
+			}
+			if hl, wl, ok := listPair(h, w, items); ok {
+				for i := range hl {
+					out = append(out, seqAppends(hl[i].(*omap.Map), wl[i].(*omap.Map),
+						append(slices.Clone(here), itemSeg(i)), items)...)
+				}
 			}
 		}
 	}
@@ -573,7 +662,7 @@ func appendItems(text string, toks token.Tokens, apps []seqAppend) (string, erro
 		if dash == nil || dash.Type != token.SequenceEntryType || dash.Position.Line <= toks[ki].Position.Line {
 			continue
 		}
-		_, to, ok := pairLines(text, toks, starts, ki)
+		_, to, ok := pairLines(text, toks, starts, ki, true)
 		if !ok {
 			return "", ErrNoSplice
 		}
@@ -627,7 +716,7 @@ func replaceValues(text string, toks token.Tokens, edits []scalarEdit) (string, 
 		if !ok {
 			return "", ErrNoSplice
 		}
-		from, to, ok := pairLines(text, toks, starts, ki)
+		from, to, ok := pairLines(text, toks, starts, ki, false)
 		if !ok {
 			return "", ErrNoSplice
 		}
@@ -707,7 +796,7 @@ func insertLines(text string, ins []lineInsert) string {
 
 // deletedKeys lists the paths of have's keys that want lacks, at every depth
 // where both sides hold a mapping. A deleted key's own children are not listed.
-func deletedKeys(have, want *omap.Map, path []string) [][]string {
+func deletedKeys(have, want *omap.Map, path []string, items bool) [][]string {
 	var out [][]string
 	for _, k := range have.Keys() {
 		here := append(append([]string{}, path...), k)
@@ -720,10 +809,264 @@ func deletedKeys(have, want *omap.Map, path []string) [][]string {
 		hm, hIsMap := hv.(*omap.Map)
 		wm, wIsMap := wv.(*omap.Map)
 		if hIsMap && wIsMap {
-			out = append(out, deletedKeys(hm, wm, here)...)
+			out = append(out, deletedKeys(hm, wm, here, items)...)
+		}
+		if hl, wl, ok := listPair(hv, wv, items); ok {
+			for i := range hl {
+				out = append(out, deletedKeys(hl[i].(*omap.Map), wl[i].(*omap.Map),
+					append(slices.Clone(here), itemSeg(i)), items)...)
+			}
 		}
 	}
 	return out
+}
+
+// deletedItems lists the paths of the named list items have holds and want
+// drops, at every depth where both sides hold a list of named mappings and
+// want's names are have's in order with some left out. A list emptied
+// altogether reports false: its key would read back as null, not [].
+func deletedItems(have, want *omap.Map, path []string) ([][]string, bool) {
+	var out [][]string
+	for _, k := range have.Keys() {
+		hv, _ := have.Get(k)
+		wv, ok := want.Get(k)
+		if !ok {
+			continue
+		}
+		here := append(slices.Clone(path), k)
+		if hm, isMap := hv.(*omap.Map); isMap {
+			if wm, isMap := wv.(*omap.Map); isMap {
+				sub, ok := deletedItems(hm, wm, here)
+				if !ok {
+					return nil, false
+				}
+				out = append(out, sub...)
+			}
+			continue
+		}
+		hl, hok := hv.([]any)
+		wl, wok := wv.([]any)
+		if !hok || !wok {
+			continue
+		}
+		if len(hl) > len(wl) {
+			gone, ok := droppedItems(hl, wl)
+			if !ok {
+				continue // not a pure removal; a later pass rewrites the list
+			}
+			if len(wl) == 0 {
+				return nil, false
+			}
+			for _, i := range gone {
+				out = append(out, append(slices.Clone(here), itemSeg(i)))
+			}
+			continue
+		}
+		if l, r, ok := listPair(hl, wl, true); ok {
+			for i := range l {
+				sub, ok := deletedItems(l[i].(*omap.Map), r[i].(*omap.Map), append(slices.Clone(here), itemSeg(i)))
+				if !ok {
+					return nil, false
+				}
+				out = append(out, sub...)
+			}
+		}
+	}
+	return out, true
+}
+
+// droppedItems is the positions of have's items that want leaves out, when
+// every item on both sides is named and want's names are have's in order.
+func droppedItems(have, want []any) ([]int, bool) {
+	var gone []int
+	j := 0
+	for i, h := range have {
+		hid, ok := itemID(h)
+		if !ok {
+			return nil, false
+		}
+		if j < len(want) {
+			wid, ok := itemID(want[j])
+			if !ok {
+				return nil, false
+			}
+			if wid == hid {
+				j++
+				continue
+			}
+		}
+		gone = append(gone, i)
+	}
+	return gone, j == len(want)
+}
+
+// deleteItems cuts each dropped list item's whole lines out of text: from its
+// dash's line through the line holding its last token.
+func deleteItems(text string, toks token.Tokens, dels [][]string) (string, error) {
+	locs, err := keyLocs(text)
+	if err != nil {
+		return "", ErrNoSplice
+	}
+	byOffset := tokenIndex(toks)
+	starts := tokenStarts(toks)
+	type cut struct{ from, to int }
+	cuts := make([]cut, 0, len(dels))
+	for _, p := range dels {
+		loc, ok := locs[pathKey(p)]
+		if !ok || !loc.block {
+			return "", ErrNoSplice // a flow sequence shares its lines
+		}
+		di, ok := byOffset[loc.offset]
+		if !ok {
+			return "", ErrNoSplice
+		}
+		from, to, ok := itemLines(text, toks, starts, di)
+		if !ok {
+			return "", ErrNoSplice
+		}
+		cuts = append(cuts, cut{from, to})
+	}
+	sort.Slice(cuts, func(i, j int) bool { return cuts[i].from > cuts[j].from })
+	for i, c := range cuts {
+		if i > 0 && c.to > cuts[i-1].from {
+			return "", ErrNoSplice
+		}
+		text = text[:c.from] + text[c.to:]
+	}
+	return text, nil
+}
+
+// itemReplace is one list item to rewrite whole, with the value it becomes.
+type itemReplace struct {
+	path  []string
+	value any
+}
+
+// flowItems lists the changed items written as a flow mapping
+// (`- {name: a, …}`), at every depth where both sides match item for item.
+// Their pairs share a line, so a key cannot be added or dropped in place: the
+// item is rewritten whole, in block style, and its neighbours keep their bytes.
+func flowItems(have, want *omap.Map, path []string, locs map[string]keyLoc) []itemReplace {
+	var out []itemReplace
+	for _, k := range have.Keys() {
+		hv, _ := have.Get(k)
+		wv, ok := want.Get(k)
+		if !ok {
+			continue
+		}
+		here := append(slices.Clone(path), k)
+		if hm, isMap := hv.(*omap.Map); isMap {
+			if wm, isMap := wv.(*omap.Map); isMap {
+				out = append(out, flowItems(hm, wm, here, locs)...)
+			}
+			continue
+		}
+		hl, wl, ok := listPair(hv, wv, true)
+		if !ok {
+			continue
+		}
+		for i := range hl {
+			hi, wi := hl[i].(*omap.Map), wl[i].(*omap.Map)
+			ip := append(slices.Clone(here), itemSeg(i))
+			if equalValue(hi, wi) {
+				continue
+			}
+			if hi.Len() > 0 {
+				if loc, ok := locs[pathKey(append(slices.Clone(ip), hi.Keys()[0]))]; ok && !loc.block {
+					out = append(out, itemReplace{ip, wi})
+					continue
+				}
+			}
+			out = append(out, flowItems(hi, wi, ip, locs)...)
+		}
+	}
+	return out
+}
+
+// replaceItems rewrites each item's whole lines as the emitter renders the
+// item at its dash's column.
+func replaceItems(text string, toks token.Tokens, locs map[string]keyLoc, reps []itemReplace) (string, error) {
+	byOffset := tokenIndex(toks)
+	starts := tokenStarts(toks)
+	type cut struct {
+		from, to int
+		text     string
+	}
+	cuts := make([]cut, 0, len(reps))
+	for _, r := range reps {
+		loc, ok := locs[pathKey(r.path)]
+		if !ok {
+			return "", ErrNoSplice
+		}
+		di, ok := byOffset[loc.offset]
+		if !ok {
+			return "", ErrNoSplice
+		}
+		from, to, ok := itemLines(text, toks, starts, di)
+		if !ok {
+			return "", ErrNoSplice
+		}
+		e := &emitter{width: 80}
+		if err := e.emitSeq([]any{r.value}, toks[di].Position.Column-1); err != nil {
+			return "", ErrNoSplice
+		}
+		rendered := e.b.String()
+		if strings.HasSuffix(text[:to], "\r\n") {
+			rendered = strings.ReplaceAll(rendered, "\n", "\r\n")
+		}
+		cuts = append(cuts, cut{from, to, rendered})
+	}
+	sort.Slice(cuts, func(i, j int) bool { return cuts[i].from > cuts[j].from })
+	for i, c := range cuts {
+		if i > 0 && c.to > cuts[i-1].from {
+			return "", ErrNoSplice
+		}
+		text = text[:c.from] + c.text + text[c.to:]
+	}
+	return text, nil
+}
+
+// itemLines returns the byte range of the whole lines a block sequence item
+// occupies: from the start of its dash's line through the end of the line
+// holding the item's last token. A token belongs to the item while it sits on
+// the dash's line or deeper than the dash. Comments neither extend nor end the
+// range, so a standalone comment between two items stays.
+func itemLines(text string, toks token.Tokens, starts []int, di int) (int, int, bool) {
+	dash := toks[di]
+	if dash.Position == nil || dash.Type != token.SequenceEntryType {
+		return 0, 0, false
+	}
+	dashAt := starts[di] + leadLen(dash.Origin)
+	from := strings.LastIndexByte(text[:dashAt], '\n') + 1
+	if strings.Trim(text[from:dashAt], " ") != "" {
+		return 0, 0, false // something precedes the dash on its line
+	}
+	end := starts[di] + len(strings.TrimRight(dash.Origin, spaceChars))
+	line, col := dash.Position.Line, dash.Position.Column
+	for i := di + 1; i < len(toks); i++ {
+		tk := toks[i]
+		if tk.Position == nil {
+			return 0, 0, false
+		}
+		if tk.Type == token.CommentType {
+			continue
+		}
+		blockBody := toks[i-1].Type == token.LiteralType || toks[i-1].Type == token.FoldedType
+		if tk.Position.Line != line && tk.Position.Column <= col && !blockBody {
+			break
+		}
+		if e := starts[i] + len(strings.TrimRight(tk.Origin, spaceChars)); e > end {
+			end = e
+		}
+	}
+	to := len(text)
+	if nl := strings.IndexByte(text[end:], '\n'); nl >= 0 {
+		to = end + nl + 1
+	}
+	if rest := strings.TrimLeft(text[end:to], spaceChars); rest != "" && !strings.HasPrefix(rest, "#") {
+		return 0, 0, false // another token shares the item's last line
+	}
+	return from, to, true
 }
 
 // EqualValues reports whether two loaded values are the same document value.
@@ -811,9 +1154,11 @@ func collectTargets(n ast.Node, path []string, out map[string]spliceTarget) {
 		}
 	case *ast.MappingValueNode:
 		collectPair(x, path, out)
+	case *ast.SequenceNode:
+		for i, v := range x.Values {
+			collectTargets(v, append(slices.Clone(path), itemSeg(i)), out)
+		}
 	}
-	// Sequence members are deliberately not addressed: a list element has no
-	// key path, so a changed list falls back.
 }
 
 func collectPair(mv *ast.MappingValueNode, path []string, out map[string]spliceTarget) {
@@ -826,13 +1171,13 @@ func collectPair(mv *ast.MappingValueNode, path []string, out map[string]spliceT
 	}
 	here := append(append([]string{}, path...), keyTok.Value)
 	switch mv.Value.(type) {
-	case *ast.MappingNode, *ast.MappingValueNode:
+	case *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode:
 		collectTargets(mv.Value, here, out)
 		return
 	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
 		*ast.NullNode, *ast.InfinityNode, *ast.NanNode:
 	default:
-		return // sequence, literal/folded block, anchor, alias, tag — not spliceable
+		return // a literal or folded block, an anchor, an alias or a tag: not a same-line scalar
 	}
 	valTok := mv.Value.GetToken()
 	if valTok == nil || valTok.Position == nil {
@@ -847,6 +1192,97 @@ func collectPair(mv *ast.MappingValueNode, path []string, out map[string]spliceT
 }
 
 func pathKey(path []string) string { return strings.Join(path, "\x00") }
+
+// itemMark opens a path segment that addresses a list item by its position,
+// where every other segment is a mapping key. The item-aware splice refuses
+// a document whose keys hold it, so the two never meet.
+const itemMark = "\x01"
+
+func itemSeg(i int) string { return itemMark + strconv.Itoa(i) }
+
+func itemIndex(seg string) (int, bool) {
+	if !strings.HasPrefix(seg, itemMark) {
+		return 0, false
+	}
+	n, err := strconv.Atoi(seg[len(itemMark):])
+	return n, err == nil
+}
+
+// itemID names a list item that is a mapping: its `name`, else its
+// `vendor_name`. Lists of such items match by name across an edit.
+func itemID(v any) (string, bool) {
+	m, ok := v.(*omap.Map)
+	if !ok {
+		return "", false
+	}
+	for _, k := range []string{"name", "vendor_name"} {
+		if s, ok := m.Get(k); ok {
+			if str, isStr := s.(string); isStr {
+				return k + "\x00" + str, true
+			}
+		}
+	}
+	return "", false
+}
+
+// matchedItems reports whether two lists of mappings hold the same items in
+// the same order: equal lengths, and each pair equal or matched by itemID
+// (two items with no name match by position).
+func matchedItems(h, w []any) bool {
+	if len(h) != len(w) || len(h) == 0 {
+		return false
+	}
+	for i := range h {
+		if _, ok := h[i].(*omap.Map); !ok {
+			return false
+		}
+		if _, ok := w[i].(*omap.Map); !ok {
+			return false
+		}
+		hid, hok := itemID(h[i])
+		wid, wok := itemID(w[i])
+		if hok != wok || hid != wid {
+			return false
+		}
+	}
+	return true
+}
+
+// listPair returns the two lists of mappings at one key when they match item
+// for item, so a pass can recurse into each item. Items want appends after
+// have's are left out, so edits inside the existing items splice beside the
+// append that places them.
+func listPair(hv, wv any, items bool) ([]any, []any, bool) {
+	if !items {
+		return nil, nil, false
+	}
+	h, hok := hv.([]any)
+	w, wok := wv.([]any)
+	if !hok || !wok || len(w) < len(h) || !matchedItems(h, w[:len(h)]) {
+		return nil, nil, false
+	}
+	return h, w[:len(h)], true
+}
+
+// holdsItemMark reports whether any mapping key in v holds itemMark.
+func holdsItemMark(v any) bool {
+	switch x := v.(type) {
+	case *omap.Map:
+		for _, k := range x.Keys() {
+			sub, _ := x.Get(k)
+			if strings.Contains(k, itemMark) || holdsItemMark(sub) {
+				return true
+			}
+		}
+	case []any:
+		for _, sub := range x {
+			if holdsItemMark(sub) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // --- renames and deletions --------------------------------------------------
 
@@ -873,13 +1309,25 @@ func keyLocs(text string) (map[string]keyLoc, error) {
 
 func collectKeys(n ast.Node, path []string, out map[string]keyLoc) {
 	var pairs []*ast.MappingValueNode
+	flow := false // goccy marks a flow mapping on the mapping, not on each pair
 	switch x := n.(type) {
 	case *ast.MappingNode:
-		pairs = x.Values
+		pairs, flow = x.Values, x.IsFlowStyle
 	case *ast.MappingValueNode:
 		pairs = []*ast.MappingValueNode{x}
+	case *ast.SequenceNode:
+		// An item is addressed by its position; a block item's address is its
+		// dash, where its lines start.
+		for i, v := range x.Values {
+			here := append(slices.Clone(path), itemSeg(i))
+			if !x.IsFlowStyle && i < len(x.Entries) && x.Entries[i].Start != nil && x.Entries[i].Start.Position != nil {
+				out[pathKey(here)] = keyLoc{offset: x.Entries[i].Start.Position.Offset, block: true}
+			}
+			collectKeys(v, here, out)
+		}
+		return
 	default:
-		return // sequence members have no key path
+		return
 	}
 	for _, mv := range pairs {
 		if mv.Key == nil {
@@ -893,7 +1341,7 @@ func collectKeys(n ast.Node, path []string, out map[string]keyLoc) {
 		switch mv.Key.(type) {
 		case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
 			*ast.NullNode, *ast.InfinityNode, *ast.NanNode:
-			out[pathKey(here)] = keyLoc{offset: tok.Position.Offset, block: !mv.IsFlowStyle}
+			out[pathKey(here)] = keyLoc{offset: tok.Position.Offset, block: !mv.IsFlowStyle && !flow}
 		}
 		// An anchored, tagged or merge key is not addressed: its token is not
 		// the key text.
@@ -994,7 +1442,7 @@ func deleteKeys(text string, toks token.Tokens, dels [][]string) (string, error)
 		if !ok {
 			return "", ErrNoSplice
 		}
-		from, to, ok := pairLines(text, toks, starts, ki)
+		from, to, ok := pairLines(text, toks, starts, ki, false)
 		if !ok {
 			return "", ErrNoSplice
 		}
@@ -1016,14 +1464,22 @@ func deleteKeys(text string, toks token.Tokens, dels [][]string) (string, error)
 // key's line, sits deeper than the key, is a `-` entry at the key's column, or
 // is a literal/folded block's content. Comments neither extend nor end the
 // range, so a standalone comment after the value's last line stays.
-func pairLines(text string, toks token.Tokens, starts []int, ki int) (int, int, bool) {
+//
+// atDash lets a list item's dash precede the key on its line, as in
+// `- name: x`. Only an insertion after the pair asks for it: it uses the end of
+// the range, and the line start would cut the dash.
+func pairLines(text string, toks token.Tokens, starts []int, ki int, atDash bool) (int, int, bool) {
 	key := toks[ki]
 	if key.Position == nil {
 		return 0, 0, false
 	}
 	keyAt := starts[ki] + leadLen(key.Origin)
 	from := strings.LastIndexByte(text[:keyAt], '\n') + 1
-	if strings.Trim(text[from:keyAt], " ") != "" {
+	lead := " "
+	if atDash {
+		lead = " -"
+	}
+	if strings.Trim(text[from:keyAt], lead) != "" {
 		return 0, 0, false // something precedes the key on its line
 	}
 	end := starts[ki] + len(strings.TrimRight(key.Origin, spaceChars))
@@ -1056,17 +1512,29 @@ func pairLines(text string, toks token.Tokens, starts []int, ki int) (int, int, 
 	return from, to, true
 }
 
-// mapAt walks m down path, reporting false when a step is not a mapping.
+// mapAt walks m down path, through list items as well as keys, reporting
+// false when the value there is not a mapping.
 func mapAt(m *omap.Map, path []string) (*omap.Map, bool) {
+	var cur any = m
 	for _, k := range path {
-		v, _ := m.Get(k)
-		next, ok := v.(*omap.Map)
-		if !ok {
-			return nil, false
+		var v any
+		if i, isItem := itemIndex(k); isItem {
+			list, ok := cur.([]any)
+			if !ok || i >= len(list) {
+				return nil, false
+			}
+			v = list[i]
+		} else {
+			cm, ok := cur.(*omap.Map)
+			if !ok {
+				return nil, false
+			}
+			v, _ = cm.Get(k)
 		}
-		m = next
+		cur = v
 	}
-	return m, true
+	out, ok := cur.(*omap.Map)
+	return out, ok
 }
 
 // leadLen is the length of the run of spaces and breaks goccy puts in front
@@ -1179,9 +1647,17 @@ func reconcat(toks token.Tokens, src string) string {
 	for _, tok := range toks {
 		b.WriteString(tok.Origin)
 	}
-	out := b.String()
-	if strings.HasSuffix(src, "\n") && !strings.HasSuffix(out, "\n") {
-		out += "\n"
+	return finalBreak(src, b.String())
+}
+
+// finalBreak restores the line break that ends src when the last token's
+// Origin dropped it, `\r\n` included, so a CRLF file rebuilds byte for byte.
+func finalBreak(src, out string) string {
+	switch {
+	case strings.HasSuffix(src, "\r\n") && !strings.HasSuffix(out, "\r\n"):
+		return strings.TrimSuffix(out, "\r") + "\r\n"
+	case strings.HasSuffix(src, "\n") && !strings.HasSuffix(out, "\n"):
+		return out + "\n"
 	}
 	return out
 }

@@ -2,7 +2,6 @@ package entity
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/collection"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/index"
@@ -251,6 +251,11 @@ func importSlug(rtype *schema.ResolvedType, meta *omap.Map, stem string) (string
 	if rtype.Storage.Layout == schema.LayoutSingleton {
 		return rtype.Name, "", nil
 	}
+	if rtype.Storage.Fmt == "ossie" {
+		// An Ossie item keeps its name as written: other tools name it in SQL.
+		slug, err := chooseSlug(rtype, meta, stem)
+		return slug, "", err
+	}
 	base, err := slugBase(stem)
 	if err != nil {
 		// A stem with no usable name mints from the title, as add does.
@@ -368,8 +373,7 @@ func shallowCopy(m *omap.Map) *omap.Map {
 type pending struct {
 	path, text, before  string
 	collection, existed bool
-	rows                *omap.Map
-	format              string
+	doc                 *collection.Doc
 }
 
 // prepare renders every file the batch writes, before any is written.
@@ -390,7 +394,7 @@ func prepare(
 		if rtype.Storage.Layout == schema.LayoutCollection {
 			k, seen := byFile[out[i].Path]
 			if !seen {
-				w, err := loadPending(root, out[i].Path, rtype.Storage.Fmt)
+				w, err := loadPending(root, out[i].Path, rtype)
 				if err != nil {
 					return nil, err
 				}
@@ -398,10 +402,11 @@ func prepare(
 				k = len(writes) - 1
 				byFile[out[i].Path] = k
 			}
-			if _, taken := writes[k].rows.Get(out[i].Slug); taken {
+			rows := writes[k].doc.Rows(rtype)
+			if _, taken := rows.Get(out[i].Slug); taken {
 				return nil, errs.SlugTaken(out[i].Slug, it.Type, errs.Imported)
 			}
-			writes[k].rows.Set(out[i].Slug, newRow(meta, it.Body))
+			rows.Set(out[i].Slug, newRow(meta, it.Body))
 			continue
 		}
 		format := rtype.Storage.Fmt
@@ -422,11 +427,7 @@ func prepare(
 		if !w.collection {
 			continue
 		}
-		// Comment-preserving first, as mutateCollection writes a row.
-		text, err := canon.SpliceCollection(w.before, w.rows, w.format)
-		if errors.Is(err, canon.ErrNoSplice) {
-			text, err = canon.DumpCollection(w.rows, w.format)
-		}
+		text, _, err := w.doc.Render()
 		if err != nil {
 			return nil, err
 		}
@@ -436,8 +437,8 @@ func prepare(
 }
 
 // loadPending reads a collection file the batch adds rows to.
-func loadPending(root, path, format string) (pending, error) {
-	w := pending{path: path, collection: true, existed: true, format: format}
+func loadPending(root, path string, rtype *schema.ResolvedType) (pending, error) {
+	w := pending{path: path, collection: true, existed: true}
 	text, err := canon.ReadTextIn(root, path)
 	switch {
 	case err == nil:
@@ -446,12 +447,11 @@ func loadPending(root, path, format string) (pending, error) {
 	default:
 		return w, err
 	}
-	rows, err := canon.LoadCollection(text, format)
+	doc, err := collection.Load(text, rtype)
 	if err != nil {
-		return w, errs.New("malformed_entity", fmt.Sprintf(
-			"Refusing to write %s: cannot round-trip it (%s)", filepath.Base(path), err.Error()))
+		return w, errs.CannotRoundTrip(filepath.Base(path), err.Error())
 	}
-	w.before, w.rows = text, rows
+	w.before, w.doc = text, doc
 	return w, nil
 }
 

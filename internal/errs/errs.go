@@ -113,19 +113,15 @@ func DuplicateType(type_ string) *Located {
 }
 
 // CollectionPathCollision is two collection types resolving to one inventory
-// file. Accepting it broke three things at once: each type's `query` claimed
-// the other's rows, `check` saw both, and the write lock is keyed per TYPE
-// (.khub/generated/locks/<type>.lock) while the file is shared — so two
-// writers took different locks and could interleave on the same bytes. That
-// last one is why this is rejected at resolve time rather than reported by
-// `check`: by the time a report exists the file may already be torn.
+// file. A slug-keyed collection file has no way to say which type a row is, so
+// every type pointing at the file would claim every row. An Ossie semantic
+// model is the exception: its types read different lists of it.
 func CollectionPathCollision(relpath string, types []string) *Located {
 	return &Located{
 		Code: "collection_path_collision",
 		Message: fmt.Sprintf(
 			"Collection types %s all store at '%s'. Give each collection type its own "+
-				"path: rows are claimed by every type pointing at the file, and the write "+
-				"lock is keyed per type, so concurrent writes are not serialized.",
+				"path: every type pointing at the file would claim all of its rows.",
 			strings.Join(quoteAll(types), ", "), relpath),
 		Type: types[0],
 	}
@@ -548,11 +544,7 @@ func PathNotEntity(rel, reason string) *Located {
 // file, which holds many entities. It names the first ids and the calls that
 // read one or list them all.
 func PathIsCollection(rel, type_ string, ids []string) *Located {
-	const shown = 10
-	list := strings.Join(ids, ", ")
-	if len(ids) > shown {
-		list = fmt.Sprintf("%s and %d more", strings.Join(ids[:shown], ", "), len(ids)-shown)
-	}
+	list := firstIDs(ids)
 	noun := "entities"
 	if len(ids) == 1 {
 		noun = "entity"
@@ -565,6 +557,29 @@ func PathIsCollection(rel, type_ string, ids []string) *Located {
 		Type:   type_,
 		Target: rel,
 	}
+}
+
+// PathIsModel is `path_is_collection` for an Ossie semantic model, whose items
+// several types read, one list each.
+func PathIsModel(rel string, types, ids []string) *Located {
+	list := firstIDs(ids)
+	return &Located{
+		Code: "path_is_collection",
+		Message: fmt.Sprintf("'%s' is an Ossie semantic model holding %d entities: %s. "+
+			"Get one by id (khub get <id>) or list them (khub query --type <%s>)",
+			rel, len(ids), list, strings.Join(types, "|")),
+		Type:   types[0],
+		Target: rel,
+	}
+}
+
+// firstIDs lists ids, the first ten of them and how many more.
+func firstIDs(ids []string) string {
+	const shown = 10
+	if len(ids) > shown {
+		return fmt.Sprintf("%s and %d more", strings.Join(ids[:shown], ", "), len(ids)-shown)
+	}
+	return strings.Join(ids, ", ")
 }
 
 // --- query -------------------------------------------------------------------
@@ -882,6 +897,23 @@ func ImportTypeMapInvalid(file, why string) *Located {
 		Message: fmt.Sprintf("Type map %s %s. It must be a YAML mapping of OKF type to a declared "+
 			"khub type, one string each: `Metric: capability`", file, why),
 		Target: file,
+	}
+}
+
+// CannotRoundTrip is `malformed_entity` for a write to a collection file khub
+// cannot load, so cannot write back whole.
+func CannotRoundTrip(file, cause string) *Located {
+	return New("malformed_entity", fmt.Sprintf("Refusing to write %s: cannot round-trip it (%s)", file, cause))
+}
+
+// ImportModelUnreadable is `import_model_unreadable`: the file `import --ossie`
+// names is not a semantic model khub reads.
+func ImportModelUnreadable(file, why string) *Located {
+	file = filepath.ToSlash(file)
+	return &Located{
+		Code:    "import_model_unreadable",
+		Message: fmt.Sprintf("Model %s %s. Pass an Apache Ossie semantic model file", file, why),
+		Target:  file,
 	}
 }
 
