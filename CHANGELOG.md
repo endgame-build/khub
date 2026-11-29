@@ -67,6 +67,13 @@ under Changed.
 - **`khub upgrade --help`** describes the conversion and what `--no-schema`
   keeps.
 
+### Fixed
+
+- **`khub reindex --check` reads an index of any size.** On a workspace of
+  tens of thousands of entities khub writes an `index.md` past 4 MiB, and the
+  check refused its own file as `malformed_entity`. The cap guards documents
+  khub parses; `index.md` is only compared.
+
 ### Migration
 
 1. Update the binary, then run `khub upgrade --dry-run` in each workspace. It
