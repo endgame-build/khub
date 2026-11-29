@@ -206,12 +206,16 @@ func TestRowsShowARedeclaredBaseAttribute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const anchor = "        decision:\n          enum:\n"
-	if !strings.Contains(string(raw), anchor) {
-		t.Fatalf("ontology.yaml no longer holds %q", anchor)
+	// The adr concept gains `status`, redeclared over the base with its own
+	// value type.
+	const types, anchor = "ontology:\n", "  - name: decision\n"
+	if strings.Count(string(raw), anchor) != 1 || !strings.Contains(string(raw), types) {
+		t.Fatalf("ontology.yaml no longer holds %q once", anchor)
 	}
-	writeFile(t, ontology, strings.Replace(string(raw), anchor,
-		"        status:\n          enum: [proposed, accepted, rejected]\n"+anchor, 1))
+	text := strings.Replace(string(raw), types, types+
+		"- { concept: AdrStatus, type: ValueType, extends: [String], requires: [\"AdrStatus IN ('proposed', 'accepted', 'rejected')\"] }\n", 1)
+	writeFile(t, ontology, strings.Replace(text, anchor,
+		"  - { name: status, roles: [{ concept: AdrStatus }], multiplicity: ManyToOne, verbalizes: ['{adr} has status {AdrStatus}'] }\n"+anchor, 1))
 	for typ, want := range map[string]bool{"adr": true, "component": false} {
 		set, err := Rows(root, typ, now)
 		if err != nil {

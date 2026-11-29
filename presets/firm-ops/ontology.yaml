@@ -36,142 +36,646 @@
 #
 # Storage form (layouts, inventory paths) lives in storage.yaml beside this
 # file; firm-ops declares no per-type gates, so policy.yaml is empty.
+#
+# This file is an Apache Ossie ontology (docs/schema.md). The preset's own
+# version sits under annotations.khub.version at the end, and `khub init`
+# stamps it into the workspace.
 
-version: "0.3.0"   # preset semver, stamped into workspace provenance at `khub init`
-
+version: 0.3.0.dev0
+name: firm-ops
 ontology:
-  entities:
-
-    # ---------------------------------------------------------------- pipeline
-    opportunity:
-      when: >-
-        a possible piece of work with a named client is first mentioned — record it at 'we might', not at 'we won'
-      attributes:
-        name:   { type: text, required: true }   # deal name = slug source (like client/person; base `title` also mints)
-        stage:  { enum: [prospect, proposal-sent, won, signed, lost], required: true }   # the deal pipeline of the sales system of record
-        source: { enum: [referral, outbound, inbound, partner, event, existing-client] }
-        crm_id:          { type: text, pattern: '^[0-9]+$' }   # deal id in the CRM (confidence lives there, not duplicated here)
-        notes_folder:    { type: text }   # folder in the meeting-notes tool, if the firm uses one
-        notes_folder_id: { type: text }
-        updated:         { required: true }
-      relations:
-        client:  { to: client,      required: true }
-        owner:   { to: person,      required: true }
-        partner: { to: partnership }
-
-    # ---------------------------------------------------------------- delivery
-    project:
-      when: >-
-        work is agreed and has an owner; the opportunity that produced it becomes its origin
-      attributes:
-        title:  { required: true }   # slug source
-        active: { type: bool, default: true }   # engagement ongoing? — a flag, not a stage enum
-        source: { enum: [referral, outbound, inbound, partner, event, existing-client] }
-        external_repo:   { type: text, pattern: '^[a-z0-9-]+/[a-z0-9-]+$' }   # owner/name of the delivery repo; absent on internal projects
-        crm_id:          { type: text, pattern: '^[0-9]+$' }
-        budget_id:       { type: text, pattern: '^[0-9]+$' }
-        notes_folder:    { type: text }
-        notes_folder_id: { type: text }
-        updated:         { required: true }
-      relations:
-        client:             { to: client,  required: true }
-        owner:              { to: person,  required: true }
-        team:               { to: person,  many: true }
-        origin_opportunity: { to: opportunity }
-        partner:            { to: partnership }
-
-    # ---------------------------------------------------------------- activity
-    meeting:
-      when: >-
-        a call happens that produced a decision, a commitment, or a next step
-      attributes:
-        title:     { required: true }    # slug source
-        created:   { required: false }   # imported meetings may carry no `created` — relax base-required (read-only validate can't backfill)
-        date:      { type: datetime, required: true }   # datetime, not date: a meeting has a time of day
-        call_type: { enum: [client, sales, partner, internal], required: true }
-        source:    { enum: [recording, manual], required: true }
-        note_id:   { type: text }
-        attendees: { type: list }   # items { name, email }
-      relations:
-        engagement: { to: [opportunity, project, partnership], required: true }   # union edge
-        transcript: { to: transcript }
-        owner:      { to: person }
-
-    transcript:
-      when: >-
-        a recording or written record of a call exists and needs to be findable later
-      attributes:
-        created:           { required: false }   # imported transcripts may carry no `created` — relax base-required (read-only validate can't backfill)
-        source:            { enum: [recording], required: true }
-        note_id:           { type: text, required: true }
-        date:              { type: datetime, required: true }
-        title:             { required: true }   # override core OKF title -> required
-        creator:           { type: text, required: true }
-        creator_email:     { type: text, required: true }   # format: email (not strictly validated in v1)
-        notes_folder:      { type: text, required: true }
-        notes_folder_id:   { type: text }
-        calendar_event_id: { type: text }
-        attendees:         { type: list }   # items { name, email }
-
-    fragment:
-      when: >-
-        something worth keeping is said that fits no other type yet — a signal, a quote, an observation
-      attributes:
-        title:       { required: true }   # slug source
-        stage:       { enum: [raw, mature, synthesis, promoted], required: true }
-        promoted_to: { type: text }   # reference-area path — a resource link-out, NOT an edge
-        confidence:  { type: number }
-      relations:
-        owner: { to: person, required: true }   # the writer owns the fragment (edge -> person), not `author`
-      # related / references are the universal core edges (inherited, not redeclared)
-
-    # ---------------------------------------------------------------- outcomes
-    case-study:
-      when: >-
-        delivered work becomes a story worth telling outside the firm
-      attributes:
-        title:     { required: true }   # slug source
-        published: { type: bool, required: true }
-        industry:  { type: text }
-        phase:     { enum: [diagnose, prove, scale, full-cycle] }
-        updated:   { required: true }
-      relations:
-        client:         { to: client, required: true }
-        source_project: { to: project }
-
-    # ---------------------------------------------------------------- directory
-    partnership:
-      when: >-
-        a standing relationship with another firm is established or changes
-      attributes:
-        title:           { required: true }   # slug source
-        partner:         { type: text, required: true }   # the partner firm's name (not an edge)
-        active:          { type: bool, default: true }   # relationship ongoing? — consistent with project
-        primary_contact: { type: text }   # a name or "name <email>"; scalar so imported data round-trips
-        notes_folder:    { type: text }
-        notes_folder_id: { type: text }
-        updated:         { required: true }
-      relations:
-        owner:                 { to: person, required: true }
-        related_opportunities: { to: opportunity, many: true }
-        related_projects:      { to: project, many: true }
-
-    person:
-      when: >-
-        a human is named who we will refer to again — ours, a client's, or a partner's
-      attributes:
-        name:       { type: text, required: true }
-        role:       { enum: [consultant, engineer, manager, partner], required: true }
-        department: { enum: [engineering, consulting, delivery-management, people, sales] }
-
-    client:
-      when: >-
-        an organisation is named that we work with, pitch to, or are introduced to
-      attributes:
-        name:     { type: text, required: true }
-        industry: { type: text }
-        crm_id:   { type: text, pattern: '^[0-9]+$' }
-        website:  { type: text }
-        updated:  { required: true }
-      relations:
-        partner: { to: partnership }   # a client may have come through a partner
+- concept: OpportunityStage
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - OpportunityStage IN ('prospect', 'proposal-sent', 'won', 'signed', 'lost')
+- concept: OpportunitySource
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - OpportunitySource IN ('referral', 'outbound', 'inbound', 'partner', 'event', 'existing-client')
+- concept: CrmId
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - REGEXP_LIKE(CrmId, '^[0-9]+$')
+- concept: ExternalRepo
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - REGEXP_LIKE(ExternalRepo, '^[a-z0-9-]+/[a-z0-9-]+$')
+- concept: CallType
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - CallType IN ('client', 'sales', 'partner', 'internal')
+- concept: MeetingSource
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - MeetingSource IN ('recording', 'manual')
+- concept: TranscriptSource
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - TranscriptSource IN ('recording')
+- concept: FragmentStage
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - FragmentStage IN ('raw', 'mature', 'synthesis', 'promoted')
+- concept: Phase
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - Phase IN ('diagnose', 'prove', 'scale', 'full-cycle')
+- concept: Role
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - Role IN ('consultant', 'engineer', 'manager', 'partner')
+- concept: Department
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - Department IN ('engineering', 'consulting', 'delivery-management', 'people', 'sales')
+- concept: opportunity
+  type: EntityType
+  requires:
+  - opportunity.name
+  - opportunity.stage
+  - opportunity.updated
+  - opportunity.client
+  - opportunity.owner
+  relationships:
+  - name: name
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} is named {String}'
+  - name: stage
+    roles:
+    - concept: OpportunityStage
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} is at stage {OpportunityStage}'
+  - name: source
+    roles:
+    - concept: OpportunitySource
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} came from {OpportunitySource}'
+  - name: crm_id
+    roles:
+    - concept: CrmId
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} has the CRM id {CrmId}'
+  - name: notes_folder
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} keeps its notes in {String}'
+  - name: notes_folder_id
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} has the notes folder id {String}'
+  - name: updated
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} was last updated on {Date}'
+  - name: client
+    roles:
+    - concept: client
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} is with {client}'
+  - name: owner
+    roles:
+    - concept: person
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} is owned by {person}'
+  - name: partner
+    roles:
+    - concept: partnership
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{opportunity} came through {partnership}'
+  annotations:
+    khub:
+      when: a possible piece of work with a named client is first mentioned — record it at 'we might', not at 'we won'
+- concept: project
+  type: EntityType
+  requires:
+  - project.title
+  - project.updated
+  - project.client
+  - project.owner
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} is titled {String}'
+  - name: active
+    roles:
+    - concept: Boolean
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} is active {Boolean}'
+    annotations:
+      khub:
+        default: true
+  - name: source
+    roles:
+    - concept: OpportunitySource
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} came from {OpportunitySource}'
+  - name: external_repo
+    roles:
+    - concept: ExternalRepo
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} has the external repo {ExternalRepo}'
+  - name: crm_id
+    roles:
+    - concept: CrmId
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} has the CRM id {CrmId}'
+  - name: budget_id
+    roles:
+    - concept: CrmId
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} has the budget id {CrmId}'
+  - name: notes_folder
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} keeps its notes in {String}'
+  - name: notes_folder_id
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} has the notes folder id {String}'
+  - name: updated
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} was last updated on {Date}'
+  - name: client
+    roles:
+    - concept: client
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} is for {client}'
+  - name: owner
+    roles:
+    - concept: person
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} is owned by {person}'
+  - name: team
+    roles:
+    - concept: person
+    verbalizes:
+    - '{project} is staffed by {person}'
+  - name: origin_opportunity
+    roles:
+    - concept: opportunity
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} originated from {opportunity}'
+  - name: partner
+    roles:
+    - concept: partnership
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{project} runs with {partnership}'
+  annotations:
+    khub:
+      when: work is agreed and has an owner; the opportunity that produced it becomes its origin
+- concept: meeting
+  type: EntityType
+  requires:
+  - meeting.title
+  - meeting."date"
+  - meeting.call_type
+  - meeting.source
+  - meeting.engagement
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} is titled {String}'
+  - name: created
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} was created on {Date}'
+  - name: date
+    roles:
+    - concept: DateTime
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} took place at {DateTime}'
+  - name: call_type
+    roles:
+    - concept: CallType
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} is a call of type {CallType}'
+  - name: source
+    roles:
+    - concept: MeetingSource
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} was captured from {MeetingSource}'
+  - name: note_id
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} has the note id {String}'
+  - name: attendees
+    roles:
+    - concept: String
+    verbalizes:
+    - '{meeting} was attended by {String}'
+  - name: engagement
+    roles:
+    - concept: Any
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} belongs to {Any}'
+    annotations:
+      khub:
+        to:
+        - opportunity
+        - project
+        - partnership
+  - name: transcript
+    roles:
+    - concept: transcript
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} is recorded in {transcript}'
+  - name: owner
+    roles:
+    - concept: person
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{meeting} is owned by {person}'
+  annotations:
+    khub:
+      when: a call happens that produced a decision, a commitment, or a next step
+      optional:
+      - created
+- concept: transcript
+  type: EntityType
+  requires:
+  - transcript.source
+  - transcript.note_id
+  - transcript."date"
+  - transcript.title
+  - transcript.creator
+  - transcript.creator_email
+  - transcript.notes_folder
+  relationships:
+  - name: created
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} was created on {Date}'
+  - name: source
+    roles:
+    - concept: TranscriptSource
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} was captured from {TranscriptSource}'
+  - name: note_id
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} has the note id {String}'
+  - name: date
+    roles:
+    - concept: DateTime
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} was recorded at {DateTime}'
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} is titled {String}'
+  - name: creator
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} was created by {String}'
+  - name: creator_email
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} has the creator email {String}'
+  - name: notes_folder
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} keeps its notes in {String}'
+  - name: notes_folder_id
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} has the notes folder id {String}'
+  - name: calendar_event_id
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{transcript} has the calendar event id {String}'
+  - name: attendees
+    roles:
+    - concept: String
+    verbalizes:
+    - '{transcript} was attended by {String}'
+  annotations:
+    khub:
+      when: a recording or written record of a call exists and needs to be findable later
+      optional:
+      - created
+- concept: fragment
+  type: EntityType
+  requires:
+  - fragment.title
+  - fragment.stage
+  - fragment.owner
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{fragment} is titled {String}'
+  - name: stage
+    roles:
+    - concept: FragmentStage
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{fragment} is at stage {FragmentStage}'
+  - name: promoted_to
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{fragment} was promoted to {String}'
+  - name: confidence
+    roles:
+    - concept: Decimal
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{fragment} is held with confidence {Decimal}'
+  - name: owner
+    roles:
+    - concept: person
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{fragment} is owned by {person}'
+  annotations:
+    khub:
+      when: something worth keeping is said that fits no other type yet — a signal, a quote, an observation
+- concept: case-study
+  type: EntityType
+  requires:
+  - '"case-study".title'
+  - '"case-study".published'
+  - '"case-study".updated'
+  - '"case-study".client'
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{case-study} is titled {String}'
+  - name: published
+    roles:
+    - concept: Boolean
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{case-study} is published {Boolean}'
+  - name: industry
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{case-study} is in the industry {String}'
+  - name: phase
+    roles:
+    - concept: Phase
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{case-study} covers the phase {Phase}'
+  - name: updated
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{case-study} was last updated on {Date}'
+  - name: client
+    roles:
+    - concept: client
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{case-study} is about {client}'
+  - name: source_project
+    roles:
+    - concept: project
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{case-study} draws on {project}'
+  annotations:
+    khub:
+      when: delivered work becomes a story worth telling outside the firm
+- concept: partnership
+  type: EntityType
+  requires:
+  - partnership.title
+  - partnership.partner
+  - partnership.updated
+  - partnership.owner
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{partnership} is titled {String}'
+  - name: partner
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{partnership} is with the partner {String}'
+  - name: active
+    roles:
+    - concept: Boolean
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{partnership} is active {Boolean}'
+    annotations:
+      khub:
+        default: true
+  - name: primary_contact
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{partnership} has the primary contact {String}'
+  - name: notes_folder
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{partnership} keeps its notes in {String}'
+  - name: notes_folder_id
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{partnership} has the notes folder id {String}'
+  - name: updated
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{partnership} was last updated on {Date}'
+  - name: owner
+    roles:
+    - concept: person
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{partnership} is owned by {person}'
+  - name: related_opportunities
+    roles:
+    - concept: opportunity
+    verbalizes:
+    - '{partnership} relates to {opportunity}'
+  - name: related_projects
+    roles:
+    - concept: project
+    verbalizes:
+    - '{partnership} relates to {project}'
+  annotations:
+    khub:
+      when: a standing relationship with another firm is established or changes
+- concept: person
+  type: EntityType
+  requires:
+  - person.name
+  - person.role
+  relationships:
+  - name: name
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{person} is named {String}'
+  - name: role
+    roles:
+    - concept: Role
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{person} has the role {Role}'
+  - name: department
+    roles:
+    - concept: Department
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{person} works in {Department}'
+  annotations:
+    khub:
+      when: a human is named who we will refer to again — ours, a client's, or a partner's
+- concept: client
+  type: EntityType
+  requires:
+  - client.name
+  - client.updated
+  relationships:
+  - name: name
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{client} is named {String}'
+  - name: industry
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{client} is in the industry {String}'
+  - name: crm_id
+    roles:
+    - concept: CrmId
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{client} has the CRM id {CrmId}'
+  - name: website
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{client} has the website {String}'
+  - name: updated
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{client} was last updated on {Date}'
+  - name: partner
+    roles:
+    - concept: partnership
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{client} came through {partnership}'
+  annotations:
+    khub:
+      when: an organisation is named that we work with, pitch to, or are introduced to
+annotations:
+  khub:
+    version: 0.3.0

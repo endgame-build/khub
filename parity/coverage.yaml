@@ -331,3 +331,4 @@ modes:
 unreachable:  # documented, not fixture-coverable
 - fts_unavailable    # build-dependent: fires only when the sqlite build lacks FTS5
 - 'viz --open'       # opens a real browser; side effect excluded from fixtures
+- upgrade_conversion_mismatch  # an invariant: fires only if translating an ontology to Ossie changed its schema

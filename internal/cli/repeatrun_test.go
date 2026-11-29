@@ -384,15 +384,16 @@ func repeatWorkspace(t *testing.T, self string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const tier = "        tier:\n          enum:\n          - tier-1\n"
-	if !bytes.Contains(text, []byte(tier)) {
+	const tier, members = "  - name: tier\n", "IN ('tier-1', "
+	if bytes.Count(text, []byte(tier)) != 1 || bytes.Count(text, []byte(members)) != 1 {
 		t.Fatal("the build-hub ontology no longer declares component.tier as expected")
 	}
 	added := ""
 	for _, name := range []string{"cost", "region", "zone", "sla", "pager", "budget", "vendor", "license", "runtime"} {
-		added += "        " + name + ":\n          type: text\n"
+		added += "  - { name: " + name + ", roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{component} has " + name + " {String}'] }\n"
 	}
-	text = bytes.Replace(text, []byte(tier), []byte(added+"        tier:\n          enum:\n          - tier-0\n"), 1)
+	text = bytes.Replace(text, []byte(tier), []byte(added+tier), 1)
+	text = bytes.Replace(text, []byte(members), []byte("IN ('tier-0', "), 1)
 	if err := os.WriteFile(ontology, text, 0o644); err != nil {
 		t.Fatal(err)
 	}

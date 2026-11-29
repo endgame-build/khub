@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Schema-bound, agent-facing context management. Entities live in git as Markdown
 (YAML frontmatter + body), as `.json`/`.yaml` documents, or as rows of a
-single-file collection. A khub schema (authored in khub's own vocabulary) is the
+single-file collection. A khub schema (an Apache Ossie ontology plus khub's own policy and storage files) is the
 contract; the core packages do schema-validated CRUD and graph queries; the CLI
 is a thin adapter over them.
 
@@ -93,12 +93,18 @@ thin, schema-introspecting adapter with zero per-type code.**
 1. **Truth** — Markdown + YAML frontmatter in git. One entity = one file (or one
    collection row). No database is ever the source of truth.
 2. **Ontology** — `internal/schema/resolve.go` merges the three authored layers
-   (`.khub/ontology.yaml` — the domain; `policy.yaml` — workspace gates;
+   (`.khub/ontology.yaml` — the domain, an Apache Ossie ontology;
+   `policy.yaml` — workspace gates;
    `storage.yaml` — layouts/paths/prefixes/templates) with the base block
    EMBEDDED in the binary (`presets/core/ontology.yaml`, never copied into a
    workspace; an authored `ontology.base` is rejected — a type overrides a base
    attribute by redeclaring it) into a `ResolvedSchema`
-   (`internal/schema/model.go`). Layers merge on top-level key, not filename.
+   (`internal/schema/model.go`). `policy` and `storage` merge on top-level key,
+   not filename. `ossie_read.go` reads the Ossie ontology and `vocab.go` reads
+   khub's own vocabulary, which the embedded base and a workspace not yet
+   upgraded are written in. Both produce the same declarations, and
+   `ossie_write.go` translates the second into the first for `init` and
+   `upgrade`.
 3. **Core** — the write verbs (`internal/entity/`), integrity
    (`internal/integrity/{validate,check}.go`), graph walks (`internal/graph/`),
    query/search (`internal/query/`, `internal/search/`), git-derived history
@@ -174,9 +180,11 @@ See `.claude/rules/yaml.md`.
 `presets/core/ontology.yaml` (the `base` block — embedded, supplied to every
 resolve, never copied into a workspace) + one preset DIRECTORY per domain
 (`<preset>/{ontology,policy,storage}.yaml` + optional
-`<preset>/templates/*.yaml` body templates). `khub init` copies a preset's three
-layer files into an engagement's `.khub/` and the templates to
-`.khub/templates/`. The tree is embedded into the binary by `embed.go` at the
+`<preset>/templates/*.yaml` body templates). A preset's `ontology.yaml` is an
+Ossie ontology. `parity/corpus/legacy-presets/` keeps each shipped preset as it
+was in khub's own vocabulary, and a test holds the two resolving to one schema.
+`khub init` copies a preset's three layer files into an engagement's `.khub/`
+and the templates to `.khub/templates/`. The tree is embedded into the binary by `embed.go` at the
 module root (a `//go:embed` pattern cannot contain `..`, so the embed cannot live
 under `internal/`).
 

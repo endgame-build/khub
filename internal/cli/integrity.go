@@ -15,6 +15,7 @@ import (
 	"github.com/endgame-build/khub/internal/integrity"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/schema"
 	"github.com/endgame-build/khub/internal/trust"
 )
 
@@ -36,9 +37,12 @@ func registerValidate(root *cobra.Command) {
 				if err != nil {
 					return err
 				}
-				if err := addShadowErrors(cmd.Root(), ws, report, target); err != nil {
+				resolved, err := introspect.LoadSchema(ws)
+				if err != nil {
 					return err
 				}
+				addShadowErrors(cmd.Root(), resolved, report, target)
+				noteKhubVocabulary(resolved)
 				if eerr := Emit(validatePayload(report), format, func() { validateHuman(report) }); eerr != nil {
 					return eerr
 				}
@@ -83,6 +87,7 @@ func registerCheck(root *cobra.Command) {
 					return err
 				}
 				report.FlagShadowed = shadowedFields(cmd.Root(), resolved)
+				noteKhubVocabulary(resolved)
 				if eerr := Emit(checkPayload(report), format, func() { checkHuman(report) }); eerr != nil {
 					return eerr
 				}
@@ -430,11 +435,7 @@ func shadowReason(f integrity.FlagShadow) string {
 
 // addShadowErrors adds each shadowed field to validate's errors, one row per
 // field against its type (`<type>/*`), within the target's types.
-func addShadowErrors(root *cobra.Command, ws string, report *integrity.ValidateReport, target *string) error {
-	resolved, err := introspect.LoadSchema(ws)
-	if err != nil {
-		return err
-	}
+func addShadowErrors(root *cobra.Command, resolved *schema.ResolvedSchema, report *integrity.ValidateReport, target *string) {
 	for _, f := range shadowedFields(root, resolved) {
 		if target != nil && strings.SplitN(*target, "/", 2)[0] != f.Type {
 			continue
@@ -443,7 +444,6 @@ func addShadowErrors(root *cobra.Command, ws string, report *integrity.ValidateR
 			Type: f.Type, Slug: "*", Field: f.Field, Reason: shadowReason(f),
 		})
 	}
-	return nil
 }
 
 func checkHuman(report *integrity.CheckReport) {
@@ -580,5 +580,14 @@ func printSuperseded(report *integrity.CheckReport, note string) {
 	for _, s := range report.Superseded {
 		fmt.Printf("superseded verification %s: verified[%d] by %s saw rev %s, and the content has changed since%s\n",
 			s.ID(), s.Event, s.By, s.Rev, note)
+	}
+}
+
+// noteKhubVocabulary tells the caller of a gate that the workspace schema is
+// still written in khub's vocabulary, which `khub upgrade` converts.
+func noteKhubVocabulary(resolved *schema.ResolvedSchema) {
+	if resolved.KhubVocabulary {
+		Note("`.khub/ontology.yaml` is in khub's own vocabulary; `khub upgrade` converts it to an Ossie ontology " +
+			"(`khub upgrade --no-schema` where the workspace declares types of its own)")
 	}
 }

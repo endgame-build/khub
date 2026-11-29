@@ -570,3 +570,51 @@ func (r *ossieReader) extras(m *omap.Map, loc []string, known []string) {
 		r.c.list[i].ossie = true
 	}
 }
+
+// IsOssieOntology reports an authored document whose `ontology` is a list of
+// concepts.
+func IsOssieOntology(doc *omap.Map) bool {
+	ontology, _ := doc.Get("ontology")
+	_, isList := ontology.([]any)
+	return isList
+}
+
+// InKhubVocabulary reports an authored document that declares types under
+// `ontology.entities`, khub's own vocabulary.
+func InKhubVocabulary(doc *omap.Map) bool {
+	ontology, _ := doc.Get("ontology")
+	om, isMap := ontology.(*omap.Map)
+	if !isMap {
+		return false
+	}
+	entities, _ := om.Get("entities")
+	return entities != nil && !pyFalsy(entities)
+}
+
+// DeclaredTypes returns the type names an authored ontology document declares,
+// in order, whichever form it is written in. It reads leniently, so a document
+// that does not resolve still answers the names it carries.
+func DeclaredTypes(doc *omap.Map) []string {
+	names := []string{}
+	switch ontology, _ := doc.Get("ontology"); o := ontology.(type) {
+	case *omap.Map:
+		if entities, _ := o.Get("entities"); entities != nil {
+			if em, ok := entities.(*omap.Map); ok {
+				names = append(names, em.Keys()...)
+			}
+		}
+	case []any:
+		for _, item := range o {
+			m, ok := item.(*omap.Map)
+			if !ok {
+				continue
+			}
+			kind, _ := m.Get("type")
+			name, _ := m.Get("concept")
+			if s, isStr := name.(string); isStr && kind == "EntityType" {
+				names = append(names, s)
+			}
+		}
+	}
+	return names
+}

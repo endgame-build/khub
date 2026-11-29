@@ -13,12 +13,17 @@
 # right after a refused real run.
 steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
-- sh: "printf '      relations:\\n        mirrors: { to: repo, many: true }\\n    ritual:\\n      when: a team ritual is set up\\n' >> .khub/ontology.yaml && printf '  repo: { locked_relations: [mirrors, mirrors] }\\n  ritual: { locked: true }\\n' >> .khub/policy.yaml"
+- sh: |
+    perl -0pi -e 's/(  annotations:\n    khub:\n      when: a codebase is named)/  - { name: mirrors, roles: [{ concept: repo, name: mirrors }], verbalizes: ["{repo} mirrors {mirrors}"] }\n$1/' .khub/ontology.yaml
+    printf -- '- concept: ritual\n  type: EntityType\n  annotations:\n    khub:\n      when: a team ritual is set up\n' >> .khub/ontology.yaml
+    printf '  repo: { locked_relations: [mirrors, mirrors] }\n  ritual: { locked: true }\n' >> .khub/policy.yaml
 - argv: ["upgrade", "--dry-run", "--format", "json"]
 - argv: ["upgrade"]
 - argv: ["upgrade", "--unlock", "ritual", "--format", "json"]
 - argv: ["upgrade", "--unlock", "ritual", "--unlock", "repo.mirrors", "--no-wire", "--format", "json"]
-- sh: "printf '    ritual:\\n      when: a team ritual is set up\\n' >> .khub/ontology.yaml && printf '  api: { locked_relations: [related] }\\n  ritual: { locked: true }\\n' >> .khub/policy.yaml"
+- sh: |
+    printf -- '- concept: ritual\n  type: EntityType\n  annotations:\n    khub:\n      when: a team ritual is set up\n' >> .khub/ontology.yaml
+    printf '  api: { locked_relations: [related] }\n  ritual: { locked: true }\n' >> .khub/policy.yaml
 - argv: ["schema", "types"]
 - argv: ["upgrade", "--format", "json"]
 - sh: "printf 'policy: {ritual: {locked: true}\\n' > .khub/policy.yaml"

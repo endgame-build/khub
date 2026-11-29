@@ -40,7 +40,7 @@ func schemaJSON(t *testing.T, files []string) string {
 func TestOssieTranslationKeepsEverySchema(t *testing.T) {
 	var dirs []string
 	for _, pattern := range []string{
-		"../../presets/*",
+		"../../parity/corpus/legacy-presets/*",
 		"../../parity/corpus/preset-*",
 		"../../parity/corpus/canonical/*/.khub",
 	} {
@@ -77,12 +77,7 @@ func TestOssieTranslationKeepsEverySchema(t *testing.T) {
 			continue
 		}
 		t.Run(dir, func(t *testing.T) {
-			var rest []string
-			for _, name := range []string{"policy.yaml", "storage.yaml"} {
-				if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-					rest = append(rest, filepath.Join(dir, name))
-				}
-			}
+			rest := layersBeside(dir)
 			want := schemaJSON(t, append([]string{ontology}, rest...))
 
 			out, err := schema.OssieOntology(base, doc, "p")
@@ -176,5 +171,56 @@ func TestOssieTranslationKeepsBaseOverrides(t *testing.T) {
 	}
 	if checked < 100 {
 		t.Fatalf("checked %d overrides, want most of the %d combinations to resolve", checked, len(facets)*attrs.(*omap.Map).Len())
+	}
+}
+
+// layersBeside returns the policy and storage files that go with the ontology
+// in dir. A shipped preset kept in khub's vocabulary under
+// parity/corpus/legacy-presets uses the live preset's two files.
+func layersBeside(dir string) []string {
+	var rest []string
+	for _, from := range []string{dir, filepath.Join("../../presets", filepath.Base(dir))} {
+		for _, name := range []string{"policy.yaml", "storage.yaml"} {
+			if _, err := os.Stat(filepath.Join(from, name)); err == nil {
+				rest = append(rest, filepath.Join(from, name))
+			}
+		}
+		if len(rest) > 0 {
+			break
+		}
+	}
+	return rest
+}
+
+// TestShippedPresetsMatchTheirKhubVocabularyForm holds each shipped preset,
+// now an Ossie ontology, resolving to the schema its khub-vocabulary original
+// does. A change to a shipped ontology that alters the schema shows here.
+func TestShippedPresetsMatchTheirKhubVocabularyForm(t *testing.T) {
+	originals, err := filepath.Glob("../../parity/corpus/legacy-presets/*/ontology.yaml")
+	if err != nil || len(originals) < 2 {
+		t.Fatalf("found %d khub-vocabulary presets (%v), want the two shipped ones", len(originals), err)
+	}
+	for _, original := range originals {
+		name := filepath.Base(filepath.Dir(original))
+		shipped := filepath.Join("../../presets", name, "ontology.yaml")
+		raw, err := os.ReadFile(shipped)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := schema.ParseDoc(shipped, string(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ontology, _ := doc.Get("ontology"); ontology == nil {
+			t.Fatalf("%s has no ontology", shipped)
+		} else if _, isList := ontology.([]any); !isList {
+			t.Errorf("%s is not an Ossie ontology", shipped)
+		}
+		rest := layersBeside(filepath.Dir(shipped))
+		want := schemaJSON(t, append([]string{original}, rest...))
+		got := schemaJSON(t, append([]string{shipped}, rest...))
+		if got != want {
+			t.Errorf("%s resolves differently from its khub-vocabulary original %s", shipped, original)
+		}
 	}
 }

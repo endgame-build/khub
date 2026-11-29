@@ -1,0 +1,1 @@
+note: `.khub/ontology.yaml` is in khub's own vocabulary; `khub upgrade` converts it to an Ossie ontology (`khub upgrade --no-schema` where the workspace declares types of its own)

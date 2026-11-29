@@ -84,7 +84,7 @@ func mergeLayers(docs []schemaDoc) (*authoredLayers, error) {
 		// read whole by buildOssieDecls. An Ossie object accepts no key the
 		// specification does not define, so it carries no policy or storage
 		// block.
-		if v, _ := d.m.Get("ontology"); isList(v) {
+		if IsOssieOntology(d.m) {
 			if out.ossie != nil {
 				return nil, errs.New("invalid_schema", fmt.Sprintf(
 					"Invalid schema at %s: a workspace holds one Ossie ontology document, and %s already declares the types",
@@ -154,11 +154,6 @@ func mergeLayers(docs []schemaDoc) (*authoredLayers, error) {
 				"a workspace declares its types in one form", out.ossieFile))
 	}
 	return out, nil
-}
-
-func isList(v any) bool {
-	_, ok := v.([]any)
-	return ok
 }
 
 // ResolveWith is Resolve with a pre-read base document — the embedded base

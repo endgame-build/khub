@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/endgame-build/khub/internal/omap"
 )
 
 // describe renders every resolved fact a consumer can read, so two schemas
@@ -380,5 +382,18 @@ func TestOssiePolicyAndStorageStillAnnotate(t *testing.T) {
 	n := typeOf(t, s, "note")
 	if !n.Orphan || n.Storage.Layout != LayoutFolder || *n.Storage.Path != "notes" {
 		t.Errorf("policy and storage did not apply: %+v", n.Storage)
+	}
+}
+
+func TestDeclaredTypesReadsBothForms(t *testing.T) {
+	khub := loadYAMLDoc(t, "ontology:\n  entities:\n    b: {}\n    a: {sneaky: 1}\n")
+	ossieDoc := loadYAMLDoc(t, ossieHead+"  - { concept: V, type: ValueType }\n  - { concept: b, type: EntityType }\n  - not a mapping\n  - { concept: a, type: EntityType, sneaky: 1 }\n")
+	for name, doc := range map[string]*omap.Map{"khub vocabulary": khub, "Ossie": ossieDoc} {
+		if got := DeclaredTypes(doc); strings.Join(got, ",") != "b,a" {
+			t.Errorf("%s: DeclaredTypes = %v, want [b a]", name, got)
+		}
+	}
+	if got := DeclaredTypes(loadYAMLDoc(t, "policy: {}\n")); len(got) != 0 {
+		t.Errorf("a document with no ontology declares nothing, got %v", got)
 	}
 }

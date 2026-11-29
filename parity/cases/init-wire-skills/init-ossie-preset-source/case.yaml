@@ -1,0 +1,12 @@
+# `khub init` from a preset source that is already an Apache Ossie ontology.
+# The preset's own version (annotations.khub.version) lands in the provenance
+# and leaves the workspace copy, another tool's annotation stays, the value
+# type's rule holds a write, and an upgrade over the fresh workspace has
+# nothing to do.
+steps:
+- argv: ["init", "preset-ossie", ".", "--no-wire", "--preset-source", "PRESETSRC", "--format", "json"]
+- argv: ["schema", "--format", "json"]
+- argv: ["add", "note", "--title", "First", "--mood", "angry", "--format", "json"]
+- argv: ["add", "note", "--title", "First", "--mood", "calm", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- argv: ["doctor", "--format", "json"]

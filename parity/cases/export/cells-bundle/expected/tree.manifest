@@ -15,7 +15,7 @@ b03e4bf9f6a60a1301ace0750fd2e57806d0da2c5b8168b7e20b6b6d92d3cf5a - bundle/vendor
 a9aa87e7b078bbaf2de245196dc46535543104dc857dd825ac3c1196501a93da - bundle/vendors/index.md
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - hub/.gitignore
 15f007bd5820651bf4bf4d99d7d614729c68b4fcf1915aa98ccf40dadd05d227 - hub/.khub/config.yaml
-e6397d754b6fcf200085d58638d1414c6dc0c1a55371e0a82281ba16cad6c721 - hub/.khub/ontology.yaml
+611ec6c7a1b71486e48c3ba6445c03b494c43551aa2576f9615df4c728e25f7f - hub/.khub/ontology.yaml
 283a4de771ac580decefbd1540dff96dd9bd28b0e07b1593b70e377b9ffcc700 - hub/.khub/policy.yaml
 872b0d705fb144c058ee16b5e5d4659ed63f484adf8aa64e31516a8f34d8748a - hub/.khub/storage.yaml
 79bc8f90388abee1f9e0858ce93b8444c111d7ec6a93a497ad8e1f4278f53af9 - hub/accounts.json

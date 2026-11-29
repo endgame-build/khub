@@ -33,8 +33,13 @@
 # `khub upgrade`, the upgrade rewrites exactly the entity files its
 # `migrated` names, and the schema diffs against OLD's snapshot print an
 # uncounted note, because the base block moved. The authoring vocabulary is
-# read from the scaffolded ontology (build-hub 0.7.0 records an adr's choice
+# read from the schema OLD resolves (build-hub 0.7.0 records an adr's choice
 # in `decision`), never from `--version`.
+#
+# A tree OLD wrote before 0.36.0 carries its ontology in khub's own
+# vocabulary. NEW reads it raw as it reads any tree, and the upgrade rewrites
+# it as an Ossie ontology with the original as `.khub/ontology.yaml.bak`,
+# under `--no-schema` too.
 #
 # Env pinned exactly as parity/runner does: KHUB_PARITY_NOW, the git identity,
 # GIT_CONFIG_GLOBAL/SYSTEM, TTY_COMPATIBLE=0 (every call is a pipe). Needs
@@ -98,7 +103,10 @@ author() {
   mkdir -p "$dir"; cd "$dir" || exit 1
   ok 0 "init $preset ($($bin --version))" "$bin" init "$preset" . "$@"
   local okf=0
-  grep -qE '^ +decision:' .khub/ontology.yaml 2>/dev/null && okf=1
+  # Asked of the schema OLD resolved, never read from the file's text: the
+  # ontology is khub's vocabulary before 0.36.0 and an Ossie document after.
+  "$bin" schema show adr --format json 2>/dev/null |
+    jq -e '[.fields[].name]|index("decision")!=null' >/dev/null 2>&1 && okf=1
   case $preset in
     build-hub)
       if [ "$okf" = 1 ]; then
@@ -211,9 +219,14 @@ backward() {
   printf '       plan: %s -> %s config=%s singletons=%s wire=%s index=%s\n' "$(printf '%s' "$OUT" | jq -r .version_from)" "$(printf '%s' "$OUT" | jq -r .version_to)" "$(printf '%s' "$OUT" | jq -c '[.config[]|.action+" "+.name]')" "$(printf '%s' "$OUT" | jq -c .singletons_created)" "$(printf '%s' "$OUT" | jq -c '[.wire[].action]')" "$(printf '%s' "$OUT" | jq -r .index)"
   [ -z "$(git status --porcelain)" ] && pass "dry-run moved nothing (git status clean)" || fail "dry-run moved files" "$(git status --porcelain)"
   [ -z "$(ls -d .khub/generated/upgrade-* 2>/dev/null)" ] && pass "dry-run left no journal" || fail "dry-run left a journal"
+  # An ontology in khub's vocabulary is converted to Ossie even here, where
+  # the workspace keeps its own types. That is the one change --no-schema plans.
+  local wants_conversion='[]'
+  grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml &&
+    wants_conversion='[{"name":".khub/ontology.yaml","action":"converted","backup":".khub/ontology.yaml.bak"}]'
   ok 0 "upgrade --no-schema --dry-run" "$NEW" upgrade --no-schema --dry-run --format json
   jq_eq "--no-schema reports no drift (same preset types)" '.schema_drift' '[]'
-  jq_eq "--no-schema replaces no layer file" '.config' '[]'
+  jq_eq "--no-schema converts the ontology's language and replaces no layer file" '.config' "$wants_conversion"
 
   # ---- the upgrade
   ok 0 "upgrade" "$NEW" upgrade --format json

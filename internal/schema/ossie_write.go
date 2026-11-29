@@ -288,9 +288,11 @@ func (w *ossieWriter) valueType(tn, an, builtin string, ad *AttrDecl) string {
 	if name, ok := w.byDef[def]; ok {
 		return name
 	}
+	// The attribute's own name where every type agrees on the definition and
+	// no concept holds it, else the type's name before it.
 	name := pascal(tn) + pascal(an)
-	if w.shared[an] {
-		name = pascal(an)
+	if short := pascal(an); w.shared[an] && short != "" && !w.taken[strings.ToLower(short)] {
+		name = short
 	}
 	if name == "" {
 		name = "Value"

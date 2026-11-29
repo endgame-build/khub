@@ -28,6 +28,18 @@ func kv(pairs ...any) *omap.Map {
 	return m
 }
 
+// ossieOne is an Ossie relationship from a concept to one value or entity,
+// which khub reads as a scalar attribute or a single relation.
+func ossieOne(name, concept string) *omap.Map {
+	return kv("name", name, "roles", []any{kv("concept", concept)},
+		"multiplicity", "ManyToOne", "verbalizes", []any{"{x} " + name + " {" + concept + "}"})
+}
+
+// ossieEntity is an Ossie entity type with the given relationships.
+func ossieEntity(name string, relationships ...any) *omap.Map {
+	return kv("concept", name, "type", "EntityType", "relationships", relationships)
+}
+
 // fields builds the --field map from alternating key/value strings.
 func fields(pairs ...string) *omap.Map {
 	m := omap.New()

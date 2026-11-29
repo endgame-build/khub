@@ -4,18 +4,95 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+A workspace's domain layer is now an [Apache Ossie](https://github.com/apache/ossie)
+ontology, a vendor-neutral format other tools read. `khub init` writes one, and
+both shipped presets are authored as one. This release changes the workspace
+format, and `khub upgrade` converts each workspace in place: run it once after
+updating the binary. Until then every command still reads the old file, and
+`validate` and `check` say so in one note. The resolved schema and every entity
+file are unchanged, and so is every command's JSON apart from the two changes
+under Changed.
+
+### Breaking
+
+- **`.khub/ontology.yaml` is an Ossie ontology.** A type is a concept of type
+  `EntityType`, a field or a relation is a relationship, and `IN`,
+  `REGEXP_LIKE` and presence rules are `enum`, `pattern` and `required`. What
+  Ossie has no word for (the capture cue, an inverse, `acyclic`, a default, a
+  union's targets, an object's fields) sits under `annotations.khub`. khub
+  reads Ossie `0.3.0.dev0`. See
+  [docs/schema.md](docs/schema.md#authoring-a-type).
+- **An older khub cannot read a converted workspace.** It refuses the file, and
+  its `upgrade` would put the old vocabulary back. Move everyone working in a
+  repository to this version together.
+
 ### Added
 
-- **`ontology.yaml` may be an Apache Ossie ontology document.** khub reads
-  Ossie `0.3.0.dev0` as the domain layer: an entity type is a type, a
-  relationship to a value type is an attribute, a relationship to an entity
-  type is a relation, and `IN`, `REGEXP_LIKE` and presence rules are `enum`,
-  `pattern` and `required`. khub's own facets sit under `annotations.khub`.
-  The resolved schema is the same as for khub's vocabulary, which every
-  workspace still uses. A construct khub does not evaluate stays in the file.
-  A document in another version exits 2 (`schema_version_unsupported`), and a
-  concept declared twice exits 2 (`duplicate_type`). See
-  [docs/schema.md](docs/schema.md#an-apache-ossie-ontology-as-the-domain-layer).
+- **`khub upgrade` converts the ontology.** A file in khub's own vocabulary
+  that resolves to the same schema as the shipped ontology is reported as
+  `converted` and leaves no `.bak`, since it held nothing of the workspace's
+  own. Any
+  other is `replaced` by the shipped ontology, as before, with the original
+  kept as `.khub/ontology.yaml.bak`.
+- **`khub upgrade --no-schema` converts too.** It keeps the workspace's own
+  types and moves only the file's language, so it is the path for a
+  hand-written ontology. The original is kept as `.khub/ontology.yaml.bak`.
+  The schema is read before and after, and a difference refuses the run with
+  nothing written (`upgrade_conversion_mismatch`). It used to leave every
+  layer file alone.
+- **`khub upgrade --no-schema` runs without the preset.** A workspace made
+  from a `--preset-source` directory that is not on this machine, as after a
+  clone elsewhere, used to refuse every upgrade (`unknown_preset`). Under
+  `--no-schema` it now converts, reports no `schema_drift`, and prints one
+  note saying the preset was not read. A plain upgrade still needs the preset.
+- **khub's own vocabulary still reads.** A workspace not yet upgraded works as
+  before. `validate` and `check` print one stderr note naming `khub upgrade`,
+  and `khub doctor` warns `schema_legacy`. A preset given with
+  `--preset-source` may stay in that vocabulary: `init` translates it.
+- **`khub schema` lists what it does not evaluate.** An Ossie rule in another
+  form, a derivation, a supertype and a relationship among three concepts stay
+  in the file as written, and `schema` names each under `unevaluated` with the
+  reason. The key is absent when there is none.
+- **An ontology in another Ossie version is refused, never replaced**
+  (`schema_version_unsupported`, exit 2), by every command and by `upgrade`.
+
+### Changed
+
+- **A pattern RE2 cannot compile is located in the Ossie file.** The refusal
+  reads `Invalid schema at ontology.<ValueType>.requires.<n>: Value error,
+  invalid pattern: …`, where it read `Invalid pattern at
+  ontology.entities.<type>.attributes.<name>: …`. The code is still
+  `invalid_schema`.
+- **`khub upgrade --help`** describes the conversion and what `--no-schema`
+  keeps.
+
+### Migration
+
+1. Update the binary, then run `khub upgrade --dry-run` in each workspace. It
+   plans `converted .khub/ontology.yaml` and writes nothing.
+2. Run `khub upgrade`. A workspace whose ontology was edited by hand, or that
+   adds types of its own, runs `khub upgrade --no-schema` instead, which keeps
+   those types. Plain `khub upgrade` there puts the shipped ontology in place
+   and reports the workspace's own types as `removed_types`, as it always has.
+3. Commit `.khub/ontology.yaml`. A `.bak` beside it is the file as it was;
+   delete it once the upgrade is committed.
+
+`--no-schema` refuses four shapes that have no Ossie form, and names the fix:
+a `policy:` or `storage:` block inside `ontology.yaml` (move it to its own
+file), an `ontology:` block inside `policy.yaml` or `storage.yaml` (move its
+types into `ontology.yaml`), a type named like a built-in Ossie concept such
+as `String` or `Date` (rename it), and an empty attribute or relation name.
+
+### Notes
+
+- A preset's own version now sits under `annotations.khub.version` of its
+  `ontology.yaml`, because the top-level `version` is the Ossie
+  specification's. `init` still records it in `.khub/config.yaml`.
+- The base block every type inherits stays embedded in the binary, in khub's
+  own vocabulary. `khub schema base` prints it.
+- Both shipped presets resolve to the schema they did before. Each
+  relationship carries a sentence that reads it (`verbalizes`), such as
+  "{use-case} is served by {component}". khub does not read the sentences yet.
 
 ## [0.35.0] — 2026-11-24
 

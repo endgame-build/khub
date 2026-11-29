@@ -18,8 +18,10 @@ import (
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/presets"
+	"github.com/endgame-build/khub/internal/schema"
 )
 
 // flattened is the preset's three layer documents plus the provenance init
@@ -28,7 +30,7 @@ import (
 // workspace init just scaffolded, so no field here can disagree with what the
 // binary will actually scan.
 type flattened struct {
-	Ontology *omap.Map // {"ontology": …} — the bytes behind .khub/ontology.yaml
+	Ontology *omap.Map // the Ossie ontology document behind .khub/ontology.yaml
 	Policy   *omap.Map // {"policy": …} — always written, empty when the preset ships none
 	Storage  *omap.Map // {"storage": …} — always written, empty when the preset ships none
 	Version  string
@@ -40,10 +42,18 @@ type flattened struct {
 // authored one into the workspace would scaffold a schema no command can load
 // (the resolver rejects it). The base is deliberately not loaded here: it is
 // supplied at resolve time.
+//
+// A preset is authored as an Ossie ontology or in khub's vocabulary. The
+// workspace copy is Ossie either way, so a preset in khub's vocabulary is
+// translated here.
 func flatten(name string, source fs.FS, ontologyPath string) (*flattened, error) {
 	ontDoc, err := loadYAMLFS(source, ontologyPath)
 	if err != nil {
 		return nil, err
+	}
+	if schema.IsOssieOntology(ontDoc) {
+		ontologyOut, version := ossiePreset(ontDoc)
+		return flattenLayers(name, source, ontologyOut, version)
 	}
 	// The same top-level vocabulary the resolver enforces on workspace files:
 	// flatten regenerates the workspace copy from the `ontology:` block alone,
@@ -80,6 +90,66 @@ func flatten(name string, source fs.FS, ontologyPath string) (*flattened, error)
 		return nil, errs.New("empty_preset", fmt.Sprintf("Preset '%s' declares no entities", name))
 	}
 
+	base, err := introspect.EmbeddedBase()
+	if err != nil {
+		return nil, err
+	}
+	authored := omap.New()
+	authored.Set("ontology", ontology)
+	ontologyOut, err := schema.OssieOntology(base, authored, name)
+	if err != nil {
+		return nil, err
+	}
+	return flattenLayers(name, source, ontologyOut, version)
+}
+
+// ossiePreset splits an Ossie preset document into the workspace copy and the
+// preset's own version, which the preset states under `annotations.khub` and
+// the workspace records in config.yaml instead.
+func ossiePreset(doc *omap.Map) (*omap.Map, string) {
+	version := "0.0.0"
+	out := omap.New()
+	for _, k := range doc.Keys() {
+		v, _ := doc.Get(k)
+		annotations, isMap := v.(*omap.Map)
+		if k != "annotations" || !isMap {
+			out.Set(k, v)
+			continue
+		}
+		rest := omap.New()
+		for _, ak := range annotations.Keys() {
+			av, _ := annotations.Get(ak)
+			khub, isKhub := av.(*omap.Map)
+			if ak != "khub" || !isKhub {
+				rest.Set(ak, av)
+				continue
+			}
+			kept := omap.New()
+			for _, kk := range khub.Keys() {
+				kv, _ := khub.Get(kk)
+				if kk == "version" && !pyFalsy(kv) {
+					version = pyScalarString(kv)
+					continue
+				}
+				kept.Set(kk, kv)
+			}
+			if kept.Len() > 0 {
+				rest.Set(ak, kept)
+			}
+		}
+		if rest.Len() > 0 {
+			out.Set(k, rest)
+		}
+	}
+	return out, version
+}
+
+// flattenLayers joins the workspace ontology with the preset's policy and
+// storage layers.
+func flattenLayers(name string, source fs.FS, ontologyOut *omap.Map, version string) (*flattened, error) {
+	if len(schema.DeclaredTypes(ontologyOut)) == 0 {
+		return nil, errs.New("empty_preset", fmt.Sprintf("Preset '%s' declares no entities", name))
+	}
 	// Policy and storage are optional layer files: absent reads as empty, and
 	// the workspace copy is written either way so every scaffold has the same
 	// three-file shape.
@@ -92,8 +162,6 @@ func flatten(name string, source fs.FS, ontologyPath string) (*flattened, error)
 		return nil, err
 	}
 
-	ontologyOut := omap.New()
-	ontologyOut.Set("ontology", ontology)
 	policyOut := omap.New()
 	policyOut.Set("policy", policyMap)
 	storageOut := omap.New()

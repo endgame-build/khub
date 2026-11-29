@@ -1,0 +1,19 @@
+# A workspace made from a `--preset-source` directory that is no longer on the
+# machine, as after a clone elsewhere, with its ontology still in khub's own
+# vocabulary. A plain upgrade needs the preset and refuses (unknown_preset,
+# exit 2). `upgrade --no-schema` keeps the workspace's own schema, so it
+# converts the ontology without the preset, reports no schema_drift, and says
+# on stderr that the preset was not read. A second run has nothing to do.
+steps:
+- sh: |
+    mkdir -p src/note
+    printf 'version: "1.0.0"\nontology:\n  entities:\n    note:\n      attributes:\n        title: { required: true }\n' > src/note/ontology.yaml
+    printf 'storage:\n  note: { layout: file, path: notes }\n' > src/note/storage.yaml
+- argv: ["init", "note", "ws", "--no-wire", "--preset-source", "src"]
+- sh: |
+    rm -rf src
+    printf '# khub-preset: note@1.0.0\nontology:\n  entities:\n    note:\n      attributes:\n        title:\n          required: true\n' > ws/.khub/ontology.yaml
+- argv: ["--workspace", "ws", "upgrade", "--no-wire", "--format", "json"]
+- argv: ["--workspace", "ws", "upgrade", "--no-schema", "--no-wire", "--format", "json"]
+- argv: ["--workspace", "ws", "schema", "types", "--format", "json"]
+- argv: ["--workspace", "ws", "upgrade", "--no-schema", "--no-wire", "--format", "json"]

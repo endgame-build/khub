@@ -1,5 +1,5 @@
 # Nested attribute values: `type: object` with `fields`, and `items` on a
-# `list`. `schema show` renders the nested fields as indented rows and as
+# `list`, declared under `annotations.khub.attribute` of an Ossie relationship. `schema show` renders the nested fields as indented rows and as
 # nested JSON. `validate` checks every declared nested key, reports each
 # violation as its own error named by its dotted path, and reads a bare
 # mapping where a list of objects is declared as that list's one item. An
@@ -12,22 +12,35 @@ steps:
 - sh: |
     rm -rf .khub/templates knowledge .khub/policy.yaml .khub/storage.yaml
     cat > .khub/ontology.yaml <<'EOF'
+    version: 0.3.0.dev0
+    name: demo
     ontology:
-      entities:
-        note:
-          attributes:
-            generated:
-              type: object
-              fields:
-                by: { required: true }
-                at: { type: datetime }
-            verified:
-              type: list
-              items:
-                type: object
-                fields:
-                  by: { required: true, pattern: '[a-z]+:.+' }
-                  rev: {}
+      - concept: note
+        type: EntityType
+        relationships:
+          - name: generated
+            roles: [{ concept: Any }]
+            multiplicity: ManyToOne
+            verbalizes: ['{note} was generated as {Any}']
+            annotations:
+              khub:
+                attribute:
+                  type: object
+                  fields:
+                    by: { required: true }
+                    at: { type: datetime }
+          - name: verified
+            roles: [{ concept: Any }]
+            verbalizes: ['{note} was verified as {Any}']
+            annotations:
+              khub:
+                attribute:
+                  type: list
+                  items:
+                    type: object
+                    fields:
+                      by: { required: true, pattern: '[a-z]+:.+' }
+                      rev: {}
     EOF
     mkdir -p note
     cat > note/good.md <<'EOF'

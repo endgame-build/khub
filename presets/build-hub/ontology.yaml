@@ -70,145 +70,381 @@
 #
 # Storage form and per-type gates live beside this file: storage.yaml carries
 # layout/path/id_prefix/id_date, policy.yaml carries required/orphan.
+#
+# This file is an Apache Ossie ontology (docs/schema.md). The preset's own
+# version sits under annotations.khub.version at the end, and `khub init`
+# stamps it into the workspace.
 
-version: "0.7.0"
-
+version: 0.3.0.dev0
+name: build-hub
 ontology:
-  entities:
-
-    # ------------------------------------------------ narrative: the two docs
-    prd:
-      when: >-
-        someone states what the product is for, who it serves, or what is deliberately out
-        of scope
-      attributes:
-        title: { required: true }
-      # absorbs roadmap and glossary as sections
-
-    arc42:
-      when: >-
-        the shape of the system is described or changes — context, building blocks, data
-        model, a crosscutting concern
-      attributes:
-        title: { required: true }
-      # absorbs erd: the domain data model, under Crosscutting Concepts
-
-    # ---------------------------------------------------- the map: what it does
-    capability:
-      when: >-
-        a coherent chunk of product value is named as a thing the product does — the map
-        that use cases belong to and requirements are placed in
-      attributes:
-        title: { required: true }
-      # the join key an import from facet lands on (FUNC-*); title only, prose
-      # in the body
-
-    # ---------------------------------------------- who, and what they do
-    actor:
-      when: >-
-        a human role is named that uses the product — a customer, an admin, an operator.
-        Not a system or a scheduler; those are a use case's `trigger`
-      attributes:
-        title: { required: true }
-      # a persona is the body; automated triggers are not actors
-
-    use-case:
-      when: >-
-        someone describes what a user does end to end, or a flow the system runs on a
-        schedule or an event. Record it when the flow is described, not when it ships
-      attributes:
-        title:   { required: true }
-        trigger: { enum: [human, scheduled, event, external], required: true }
-      relations:
-        actor:      { to: actor }                        # performed by
-        capability: { to: capability }                   # belongs to
-        served_by:  { to: component, many: true, inverse: serves }   # served by — the blueprint edge
-      # a use case is one goal one actor achieves, or a longer flow; the length
-      # lives in the body. "What breaks for users if this component dies" is
-      # `served_by` inverted: `serves` on the component, computed, never stored.
-
-    # ---------------------------------------------------------- what must hold
-    requirement:
-      when: >-
-        a rule is stated that the system must satisfy or must never violate. "must", "never",
-        "always", "policy", "has to" are the tells; a stated invariant is a record, not a reply
-      attributes:
-        title:       { required: true }   # override core OKF title -> required (slug source)
-        kind:        { enum: [functional, non-functional, constraint, business-rule], required: true }
-        enforcement: { enum: [ui, backend, database, external, review] }   # what holds it up
-      relations:
-        capabilities: { to: capability, many: true }     # placed in
-        use_cases:    { to: use-case, many: true }       # governs
-        realized_in:  { to: component, many: true }      # realized in
-      # EARS-friendly prose in the body. `kind: constraint` and `non-functional`
-      # absorb boundary and quality-attribute; `kind: business-rule` absorbs a
-      # facet rule, whose concern type becomes a tag. The id is a literal
-      # `req-` (not derived from `kind`), so `kind` is an ordinary field:
-      # `edit <id> kind …` works without making the id wrong, and `add` mints
-      # without `--kind`.
-
-    # --------------------------------------------------------- why it is so
-    adr:
-      when: >-
-        a choice is made, rejected, or revisited between real alternatives — product or
-        technical, including "we considered X and are not doing it". Capture the reasoning
-        while it is still known
-      attributes:
-        title:    { required: true }
-        decision: { enum: [proposed, accepted, rejected], required: true }
-      relations:
-        supersedes: { to: adr, inverse: superseded, acyclic: true }
-        affects:    { to: any, many: true }   # blast radius — the query that earns this type
-
-    # --------------------------------------------------------- what it is
-    system:
-      when: >-
-        a group of components is named as one thing with one owner and one boundary — a
-        product, a platform, a deployable whole
-      attributes:
-        title: { required: true }
-        owner: { type: text }   # slug form; `team` on the ladder turns this into an edge
-      # no stored edges: `component.system` points here and the components are
-      # the computed inverse. A one-system workspace never creates one.
-
-    component:
-      when: >-
-        a part of the system is named as a thing that can break, be owned, or be swapped —
-        a service, a library of ours, or a vendor dependency we sit on
-      attributes:
-        title:     { required: true }
-        kind:      { enum: [service, library, external], required: true }
-        stack:     { type: text }   # ours: the runtime; external: the vendor
-        owner:     { type: text }   # slug form; who to ask
-        lifecycle: { enum: [experimental, production, deprecated] }   # may I build on this
-        tier:      { enum: [tier-1, tier-2, tier-3] }                 # how careful must I be
-      relations:
-        system:   { to: system }                                     # part of; ours only
-        repo:     { to: repo }                                       # lives in; absent on an external
-        consumes: { to: api, many: true, inverse: consumed_by }      # consumes — the churny side
-      # base `depends_on` carries component -> component and component -> external,
-      # which is what makes "what breaks when this vendor changes" a graph walk.
-
-    api:
-      when: >-
-        an interface is agreed, published, or versioned — a REST or GraphQL surface, a gRPC
-        service, an event stream, a data feed
-      attributes:
-        title:  { required: true }
-        kind:   { enum: [rest, graphql, grpc, events, data], required: true }
-      relations:
-        provider: { to: component, required: true }   # provided by; a vendor API names the external component
-      # policy prose (versioning, auth, idempotency) is the body; the machine
-      # spec (OpenAPI, AsyncAPI, a schema) is a file linked via `resource`.
-      # Consumers are the computed inverse of `component.consumes`.
-
-    repo:
-      when: >-
-        a codebase is named that holds part of this system — a service's repo, a shared
-        library, a monorepo group
-      attributes:
-        title:  { required: true }
-        repo:   { type: text, required: true, pattern: '^[a-z0-9._-]+(/[a-z0-9._-]+)+$' }   # org/name, nested groups allowed
-      # the registry: `component.repo` must resolve here. An engagement tightens
-      # the pattern to its org. Ownership is derived from the components that
-      # name this repo, never stored here.
+- concept: Trigger
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - Trigger IN ('human', 'scheduled', 'event', 'external')
+- concept: RequirementKind
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - RequirementKind IN ('functional', 'non-functional', 'constraint', 'business-rule')
+- concept: Enforcement
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - Enforcement IN ('ui', 'backend', 'database', 'external', 'review')
+- concept: Decision
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - Decision IN ('proposed', 'accepted', 'rejected')
+- concept: ComponentKind
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - ComponentKind IN ('service', 'library', 'external')
+- concept: Lifecycle
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - Lifecycle IN ('experimental', 'production', 'deprecated')
+- concept: Tier
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - Tier IN ('tier-1', 'tier-2', 'tier-3')
+- concept: ApiKind
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - ApiKind IN ('rest', 'graphql', 'grpc', 'events', 'data')
+- concept: RepoRepo
+  type: ValueType
+  extends:
+  - String
+  requires:
+  - REGEXP_LIKE(RepoRepo, '^[a-z0-9._-]+(/[a-z0-9._-]+)+$')
+- concept: prd
+  type: EntityType
+  requires:
+  - prd.title
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{prd} is titled {String}'
+  annotations:
+    khub:
+      when: someone states what the product is for, who it serves, or what is deliberately out of scope
+- concept: arc42
+  type: EntityType
+  requires:
+  - arc42.title
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{arc42} is titled {String}'
+  annotations:
+    khub:
+      when: the shape of the system is described or changes — context, building blocks, data model, a crosscutting concern
+- concept: capability
+  type: EntityType
+  requires:
+  - capability.title
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{capability} is titled {String}'
+  annotations:
+    khub:
+      when: a coherent chunk of product value is named as a thing the product does — the map that use cases belong to and requirements are placed in
+- concept: actor
+  type: EntityType
+  requires:
+  - actor.title
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{actor} is titled {String}'
+  annotations:
+    khub:
+      when: a human role is named that uses the product — a customer, an admin, an operator. Not a system or a scheduler; those are a use case's `trigger`
+- concept: use-case
+  type: EntityType
+  requires:
+  - '"use-case".title'
+  - '"use-case".trigger'
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{use-case} is titled {String}'
+  - name: trigger
+    roles:
+    - concept: Trigger
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{use-case} is triggered by {Trigger}'
+  - name: actor
+    roles:
+    - concept: actor
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{use-case} is performed by {actor}'
+  - name: capability
+    roles:
+    - concept: capability
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{use-case} belongs to {capability}'
+  - name: served_by
+    roles:
+    - concept: component
+    verbalizes:
+    - '{use-case} is served by {component}'
+    - '{component} serves {use-case}'
+    annotations:
+      khub:
+        inverse: serves
+  annotations:
+    khub:
+      when: someone describes what a user does end to end, or a flow the system runs on a schedule or an event. Record it when the flow is described, not when it ships
+- concept: requirement
+  type: EntityType
+  requires:
+  - requirement.title
+  - requirement.kind
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{requirement} is titled {String}'
+  - name: kind
+    roles:
+    - concept: RequirementKind
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{requirement} is of kind {RequirementKind}'
+  - name: enforcement
+    roles:
+    - concept: Enforcement
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{requirement} is enforced by {Enforcement}'
+  - name: capabilities
+    roles:
+    - concept: capability
+    verbalizes:
+    - '{requirement} is placed in {capability}'
+  - name: use_cases
+    roles:
+    - concept: use-case
+    verbalizes:
+    - '{requirement} governs {use-case}'
+  - name: realized_in
+    roles:
+    - concept: component
+    verbalizes:
+    - '{requirement} is realized in {component}'
+  annotations:
+    khub:
+      when: a rule is stated that the system must satisfy or must never violate. "must", "never", "always", "policy", "has to" are the tells; a stated invariant is a record, not a reply
+- concept: adr
+  type: EntityType
+  requires:
+  - adr.title
+  - adr.decision
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{adr} is titled {String}'
+  - name: decision
+    roles:
+    - concept: Decision
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{adr} records the decision {Decision}'
+  - name: supersedes
+    roles:
+    - concept: adr
+      name: supersedes
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{adr} supersedes {supersedes}'
+    - '{supersedes} is superseded by {adr}'
+    annotations:
+      khub:
+        inverse: superseded
+        acyclic: true
+  - name: affects
+    roles:
+    - concept: Any
+    verbalizes:
+    - '{adr} affects {Any}'
+  annotations:
+    khub:
+      when: a choice is made, rejected, or revisited between real alternatives — product or technical, including "we considered X and are not doing it". Capture the reasoning while it is still known
+- concept: system
+  type: EntityType
+  requires:
+  - system.title
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{system} is titled {String}'
+  - name: owner
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{system} is owned by {String}'
+  annotations:
+    khub:
+      when: a group of components is named as one thing with one owner and one boundary — a product, a platform, a deployable whole
+- concept: component
+  type: EntityType
+  requires:
+  - component.title
+  - component.kind
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{component} is titled {String}'
+  - name: kind
+    roles:
+    - concept: ComponentKind
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{component} is of kind {ComponentKind}'
+  - name: stack
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{component} is built on {String}'
+  - name: owner
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{component} is owned by {String}'
+  - name: lifecycle
+    roles:
+    - concept: Lifecycle
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{component} is in lifecycle {Lifecycle}'
+  - name: tier
+    roles:
+    - concept: Tier
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{component} is of tier {Tier}'
+  - name: system
+    roles:
+    - concept: system
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{component} is part of {system}'
+  - name: repo
+    roles:
+    - concept: repo
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{component} lives in {repo}'
+  - name: consumes
+    roles:
+    - concept: api
+    verbalizes:
+    - '{component} consumes {api}'
+    - '{api} is consumed by {component}'
+    annotations:
+      khub:
+        inverse: consumed_by
+  annotations:
+    khub:
+      when: a part of the system is named as a thing that can break, be owned, or be swapped — a service, a library of ours, or a vendor dependency we sit on
+- concept: api
+  type: EntityType
+  requires:
+  - api.title
+  - api.kind
+  - api.provider
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{api} is titled {String}'
+  - name: kind
+    roles:
+    - concept: ApiKind
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{api} is of kind {ApiKind}'
+  - name: provider
+    roles:
+    - concept: component
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{api} is provided by {component}'
+  annotations:
+    khub:
+      when: an interface is agreed, published, or versioned — a REST or GraphQL surface, a gRPC service, an event stream, a data feed
+- concept: repo
+  type: EntityType
+  requires:
+  - repo.title
+  - repo.repo
+  relationships:
+  - name: title
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{repo} is titled {String}'
+  - name: repo
+    roles:
+    - concept: RepoRepo
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{repo} is hosted at {RepoRepo}'
+  annotations:
+    khub:
+      when: a codebase is named that holds part of this system — a service's repo, a shared library, a monorepo group
+annotations:
+  khub:
+    version: 0.7.0

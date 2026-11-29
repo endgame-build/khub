@@ -1,1 +1,1 @@
-{"error": {"code": "duplicate_type", "message": "Duplicate type 'note'"}}
+{"error": {"code": "raw_linkml_smuggled", "message": "Unknown construct 'wen' (not khub vocabulary) at ontology.note.annotations.khub.wen"}}

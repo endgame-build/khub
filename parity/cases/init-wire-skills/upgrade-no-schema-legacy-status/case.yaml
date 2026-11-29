@@ -8,7 +8,7 @@
 steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
 - sh: |
-    perl -0pi -e 's/^(    api:\n      when: [^\n]*\n      attributes:\n)/$1        status:\n          enum: [proposed, active, deprecated]\n          required: true\n/m' .khub/ontology.yaml
+    perl -0pi -e 's/^ontology:\n/ontology:\n- { concept: ApiStatus, type: ValueType, extends: [String], requires: ["ApiStatus IN (\x27proposed\x27, \x27active\x27, \x27deprecated\x27)"] }\n/m; s/^(- concept: api\n  type: EntityType\n  requires:\n)/$1  - api.status\n/m; s/^(- concept: api\n(?:  .*\n)*?  relationships:\n)/$1  - { name: status, roles: [{ concept: ApiStatus }], multiplicity: ManyToOne, verbalizes: ["{api} has status {ApiStatus}"] }\n/m' .khub/ontology.yaml
     printf -- '---\ntype: api\ntitle: Q\ncreated: 2026-01-15\nkind: rest\nprovider: cmp-x\nstatus: proposed\ndraft: true\n---\n' > knowledge/apis/api-q.md
     printf -- '---\ntype: api\ntitle: R\ncreated: 2026-01-15\nkind: rest\nprovider: cmp-x\ndraft: true\n---\n' > knowledge/apis/api-r.md
     printf -- '---\ntype: api\ntitle: S\ncreated: 2026-01-15\nkind: rest\nprovider: cmp-x\nstatus: active\ndraft: false  # retired\n---\n' > knowledge/apis/api-s.md

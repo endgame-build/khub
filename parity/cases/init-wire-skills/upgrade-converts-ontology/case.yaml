@@ -1,0 +1,145 @@
+# The migration of a workspace whose ontology is in khub's own vocabulary, as
+# `khub init` wrote it before the ontology moved to Apache Ossie. Step 2 puts
+# that file back, byte for byte.
+#
+# Before the upgrade the workspace reads as it did: `schema` prints the same
+# JSON (step 4 equals step 10), `validate` and `check` pass with one stderr
+# note naming `khub upgrade`, and `doctor` warns `schema_legacy`. The dry run
+# plans the conversion and writes nothing. The upgrade reports the ontology
+# `converted`. The file held nothing of the workspace's own, so there is no
+# .bak. A second upgrade has nothing to do.
+#
+# Steps 12 to 15 are the path for a hand-written ontology. The file is put
+# back with a type of its own (memo). `upgrade --no-schema` converts it in
+# place, keeps the original as the .bak, and memo is still declared with its
+# enum and its union relation.
+steps:
+- argv: ["init", "preset-cells", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- sh: |
+    cat > .khub/ontology.yaml <<'DOC'
+    # khub-preset: preset-cells@0.1.0
+    ontology:
+      entities:
+        note:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        card:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        sheet:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        dossier:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        charter:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        repo:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+            stack:
+              type: text
+        vendor:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        account:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+            amount:
+              type: number
+            due:
+              type: date
+    DOC
+- argv: ["add", "note", "--title", "Kept", "--format", "json"]
+- argv: ["schema", "--format", "json"]
+- argv: ["validate", "--format", "json"]
+- argv: ["check", "--format", "json"]
+- argv: ["doctor", "--format", "json"]
+- argv: ["upgrade", "--dry-run", "--no-wire", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- argv: ["schema", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- sh: |
+    cat > .khub/ontology.yaml <<'DOC'
+    # khub-preset: preset-cells@0.1.0
+    ontology:
+      entities:
+        note:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        card:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        sheet:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        dossier:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        charter:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        repo:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+            stack:
+              type: text
+        vendor:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+        account:
+          when: parity corpus
+          attributes:
+            title:
+              required: true
+            amount:
+              type: number
+            due:
+              type: date
+        memo:
+          attributes:
+            mood:
+              enum:
+              - calm
+              - loud
+          relations:
+            about:
+              to:
+              - note
+              - card
+    DOC
+- argv: ["upgrade", "--no-schema", "--dry-run", "--no-wire", "--format", "json"]
+- argv: ["upgrade", "--no-schema", "--no-wire", "--format", "json"]
+- argv: ["schema", "show", "memo", "--format", "json"]
+- argv: ["upgrade", "--no-schema", "--no-wire", "--format", "json"]

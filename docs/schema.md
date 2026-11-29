@@ -2,17 +2,17 @@
 
 **How a khub workspace is configured: author it once, extend it as the work demands.**
 
-A schema is authored in khub's own YAML vocabulary, split across three layer files under `.khub/`:
+A schema is three layer files under `.khub/`. The domain layer is an [Apache Ossie](https://github.com/apache/ossie) ontology, a vendor-neutral format other tools read too. The other two are khub's own:
 
 | File | Layer | Carries |
 |---|---|---|
-| `ontology.yaml` | the domain | per-type `attributes`, `relations`, `when` |
+| `ontology.yaml` | the domain | the types, their fields, relations and rules, as an Ossie ontology |
 | `policy.yaml` | this workspace's gates | `required`, `orphan`, `path_refs`, `retention`, `waive`, `locked`, `locked_relations` |
 | `storage.yaml` | where bytes land | `layout`, `path`, `format`, `id_prefix`, `id_date`, `id_ordinal`, `template` |
 
-`khub init` copies a preset's three files into `.khub/`; you edit them directly, and they carry no runtime tie to the hub. The three reunite at load time into one resolved contract every command reads — the layers merge on their **top-level keys** (`ontology:` / `policy:` / `storage:`), never on filenames, so one file carrying all three blocks resolves identically (useful for fixtures; three files is the canonical layout). Ontology declares which types exist; policy and storage only annotate them, and an entry for a type ontology never declared is a resolve error. See [`concepts.md`](concepts.md) for why the schema is the contract.
+`khub init` copies a preset's three files into `.khub/`; you edit them directly, and they carry no runtime tie to the hub. The three reunite at load time into one resolved contract every command reads. `policy:` and `storage:` merge on their **top-level keys**, never on filenames, so one file may carry both. The Ossie ontology is a document of its own: an Ossie object accepts no key the specification does not define, so it holds no policy or storage block. Ontology declares which types exist; policy and storage only annotate them, and an entry for a type ontology never declared is a resolve error. See [`concepts.md`](concepts.md) for why the schema is the contract.
 
-The split is what makes the ontology a clean projection surface: `ontology.yaml` is purely the domain — no paths, no gates, no khub plumbing — which is what an RDF/SHACL export or any external modeling tool wants to see.
+The split keeps `ontology.yaml` purely the domain: no paths, no gates, no khub plumbing. That is what lets it be a standard file. What khub knows and Ossie has no word for sits under `annotations.khub`, which the specification leaves open and asks other tools to keep as written.
 
 ## The base block is embedded, not copied
 
@@ -28,55 +28,11 @@ An OKF datetime (`generated.at`, `verified[].at`, `stale_after`, a source's `las
 
 The base is khub's own plumbing, not domain modelling, so it ships **embedded in the binary** (`presets/core/ontology.yaml`) and is supplied to every resolve — it is never written into a workspace, which keeps `ontology.yaml` purely the domain. Read the effective base with `khub schema base`. An authored `ontology.base` is **rejected** with a located error: the base is not an authoring surface (redefining it whole would silently change what `check`, `stale`, and the graph walks read), and the override mechanism is per-type, below.
 
-A type overrides a base attribute by redeclaring it in its own `attributes`: make `updated` required, make `title` required, relax `created` to optional. An override facet-merges (an unstated facet is inherited; an explicit `required: false` beats an inherited true); a redeclared `fields` or `items` replaces the base's whole, and so does a redeclared relation. One name cannot be both an attribute and a relation on a type; the schema refuses to load.
+A type overrides a base attribute by redeclaring it as a relationship of its own, or with a rule that names it: make `updated` required, make `title` required, relax `created` to optional. An override facet-merges (an unstated facet is inherited; an explicit `required: false` beats an inherited true); a redeclared `fields` or `items` replaces the base's whole, and so does a redeclared relation. One name cannot be both an attribute and a relation on a type; the schema refuses to load.
 
 ## Authoring a type
 
-A type is declared under `ontology.entities`, keyed by its name, carrying only domain semantics:
-
-`attributes:` is a map keyed by name → `{ type?, required?, default?, enum?, pattern? }`. `type` is one of `text | number | date | datetime | bool | list` (default `text`). `enum` is a list of allowed values. `pattern` is a regex the whole value must match: Go RE2 syntax, anchored at both ends and case-sensitive. RE2 has no lookaround or backreferences, so a pattern using either refuses when the schema loads; in exchange a match runs in linear time, whatever the pattern.
-
-An attribute's value may nest. `type: object` declares a mapping, and `fields:` declares its keys with the same grammar as `attributes:`, to any depth. `items:` on a `type: list` declares the list's element: a scalar spec, or an object with its own `fields`. `fields` applies only to an object and `items` only to a list; anywhere else the schema refuses to load. `validate` checks each declared nested key for `required`, `enum`, `pattern` and `type`, accepts keys the object does not declare, and names a failure by its path, as in `verified[0].by is required`. A bare mapping where a list of objects is declared counts as that list's one element, so `verified: {by: human:ilya}` reads as `verified: [{by: human:ilya}]`. A list without `items` is unchecked, as before. One command-line string cannot spell a mapping, so `add` and `edit` refuse a value for an object or a list of objects with `value_shape` (exit 2) and leave the file alone; write those values in the entity file. A value for a list of scalars is split on commas and each element is checked against `items`.
-
-```yaml
-attributes:
-  generated: { type: object, fields: { by: { required: true }, at: { type: datetime } } }
-  verified:  { type: list, items: { type: object, fields: { by: { required: true }, rev: {} } } }
-```
-
-`relations:` is a map keyed by predicate → `{ to, many?, required?, inverse?, acyclic? }`. The field name *is* the predicate. `to` names a single type, a list of type names (a union edge), or `any` (polymorphic). A relation is single-valued by default; `many: true` makes it multi-valued. `required: true` makes it a completeness requirement, enforced by `khub check` over the active graph. `acyclic` lives here, on the predicate, because it is a property of the domain — a hierarchy edge is acyclic by meaning, not by workspace preference.
-
-A real snippet from the firm-ops preset shows the shape:
-
-```yaml
-# ontology.yaml
-ontology:
-  entities:
-    client:
-      attributes:
-        name:     { type: text, required: true }
-        industry: { type: text }
-        updated:  { required: true }          # override base: make updated required
-      relations:
-        partner:  { to: partnership }
-    project:
-      attributes:
-        active: { type: bool, default: true }
-        external_repo: { type: text, pattern: '^[a-z0-9-]+/[a-z0-9-]+$' }
-      relations:
-        client: { to: client,  required: true }
-        owner:  { to: person,  required: true }
-        team:   { to: person,  many: true }
-
-# storage.yaml
-storage:
-  client:  { layout: file,   path: clients }
-  project: { layout: folder, path: projects }   # projects/{slug}/_index.md
-```
-
-## An Apache Ossie ontology as the domain layer
-
-`ontology.yaml` may instead be an [Apache Ossie](https://github.com/apache/ossie) ontology document, version `0.3.0.dev0`. khub tells the two forms apart by the `ontology` key. A list of concepts is Ossie, and a mapping with `entities` is khub's vocabulary. A workspace declares its types in one form, in one document. `policy.yaml` and `storage.yaml` are the same in both cases, and so is the resolved schema every command reads.
+`ontology.yaml` is an Ossie ontology document, version `0.3.0.dev0`. A type is a concept of type `EntityType`. Each field and each relation is a relationship of that concept, and a rule says what is required.
 
 ```yaml
 version: 0.3.0.dev0
@@ -122,15 +78,15 @@ khub's own facets sit under `annotations.khub`, which Ossie leaves open:
 |---|---|---|
 | concept | `when` | the capture cue |
 | concept | `optional: [name, …]` | `required: false` over a base attribute |
-| relationship | `attribute: { type, fields, items, … }` | the relationship is an attribute with this declaration, in the grammar of `attributes:` above. It is how an `object`, or a `list` with declared `items`, is written |
+| relationship | `attribute: { type, fields, items, … }` | the relationship is an attribute with this declaration, in the [attribute grammar](#khubs-own-vocabulary) of khub's own vocabulary. It is how an `object`, or a `list` with declared `items`, is written |
 | relationship | `default` | an attribute's default |
 | relationship | `to: [a, b]` | the types an `Any` role accepts, a union edge |
-| relationship | `inverse`, `acyclic` | as on a relation above |
+| relationship | `inverse`, `acyclic` | as on a [relation](#khubs-own-vocabulary) in khub's own vocabulary |
 | document | `version` | a preset's own version. The top-level `version` is the Ossie specification's |
 
 A regular identifier in a rule matches without regard to case, and a double-quoted one matches exactly, so a name with a hyphen is written `"use-case"`. A pattern keeps khub's semantics, so the whole value must match.
 
-Any other construct stays in the file as written and is not acted on:
+Any other construct stays in the file as written and is not acted on, and [`khub schema`](cli.md#workspace) lists each one with the reason:
 
 - a rule in another form, and a rule declared on the document or on a relationship
 - `derived_by` anywhere, and `extends` and `identify_by` on an entity type
@@ -144,6 +100,59 @@ What khub refuses:
 - A concept declared twice, or named like a built-in, is `duplicate_type`.
 - A document that states another specification version, or none, is `schema_version_unsupported`.
 - A value type that extends no value type, a relationship declared twice on a concept, a base attribute redeclared as a relation (or the reverse), and a pattern RE2 cannot compile are `invalid_schema`.
+
+## khub's own vocabulary
+
+khub also reads a domain layer written in its own vocabulary. Four places use it:
+
+- **A workspace made by a khub older than 0.36.0.** Every command reads it, and [`khub upgrade`](cli.md#workspace) converts it to Ossie. A workspace that declares types of its own converts with `khub upgrade --no-schema`, which keeps them; plain `khub upgrade` puts the shipped ontology in place, as it does for any workspace.
+- **A preset given with `--preset-source`.** `khub init` translates it, so the workspace always gets an Ossie ontology.
+- **`annotations.khub.attribute`** in an Ossie ontology, which declares an object or a list's items in the attribute grammar below.
+- **The embedded base block.**
+
+khub tells the two forms apart by the `ontology` key. A list of concepts is Ossie, and a mapping with `entities` is khub's vocabulary. A workspace declares its types in one form, in one document.
+
+A type is declared under `ontology.entities`, keyed by its name, carrying only domain semantics:
+
+`attributes:` is a map keyed by name → `{ type?, required?, default?, enum?, pattern? }`. `type` is one of `text | number | date | datetime | bool | list` (default `text`). `enum` is a list of allowed values. `pattern` is a regex the whole value must match: Go RE2 syntax, anchored at both ends and case-sensitive. RE2 has no lookaround or backreferences, so a pattern using either refuses when the schema loads; in exchange a match runs in linear time, whatever the pattern.
+
+An attribute's value may nest. `type: object` declares a mapping, and `fields:` declares its keys with the same grammar as `attributes:`, to any depth. `items:` on a `type: list` declares the list's element: a scalar spec, or an object with its own `fields`. `fields` applies only to an object and `items` only to a list; anywhere else the schema refuses to load. `validate` checks each declared nested key for `required`, `enum`, `pattern` and `type`, accepts keys the object does not declare, and names a failure by its path, as in `verified[0].by is required`. A bare mapping where a list of objects is declared counts as that list's one element, so `verified: {by: human:ilya}` reads as `verified: [{by: human:ilya}]`. A list without `items` is unchecked, as before. One command-line string cannot spell a mapping, so `add` and `edit` refuse a value for an object or a list of objects with `value_shape` (exit 2) and leave the file alone; write those values in the entity file. A value for a list of scalars is split on commas and each element is checked against `items`.
+
+```yaml
+attributes:
+  generated: { type: object, fields: { by: { required: true }, at: { type: datetime } } }
+  verified:  { type: list, items: { type: object, fields: { by: { required: true }, rev: {} } } }
+```
+
+`relations:` is a map keyed by predicate → `{ to, many?, required?, inverse?, acyclic? }`. The field name *is* the predicate. `to` names a single type, a list of type names (a union edge), or `any` (polymorphic). A relation is single-valued by default; `many: true` makes it multi-valued. `required: true` makes it a completeness requirement, enforced by `khub check` over the active graph. `acyclic` lives here, on the predicate, because it is a property of the domain — a hierarchy edge is acyclic by meaning, not by workspace preference.
+
+The firm-ops preset, as it was written in this vocabulary, shows the shape:
+
+```yaml
+# ontology.yaml
+ontology:
+  entities:
+    client:
+      attributes:
+        name:     { type: text, required: true }
+        industry: { type: text }
+        updated:  { required: true }          # override base: make updated required
+      relations:
+        partner:  { to: partnership }
+    project:
+      attributes:
+        active: { type: bool, default: true }
+        external_repo: { type: text, pattern: '^[a-z0-9-]+/[a-z0-9-]+$' }
+      relations:
+        client: { to: client,  required: true }
+        owner:  { to: person,  required: true }
+        team:   { to: person,  many: true }
+
+# storage.yaml
+storage:
+  client:  { layout: file,   path: clients }
+  project: { layout: folder, path: projects }   # projects/{slug}/_index.md
+```
 
 ## Storage config (`storage.yaml`)
 
@@ -230,7 +239,7 @@ Per type, keyed by the type's name — what `check` demands of it in *this* work
 
 ## Capture cues (`when`)
 
-A type may declare `when` in its ontology entry — one line of domain language naming the moment to capture it ("a choice is made, rejected, or revisited between real alternatives"). `khub wire` renders every one of them into the managed block in `CLAUDE.md` / `AGENTS.md`, so an agent knows *when* to record without running the CLI; `khub schema show <type>` prints it too.
+A type may declare `when` under `annotations.khub` of its concept — one line of domain language naming the moment to capture it ("a choice is made, rejected, or revisited between real alternatives"). `khub wire` renders every one of them into the managed block in `CLAUDE.md` / `AGENTS.md`, so an agent knows *when* to record without running the CLI; `khub schema show <type>` prints it too.
 
 A cue is **pure domain language — never a file path**. For a singleton (edited, never added to), `wire` derives the edit target from the type's storage path at render time and appends it to the rendered cue (`— edit [knowledge/prd.md](knowledge/prd.md), never add a second`), so a moved file can never strand a stale link in the ontology. A test holds every shipped cue to embedding no markdown link.
 
@@ -405,7 +414,7 @@ This page shows how to author a template. The template keys, how bodies are judg
 
 ## Extend
 
-Editing the `.khub/` layer files takes effect on the next command, with no build step, because every command resolves and introspects the schema at runtime. Adding a type (ontology), changing an enum (ontology), or moving a type's inventory (storage) is the entire override mechanism, and no surface code changes.
+Editing the `.khub/` layer files takes effect on the next command, with no build step, because every command resolves and introspects the schema at runtime. Adding a type (a concept in the ontology), changing an enum (the `IN` rule of its value type), or moving a type's inventory (storage) is the entire override mechanism, and no surface code changes.
 
 Inspect the effective schema with `khub schema` (full), `khub schema types`, `khub schema show <type>`, `khub schema edges`, and `khub schema base` (the embedded base block). For a complete worked schema, read the [firm-ops preset](firm-ops-preset.md).
 

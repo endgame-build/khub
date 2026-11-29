@@ -24,7 +24,7 @@ Both are first-class, symmetric writers of the same graph through the same libra
 | # | Layer | Tech |
 |---|-------|------|
 | 1 | Source of truth | Markdown + YAML frontmatter, git |
-| 2 | Ontology | khub schema (entities/attributes/relations), resolved in memory |
+| 2 | Ontology | khub schema (an Ossie ontology plus policy and storage), resolved in memory |
 | 3 | Core | Go (`internal/`): validate / create / get / update / delete / link / query |
 | 4 | Graph projection | In-memory ordered index; in-memory per-invocation FTS5 search; no persisted index or graph engine |
 | 5 | Access | Generic CLI (`khub`) + agent skill; read-only loopback graph UI for humans |
@@ -33,16 +33,31 @@ The core is the only place logic lives. The CLI and skill are thin, schema-intro
 
 ### Schema
 
-The schema is authored in khub's own vocabulary, not in a description logic. This
-is the deliberate inversion of the usual ontology workflow, and the reason is well
-documented: domain experts "are rarely versed in model or ontology development, and
+The domain layer is authored as an [Apache Ossie](https://github.com/apache/ossie)
+ontology, not in a description logic and not in a language of khub's own. Two
+arguments meet here. The first is the usual one against OWL as an authoring
+surface: domain experts "are rarely versed in model or ontology development, and
 do not know the formal languages or logic that express ontological concepts," and
 asking one to work in OWL "may result in errors or omissions, or in the expert
 becoming frustrated and losing interest entirely" (Westerinen & Tauber, *Ontology
 Development by Domain Experts (Without Using the "O" Word)*, Applied Ontology, IOS
-Press). khub's schema is the
-rendering that fits how the expert works; any RDF/OWL projection is derived from it
-and never the authoring surface. The schema is split into three layer files — `ontology.yaml` (the domain: per-type `attributes`, `relations`, `when`), `policy.yaml` (this workspace's gates: `required`, `orphan`, `retention`, `waive`) and `storage.yaml` (`layout`/`format`/`path`/`id_prefix`/`template`) — merging at load time into one resolved contract. The `base` block (`type`, `status`, `author`, `created`/`updated`, `tags`, the OKF fields and families, the `any → any` edges) is khub's own plumbing and ships EMBEDDED in the binary, supplied to every resolve and never copied into a workspace; an authored `ontology.base` is rejected outright — the base is not an authoring surface. A type declares only its domain delta and overrides a base attribute by redeclaring it. The split is what makes the ontology projectable: `ontology.yaml` carries purely the domain, which is what an RDF/SHACL export reads.
+Press). Ossie fits how the expert works: a concept, its relationships, a sentence
+that reads each one, and rules in a small SQL subset. The second argument is
+that a schema no other tool reads is a private format. Ossie is the one
+vendor-neutral standard for ontology and semantic-layer files, so the file khub
+validates is a file other tools open. khub reads a profile of it, and what khub
+knows and Ossie has no word for sits under `annotations.khub`; the profile is
+specified in [`schema.md`](schema.md#authoring-a-type). The schema is split into
+three layer files — `ontology.yaml` (the domain, as Ossie), `policy.yaml` (this
+workspace's gates) and `storage.yaml` (where bytes land) — merging at load time
+into one resolved contract. The `base` block (`type`, `status`, `author`,
+`created`/`updated`, `tags`, the OKF fields and families, the `any → any` edges)
+is khub's own plumbing and ships EMBEDDED in the binary, in khub's own
+vocabulary, supplied to every resolve and never copied into a workspace; an
+authored `ontology.base` is rejected outright — the base is not an authoring
+surface. A type declares only its domain delta and overrides a base attribute by
+redeclaring it. The split is what lets the domain file be a standard one:
+`ontology.yaml` carries purely the domain.
 
 ```yaml
 # core/ontology.yaml  (embedded in the binary — supplied to every resolve, never copied)
@@ -58,12 +73,26 @@ ontology:
     relations:  { related: {to: any, many: true}, references: {to: any, many: true},
                   depends_on: {to: any, many: true, acyclic: true} }
 
-# firm-ops/ontology.yaml — purely the domain
+# firm-ops/ontology.yaml — purely the domain, an Ossie ontology
+version: 0.3.0.dev0
+name: firm-ops
 ontology:
-  entities:
-    client:  { attributes: { name: {required: true}, industry: {} } }
-    project: { attributes: { stage: {enum: [diagnose, prove, scale, complete], required: true} },
-               relations: { client: {to: client, required: true}, owner: {to: person, required: true} } }
+  - concept: Stage
+    type: ValueType
+    extends: [String]
+    requires: ["Stage IN ('diagnose', 'prove', 'scale', 'complete')"]
+  - concept: client
+    type: EntityType
+    requires: [client.name]
+    relationships:
+      - { name: name, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{client} is named {String}'] }
+  - concept: project
+    type: EntityType
+    requires: [project.stage, project.client, project.owner]
+    relationships:
+      - { name: stage,  roles: [{ concept: Stage }],  multiplicity: ManyToOne, verbalizes: ['{project} is at stage {Stage}'] }
+      - { name: client, roles: [{ concept: client }], multiplicity: ManyToOne, verbalizes: ['{project} is for {client}'] }
+      - { name: owner,  roles: [{ concept: person }], multiplicity: ManyToOne, verbalizes: ['{project} is owned by {person}'] }
 
 # firm-ops/storage.yaml — where bytes land
 storage:
@@ -71,7 +100,7 @@ storage:
   project: { layout: folder, path: projects }
 ```
 
-khub validates natively from the resolved schema: `internal/schema/vocab.go` parses and checks the schema vocabulary, then shared runtime field and relation checks enforce it. There is no Pydantic runtime or separate compilation backend.
+khub validates natively from the resolved schema: `internal/schema` reads the Ossie ontology and khub's own layer vocabulary into one set of declarations, then shared runtime field and relation checks enforce it. There is no Pydantic runtime or separate compilation backend.
 
 ### Technology Choices
 
@@ -79,8 +108,8 @@ The concrete stack under the five layers. Each pick stays dependency-light and e
 
 | Concern | Choice | Why |
 |---------|--------|-----|
-| Schema | khub YAML → `ResolvedSchema` (the native resolver) | authors write entities/attributes/relations; the resolver merges the base and produces the in-memory contract every surface reads |
-| Validation | native (`internal/schema/vocab.go` meta-schema + runtime field/relation checks) | precise errors that feed `validate`; no generated code |
+| Schema | Ossie ontology + khub policy and storage → `ResolvedSchema` (the native resolver) | authors write concepts, relationships and rules; the resolver merges the base and produces the in-memory contract every surface reads |
+| Validation | native (`internal/schema` reads both authored forms + runtime field/relation checks) | precise errors that feed `validate`; no generated code |
 | Frontmatter | **`internal/canon`** — **`goccy/go-yaml`** parses, khub's own emitter writes | an edit rewrites only the tokens whose values moved, so key order, comments and the author's quoting all survive and `khub edit` produces a minimal git diff. The emitter reproduces ruamel.yaml byte-for-byte because the on-disk shape is a contract, not a preference |
 | In-memory graph | khub's own ordered adjacency; **`gonum`** for strongly connected components | `impact`/`history` give blast radius and supersession chains; `check` reports one deterministic real cycle witness per cyclic component. Adjacency is insertion-ordered because walk determinism is contract |
 | Projection | **FTS5** via **`ncruces/go-sqlite3`** | full-text search (`khub search`) builds one in-memory index per invocation and never goes stale. A pure-Go translated build keeps CGO off and all release targets cross-compile without a C toolchain |

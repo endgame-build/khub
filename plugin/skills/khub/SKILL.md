@@ -55,7 +55,7 @@ Never hardcode a type or a field: the first four rows read the live schema.
 | check the whole graph before you finish | `khub check --format json` | fix the findings your change caused |
 | refresh the generated `index.md` | `khub reindex` (human text, no `--format`) | — |
 
-The schema lives at `.khub/ontology.yaml` (the domain model) with `.khub/policy.yaml` and `.khub/storage.yaml` beside it; the active preset (`firm-ops` or `build-hub`; `build-lite` is an alias that `init` resolves and records as `build-hub`) is recorded in `.khub/config.yaml`. `khub wire` links the schema into the agent context files (`CLAUDE.md`, `AGENTS.md`), so the ontology may already be in your context.
+The schema lives at `.khub/ontology.yaml` (the domain model) with `.khub/policy.yaml` and `.khub/storage.yaml` beside it. The domain model is an Apache Ossie ontology, or khub's own vocabulary in a workspace made before khub 0.36.0; read either through `khub schema`, never by parsing the file. The active preset (`firm-ops` or `build-hub`; `build-lite` is an alias that `init` resolves and records as `build-hub`) is recorded in `.khub/config.yaml`. `khub wire` links the schema into the agent context files (`CLAUDE.md`, `AGENTS.md`), so the ontology may already be in your context.
 
 ## Retrieve: exact first, then the graph, then text
 
@@ -314,7 +314,8 @@ relation vocabulary in `khub schema`, and route on them:
 The declared types are a deliberate floor, not a limit anyone forgot to raise. When a rule
 needs a named enforcement mechanism the schema cannot hold, **say so** — that is a schema
 change someone has to make deliberately, and `.khub/ontology.yaml` (with `storage.yaml`
-for where the type lands) is where it happens; a preset's docs carry the order to add
-types back in. Do not improvise the missing type in the meantime: a file naming a type the
+for where the type lands) is where it happens: copy the block of a type the file
+already declares, in the form the file is written in, then run `khub wire`. A preset's
+docs carry the order to add types back in. Do not improvise the missing type in the meantime: a file naming a type the
 schema does not declare is a `stray` inside a layout and invisible outside one — either
 way it is not an entity, and `check` says so.
