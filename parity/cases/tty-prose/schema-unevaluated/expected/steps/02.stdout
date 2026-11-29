@@ -1,0 +1,15 @@
+ schema: build-hub@0.7.0
+┏━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━┓
+┃ type    │ fields │ relations │ layout ┃
+┡━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━┩
+│ invoice │ 15     │ 3         │ file   │
+└─────────┴────────┴───────────┴────────┘
+ kept, not evaluated
+┏━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ concept │ relationship │ rule                     │ reason                   ┃
+┡━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ invoice │ title        │ UPPER(invoice.name)      │ khub does not derive     │
+│         │              │                          │ values                   │
+│ invoice │              │ invoice.paid_at >=       │ khub evaluates presence, │
+│         │              │ invoice.issued_at        │ IN and REGEXP_LIKE rules │
+└─────────┴──────────────┴──────────────────────────┴──────────────────────────┘

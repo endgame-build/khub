@@ -1,0 +1,24 @@
+# `khub schema` on a terminal prints a second table, "kept, not evaluated",
+# for an Ossie ontology that carries constructs khub does not act on.
+mode: human
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    rm -rf .khub/templates knowledge .khub/policy.yaml .khub/storage.yaml
+    cat > .khub/ontology.yaml <<'DOC'
+    version: 0.3.0.dev0
+    name: demo
+    ontology:
+      - concept: invoice
+        type: EntityType
+        requires:
+          - invoice.title
+          - invoice.paid_at >= invoice.issued_at
+        relationships:
+          - name: title
+            roles: [{ concept: String }]
+            multiplicity: ManyToOne
+            derived_by: ['UPPER(invoice.name)']
+            verbalizes: ['{invoice} is titled {String}']
+    DOC
+- argv: ["schema"]
