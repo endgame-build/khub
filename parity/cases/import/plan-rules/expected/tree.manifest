@@ -1,10 +1,10 @@
 884332c5c4b740939287d0c4dff2720a0adb7187bde9d1939f7d5d9d817f92e1 - bh-bundle/components/queue.md
 290d41f8f26f2aec08afa67e820d56cd16cad220221f791ed3e86bd30833e15d - bh-bundle/components/search.md
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - bh/.gitignore
-efb0603935ba00525fa9b1021978702d4bd6618d47995cc89142a4daeb2c42ac - bh/.khub/config.yaml
-6a5000df846df22e0e9365c46aad0ecca462750236eee77f089c554ef9fe56c8 - bh/.khub/ontology.yaml
-69c5ac9a113b5765d667b4d3964ae769a18b688bad35a62b2e82def3db019ee6 - bh/.khub/policy.yaml
-520de6a935606d4f72962af413e25ea63ff96d42c5a99997f721b78b015a9f8d - bh/.khub/storage.yaml
+064154e54480e7f461469ef5d0d954eb0f4689d2d637b150f7812cc837068cb5 - bh/.khub/config.yaml
+9dcd803d9a5eefb19c2ac31296465ed8084a0f00977feaf970093fa9391f2b92 - bh/.khub/ontology.yaml
+dc2cbe974f781cc855418e5dd94a76d0c35ea61f1d46795d5f002629c9bc8381 - bh/.khub/policy.yaml
+ea10fd3686c968a0fbc56306bd432ca94965072ed649cbb4e7fb58a54e7e6f0f - bh/.khub/storage.yaml
 13302f518dd54c2b269538bc49d9a3ac7f73c88d51b5f6b765d8d86aee55222f - bh/.khub/templates/actor.yaml
 316d963c3555e542199bcc90c369aa7589fbb18b27ceccf9b0709e941d4e9508 - bh/.khub/templates/adr.yaml
 30a6b8ae73c28cc38dd0fd40d80aae477558afde01108f3e470e1110c62263e5 - bh/.khub/templates/api.yaml

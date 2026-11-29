@@ -1,7 +1,7 @@
 # build-hub/ontology.yaml — the domain model of a build project's knowledge hub.
 #
-# 11 entity types; 12 relation predicates beyond the universal four from core
-# (12 declarations). One preset: 0.6.0 merged the seventeen-type build-hub and
+# 14 entity types; 15 relation predicates beyond the universal four from core
+# (15 declarations). One preset: 0.6.0 merged the seventeen-type build-hub and
 # the six-type build-lite (`build-lite` still resolves, as an alias). A type
 # earns a slot here only if it is referenced by id from elsewhere, walked as a
 # graph, or gated by `check`. Prose a human reads start to finish is a body; a
@@ -19,6 +19,13 @@
 # that runs the build owns specs, and an external spec points IN through its
 # own frontmatter (`use_cases: [uc-…]`, `requirements: [req-…]`); khub neither
 # scans it nor resolves those ids.
+#
+# Three more hold the semantic layer (dataset, join, metric): the datasets,
+# joins and top-level metrics of the workspace's Apache Ossie semantic model,
+# knowledge/semantic.yaml. Each is an item of that one file, kept as Ossie
+# writes it, with khub's own fields in the item's KHUB entry. A metric is
+# computed over datasets and a join joins two of them; a dataset's fields and
+# its own metrics are part of it, so a review covers the dataset whole.
 #
 # Every stored edge points UP the durability ladder and lives on the entity
 # being born; the inverse of each is computed at read time, never written.
@@ -71,7 +78,7 @@
 # Storage form and per-type gates live beside this file: storage.yaml carries
 # layout/path/id_prefix/id_date, policy.yaml carries required/orphan.
 
-version: "0.7.0"
+version: "0.8.0"
 
 ontology:
   entities:
@@ -212,3 +219,44 @@ ontology:
       # the registry: `component.repo` must resolve here. An engagement tightens
       # the pattern to its org. Ownership is derived from the components that
       # name this repo, never stored here.
+
+    # The semantic layer: the datasets, joins and top-level metrics of the
+    # workspace's Apache Ossie semantic model (knowledge/semantic.yaml). Each is
+    # an item of the model, kept as Ossie writes it, so every Ossie key is
+    # declared here and a review covers the item whole. An item has no date of
+    # its own, so `created` is optional.
+    dataset:
+      when: >-
+        a table or view the business reads is named — its source, its keys, its fields and
+        the metrics defined on it
+      attributes:
+        created:     { required: false }
+        source:      { required: true }    # database.schema.table, or a query
+        primary_key: { type: list }
+        unique_keys: { type: list }
+        ai_context:  {}                    # text, or instructions, synonyms and examples
+        fields:      { type: list }        # each a name and an expression
+        metrics:     { type: list }        # the metrics defined on this dataset alone
+
+    metric:
+      when: >-
+        a number the business tracks is defined — how it is computed and over which datasets
+      attributes:
+        created:    { required: false }
+        expression: { required: true }     # sql, or dialects
+        datatype:   {}
+        ai_context: {}
+      relations:
+        computed_over: { to: dataset, many: true }   # the datasets its expression reads
+
+    join:
+      when: >-
+        two datasets are said to join — which columns of the one match which of the other
+      attributes:
+        created:      { required: false }
+        from_columns: { type: list, required: true }
+        to_columns:   { type: list, required: true }
+        ai_context:   {}
+      relations:
+        from: { to: dataset, required: true }   # the many side
+        to:   { to: dataset, required: true }   # the one side

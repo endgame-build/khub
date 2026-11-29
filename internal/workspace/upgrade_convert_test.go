@@ -31,7 +31,7 @@ func khubVocabularyWS(t *testing.T, extra string) (ws, original string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original = "# khub-preset: build-hub@0.7.0\n" + body + extra
+	original = "# khub-preset: build-hub@0.8.0\n" + body + extra
 	writeFile(t, filepath.Join(ws, ".khub", "ontology.yaml"), original)
 	return ws, original
 }
@@ -69,7 +69,7 @@ func TestUpgradeConvertsAKhubVocabularyOntology(t *testing.T) {
 		t.Errorf("the upgrade overwrote an earlier .bak with %.60q", got)
 	}
 	converted := readFile(t, filepath.Join(ws, ".khub", "ontology.yaml"))
-	if !strings.HasPrefix(converted, "# khub-preset: build-hub@0.7.0\nversion: 0.3.0.dev0\nname: build-hub\nontology:\n") {
+	if !strings.HasPrefix(converted, "# khub-preset: build-hub@0.8.0\nversion: 0.3.0.dev0\nname: build-hub\nontology:\n") {
 		t.Errorf("the ontology is not an Ossie document:\n%.200s", converted)
 	}
 	if after := schemaOf(t, ws); after != before {

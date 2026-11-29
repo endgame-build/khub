@@ -8,7 +8,7 @@ The preset is the source of truth for its schema. The tables between `GENERATED`
 
 <!-- BEGIN GENERATED summary -->
 
-Preset version **0.7.0**. 11 entity types, and 15 relation predicates: 12 declared by the preset and 3 from the base block. Computed inverses, never stored: `superseded`, `serves`, `consumed_by`.
+Preset version **0.8.0**. 14 entity types, and 18 relation predicates: 15 declared by the preset and 3 from the base block. Computed inverses, never stored: `superseded`, `serves`, `consumed_by`.
 
 Every type also carries the base block, which is embedded in the binary (`khub schema base` prints it):
 
@@ -41,10 +41,11 @@ What is in flight (a feature spec, a plan, a work package) is not here at all. T
 | What is promised, and who consumes it? | `api` |
 | Where does the code live? | `repo` |
 | What is this product, and how is it shaped? | `prd`, `arc42` |
+| What does this number mean, and which tables does it read? | `metric`, `dataset`, `join` |
 
 ## Layout
 
-One knowledge root. No collections. Every type is a directory of markdown files with a lowercase prefixed slug, minted from the title; only `adr` carries a date, because a decision legitimately recurs under one title and a registry entry does not.
+One knowledge root. Every type of the hub proper is a directory of markdown files with a lowercase prefixed slug, minted from the title; only `adr` carries a date, because a decision legitimately recurs under one title and a registry entry does not. The semantic layer is one file: `dataset`, `join` and `metric` are the items of an Apache Ossie semantic model at `knowledge/semantic.yaml`, named as Ossie names them.
 
 ```
 knowledge/
@@ -59,6 +60,7 @@ knowledge/
   components/             # cmp-<slug>
   apis/                   # api-<slug>
   repos/                  # rp-<slug>
+  semantic.yaml           # the Ossie semantic model: datasets, relationships (joins), metrics; written by its first `add dataset`
 index.md                  # the whole corpus in one file — written by init, refreshed by reindex
 ```
 
@@ -79,6 +81,7 @@ Every md type ships a body template; headings a type gained after it first shipp
 - **component** (`knowledge/components/`) — a part of the system that can break, be owned, or be swapped. A required `kind` (service, library or external), plus `stack`, `owner` (text, slug form), `lifecycle` and `tier`. Edges: `system`, `repo` (ours only; an external has no codebase), and `consumes`, the APIs it calls. Base `depends_on` carries component → component and component → external component, which is what makes *what breaks when this vendor changes* a graph walk. Template: optional Responsibilities, Interfaces, Operational notes. Lenses: `boundary`, `blast` (when external), `located` (when service or library), `owned` (an ownerless component is the gap a catalog exists to expose).
 - **api** (`knowledge/apis/`) — an interface a component promises: a required `kind`; its lifecycle is the base `status`. Edge: `provider` (required, so `check` catches an API nobody owns; a vendor API's provider is the external component). Consumers are the computed inverse of `component.consumes`. The machine spec (OpenAPI, AsyncAPI, a schema) stays a file linked via `resource`; policy prose (versioning, auth, idempotency) is the body. Template: optional Versioning, Auth, Idempotency. Lenses: `spec` (a stable API names its spec file), `consumed` (the consumers are in the graph).
 - **repo** (`knowledge/repos/`) — a codebase in the registry: `repo` as `org/name` (the pattern is loose; tighten it to your org); its lifecycle is the base `status`, and `status: deprecated` marks an archived codebase. `component.repo` must resolve here. Template: optional What lives here, What does not. Lenses: `remote`, `archived`.
+- **dataset**, **join**, **metric** (`knowledge/semantic.yaml`, one Ossie semantic model) — the semantic layer: the tables the business reads, how they join, and how each number is computed. Each is an item of the model, kept as Ossie writes it and readable by any Ossie tool; its name is its id, and khub's own fields (status, reviews, links) sit in the item's KHUB entry. A dataset carries its fields and its own metrics, so a review covers it whole; a join's `from` and `to` and a metric's `computed_over` are edges to datasets. The model holds definitions only, never data. See [`collections-design.md`](collections-design.md) and [`cli.md`](cli.md) for the format.
 
 ## Relation vocabulary
 
@@ -100,6 +103,9 @@ Every stored edge points *up* the durability ladder and lives on the entity bein
 | `repo` | component | repo | no | no | no |  |
 | `consumes` | component | api | yes | no | no | `consumed_by` |
 | `provider` | api | component | no | yes | no |  |
+| `computed_over` | metric | dataset | yes | no | no |  |
+| `from` | join | dataset | no | yes | no |  |
+| `to` | join | dataset | no | yes | no |  |
 | `related` | every type | any | yes | no | no |  |
 | `references` | every type | any | yes | no | no |  |
 | `depends_on` | every type | any | yes | no | yes |  |
@@ -443,6 +449,54 @@ Record one when a codebase is named that holds part of this system — a service
 | `repo` | text | yes | pattern `^[a-z0-9._-]+(/[a-z0-9._-]+)+$` |  |
 
 Relations: only the base edges.
+
+### dataset
+
+Layout `collection`, format `ossie`, stored at `knowledge/semantic.yaml` (every entity a row of that one file), ids `slug`. Exempt from the orphan sweep.
+
+Record one when a table or view the business reads is named — its source, its keys, its fields and the metrics defined on it.
+
+| Attribute | Type | Required | Values | Default |
+|---|---|---|---|---|
+| `created` (base, redeclared) | date | no |  |  |
+| `source` | text | yes |  |  |
+| `primary_key` | list | no |  |  |
+| `unique_keys` | list | no |  |  |
+| `ai_context` | text | no |  |  |
+| `fields` | list | no |  |  |
+| `metrics` | list | no |  |  |
+
+Relations: only the base edges.
+
+### metric
+
+Layout `collection`, format `ossie`, stored at `knowledge/semantic.yaml` (every entity a row of that one file), ids `slug`. Exempt from the orphan sweep.
+
+Record one when a number the business tracks is defined — how it is computed and over which datasets.
+
+| Attribute | Type | Required | Values | Default |
+|---|---|---|---|---|
+| `created` (base, redeclared) | date | no |  |  |
+| `expression` | text | yes |  |  |
+| `datatype` | text | no |  |  |
+| `ai_context` | text | no |  |  |
+
+Relations: `computed_over` → dataset (many).
+
+### join
+
+Layout `collection`, format `ossie`, stored at `knowledge/semantic.yaml` (every entity a row of that one file), ids `slug`. Exempt from the orphan sweep.
+
+Record one when two datasets are said to join — which columns of the one match which of the other.
+
+| Attribute | Type | Required | Values | Default |
+|---|---|---|---|---|
+| `created` (base, redeclared) | date | no |  |  |
+| `from_columns` | list | yes |  |  |
+| `to_columns` | list | yes |  |  |
+| `ai_context` | text | no |  |  |
+
+Relations: `from` → dataset (required); `to` → dataset (required).
 
 <!-- END GENERATED types -->
 

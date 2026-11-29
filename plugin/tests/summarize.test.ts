@@ -247,7 +247,7 @@ test('status, validate and check report their counts', () => {
 })
 
 test('schema views say how much they hold', () => {
-  expect(say('khub schema --format json', F.schema).line).toBe('11 types')
+  expect(say('khub schema --format json', F.schema).line).toBe('14 types')
   expect(sayOf('khub schema types', ['prd', 'adr']).line).toBe('2 types')
   expect(sayOf('khub schema show adr', { name: 'adr', fields: [{}, {}, {}], relations: [{}] }).line).toBe(
     'adr · 3 fields · 1 relation',
