@@ -4,6 +4,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-11-29
+
 A workspace's domain layer is now an [Apache Ossie](https://github.com/apache/ossie)
 ontology, a vendor-neutral format other tools read. `khub init` writes one, and
 both shipped presets are authored as one. This release changes the workspace
