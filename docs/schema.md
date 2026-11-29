@@ -161,7 +161,8 @@ storage:
 Per type, keyed by the type's name. khub reads these directly.
 
 - `layout` — `file` (one entity per file, `{path}/{slug}.md`), `folder` (one entity per folder, `{path}/{slug}/_index.md`), `collection` (every entity of the type is a row in ONE file), or `singleton` (exactly one fixed file, 0..1 entity; the slug IS the type name, so `khub get prd` resolves it).
-- `format` — `md` (the default: YAML frontmatter + prose body), `json`, or `yaml`. Collections take `json | jsonl | yaml`. A non-md entity is a single mapping; prose rides in a reserved `body` field.
+- `format` — `md` (the default: YAML frontmatter + prose body), `json`, or `yaml`. Collections take `json | jsonl | yaml | ossie`. A non-md entity is a single mapping; prose rides in a reserved `body` field.
+- `rows` — on a `format: ossie` collection only: which list of the Apache Ossie semantic model the type reads, `datasets`, `metrics` or `relationships`. The types of one model share its `path`. See [Semantic models](cli.md#semantic-models-format-ossie).
 - `path` — the inventory directory, relative to the workspace root (or the file, for a collection/singleton). A `file` type may give a path template, or a list of them, instead — see [Nested storage](#nested-storage-path-templates). A path or template whose file is `index.md` or `log.md` refuses when the schema loads, because OKF reserves both names for navigation.
 - `id_prefix`, `id_date`, `id_ordinal` and `template` — below.
 
