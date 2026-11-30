@@ -6,7 +6,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -186,11 +185,7 @@ func printReviewPrompt(report *integrity.ReviewReport) {
 // readReply reads the reply file, or stdin for "-".
 func readReply(source string) ([]byte, error) {
 	if source == "-" {
-		data, err := io.ReadAll(io.LimitReader(os.Stdin, canon.MaxTextBytes+1))
-		if err == nil && len(data) > canon.MaxTextBytes {
-			return nil, errs.InvalidReply(fmt.Sprintf("it is past khub's %d-byte limit for a text document", canon.MaxTextBytes))
-		}
-		return data, err
+		return readStdin()
 	}
 	text, err := canon.ReadText(source)
 	if err != nil {
@@ -241,9 +236,6 @@ func parseReply(data []byte) ([]integrity.LensVerdict, error) {
 		}
 		if v.Verdict != integrity.VerdictPass && v.Verdict != integrity.VerdictFail {
 			return nil, errs.InvalidVerdict(i, v.Verdict)
-		}
-		if v.Verdict == integrity.VerdictFail && !v.HasNote {
-			return nil, errs.NoteRequired(i, v.ID, v.Lens)
 		}
 		out = append(out, v)
 	}

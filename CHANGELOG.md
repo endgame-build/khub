@@ -24,17 +24,21 @@ command behaves as before, and the workspace format is unchanged, so no
   `stale`, `unreviewed`), and the paths that named no entity with a lens.
 - **`khub review --record <file|-> --by <actor> [--dry-run]`.** Appends one
   lens verdict `{by, at, rev, lens, verdict, q, note?}` per reply verdict to
-  the entity's `verified` list, all or none. The reply carries the `rev` and `q` the reviewer saw. It refuses the whole
-  batch on an unknown entity, a lens that does not apply
-  (`lens_not_applicable`), a bad verdict (`invalid_verdict`), a fail with no
-  note (`note_required`), a reply that is not the shape (`invalid_reply`), an
-  invalid actor, a lens answered twice (`duplicate_verdict`), or a rev or
-  question that is not current (`stale_reply`). Like `verify`, it bumps no `updated` and stamps
-  no `generated`; it prints the write warnings in a session.
+  the entity's `verified` list, all or none. The reply carries the `rev` and
+  `q` the reviewer saw. It refuses the whole batch on an unknown entity, a
+  lens that does not apply (`lens_not_applicable`), a bad verdict
+  (`invalid_verdict`), a fail with no note (`note_required`), a reply that is
+  not the shape (`invalid_reply`), an invalid actor, a lens answered twice
+  (`duplicate_verdict`), or a rev or question that is not current
+  (`stale_reply`). A write that fails is undone, and an undo that fails too
+  refuses with `review_write_failed`, naming the files left. Like `verify`,
+  it bumps no `updated` and stamps no `generated`; it prints the write
+  warnings in a session.
 - **`khub check --require-lenses [--changed <path>...]`.** A `lenses` bucket,
   `{id, type, slug, lens, state}` per applicable lens of an active entity not
   in state `pass`, that fails the gate; absent without the flag. A `--changed`
-  path that names no entity is named on stderr.
+  path that names no entity is named on stderr; one that names a draft is
+  not judged.
 
 ### Changed
 

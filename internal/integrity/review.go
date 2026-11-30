@@ -314,11 +314,12 @@ type LensVerdict struct {
 }
 
 // PlanLensVerdicts checks a reply against the workspace, all or nothing: each
-// verdict's id must resolve, its lens must apply to the entity now, its rev
-// and q must be the current content revision and question hash, and no two
-// verdicts may answer one lens of one entity. The first verdict that fails a
-// check refuses the whole batch. On success each verdict carries its node.
-// The caller holds the lock and scanned idx under it.
+// verdict's id must resolve, a fail must carry a note, its lens must apply
+// to the entity now, its rev and q must be the current content revision and
+// question hash, and no two verdicts may answer one lens of one entity. The
+// first verdict that fails a check refuses the whole batch. On success each
+// verdict carries its node. The caller holds the lock and scanned idx under
+// it.
 func PlanLensVerdicts(root string, resolved *schema.ResolvedSchema, idx *index.Index, verdicts []LensVerdict) error {
 	valid := index.Filter(idx, index.StrayNodes(idx))
 	templates := lensTemplates(root, resolved)
@@ -338,6 +339,9 @@ func PlanLensVerdicts(root string, resolved *schema.ResolvedSchema, idx *index.I
 			return err
 		}
 		id := node.Type + "/" + node.Slug
+		if v.Verdict == VerdictFail && !v.HasNote {
+			return errs.NoteRequired(v.Index, id, v.Lens)
+		}
 		rtype, _ := resolved.Types.Get(node.Type)
 		meta, body := valid.Meta[node], valid.Body[node]
 		lenses := applicableLenses(rtype, templates[node.Type], meta)

@@ -1,1 +1,1 @@
-{"error": {"code": "note_required", "message": "In verdicts[1], the fail of lens 'measurable' on req-invoice-totals has no note; a fail must say what to change. Nothing was recorded", "field": "note"}}
+{"error": {"code": "note_required", "message": "In verdicts[1], the fail of lens 'measurable' on requirement/req-invoice-totals has no note; a fail must say what to change. Nothing was recorded", "field": "note"}}

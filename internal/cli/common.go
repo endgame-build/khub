@@ -223,7 +223,7 @@ func pickBody(cmd *cobra.Command, bodyText, bodyFile string) (*string, error) {
 	// file handed to --body-file put literal \r bytes inside the entity body,
 	// which no fixture covered and which nothing downstream ever strips.
 	if bodyFile == "-" {
-		raw, err := io.ReadAll(os.Stdin)
+		raw, err := readStdin()
 		if err != nil {
 			return nil, err
 		}
@@ -235,6 +235,20 @@ func pickBody(cmd *cobra.Command, bodyText, bodyFile string) (*string, error) {
 		return nil, err
 	}
 	return &text, nil
+}
+
+// readStdin reads stdin up to canon.MaxTextBytes, the cap a file read has.
+// Past it, the rest is counted, not kept, so the refusal names the real size.
+func readStdin() ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(os.Stdin, canon.MaxTextBytes+1))
+	if err != nil || len(raw) <= canon.MaxTextBytes {
+		return raw, err
+	}
+	rest, err := io.Copy(io.Discard, os.Stdin)
+	if err != nil {
+		return nil, err
+	}
+	return nil, errs.TextTooLarge("stdin", len(raw)+int(rest), canon.MaxTextBytes)
 }
 
 // errBothBodies is the BadParameter --body/--body-file conflict; the command
