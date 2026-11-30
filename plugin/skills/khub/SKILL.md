@@ -216,9 +216,10 @@ it left, with the reason.
   own directory and case-exact; a link that leaves the workspace is not checked. Legal,
   and it fails no gate. Fix the ones your change caused; leave the ones that were already
   there.
-- **`body` and `lenses`** — no finding at all. Word counts per section, and the review
-  questions the type declares, filtered to this entity's frontmatter (a lens may apply only
-  to one `kind` or `status`). khub computes and asks; the judgement is yours.
+- **`body` and `lenses`** — no finding in `validate`. Word counts per section, and the
+  review questions the type declares, filtered to this entity's frontmatter (a lens may
+  apply only to one `kind` or `status`). khub computes and asks; the judgement is yours.
+  Only `check --require-lenses` turns an unanswered lens into a failing finding.
 
 **Answer the lenses out loud** when you have just written or substantially changed a
 document. One line each, naming what you actually looked at:
@@ -226,6 +227,11 @@ document. One line each, naming what you actually looked at:
 > `single`: one statement — "the API returns 401 on an expired token". No "and".
 > `measurable`: **fails.** Body says "responds quickly". No number, no measurement point.
 > Rewriting as "p99 under 200 ms at the API edge".
+
+**Record the verdicts** when the workspace gates on them. `khub review --changed <path>...
+--format text` prints a prompt with each open lens, its `q`, the body and the reply shape;
+answer it, then `khub review --record <reply.json> --by <actor>`. A verdict goes stale when
+the body or the question changes. Record only what you judged, never a pass to clear a gate.
 
 **Evidence discipline.** Never assert what you did not verify. If a lens asks something you
 cannot check from what is in front of you — whether a component really depends on a

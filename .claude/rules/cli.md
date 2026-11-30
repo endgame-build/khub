@@ -18,7 +18,10 @@ The one exception is cobra's hidden `__complete`, which the scripts from
 workspace. Its completers live in `completion.go` and stay workspace-free.
 
 - `WantJSON = --format json || !IsTTY()` — agents get machine output without
-  knowing the flag exists. Do not narrow it.
+  knowing the flag exists. Do not narrow it. Two outputs an agent asks for by
+  name print their text on a pipe too: `get --format raw` (the file) and
+  `review --format text` (the prompt). Each needs an explicit `--format`; a
+  bare pipe still gets JSON.
 - `IsTTY()` precedence is `TTY_COMPATIBLE` → `FORCE_COLOR` → real isatty.
   Never add a fourth signal — the whole fixture suite drives this gate.
   On Windows the third signal also recognises a Cygwin/MSYS2 pty (mintty,
