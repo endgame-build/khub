@@ -1,0 +1,1 @@
+{"error": {"code": "stale_reply", "message": "In verdicts[1], lens 'testable' on requirement/req-invoice-totals answers question 000000000000, and the question is now 00464b128ef4; run khub review again and answer the current question. Nothing was recorded", "field": "q"}}

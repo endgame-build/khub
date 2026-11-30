@@ -104,6 +104,11 @@ func registerCheck(root *cobra.Command) {
 					return err
 				}
 				report.FlagShadowed = shadowedFields(cmd.Root(), resolved)
+				if n := len(report.LensSkipped); n > 0 {
+					Note(fmt.Sprintf("%d of %d --changed paths name no entity and were not judged "+
+						"(paths resolve from the working directory): %s",
+						n, len(opts.Changed), strings.Join(report.LensSkipped, ", ")))
+				}
 				if eerr := Emit(checkPayload(report), format, func() { checkHuman(report) }); eerr != nil {
 					return eerr
 				}

@@ -2,28 +2,28 @@ Review 4 lens(es) on 1 entities.
 For each lens below, judge the entity's body between its BEGIN and END lines against the instruction.
 Answer only from that body. Reply with one JSON document in exactly this shape, one verdict per lens:
 
-{"verdicts": [{"id": "<id>", "lens": "<code>", "rev": "<rev>", "verdict": "pass", "note": "<optional>"},
-              {"id": "<id>", "lens": "<code>", "rev": "<rev>", "verdict": "fail", "note": "<what to change>"}]}
+{"verdicts": [{"id": "<id>", "lens": "<code>", "rev": "<rev>", "q": "<q>", "verdict": "pass", "note": "<optional>"},
+              {"id": "<id>", "lens": "<code>", "rev": "<rev>", "q": "<q>", "verdict": "fail", "note": "<what to change>"}]}
 
-Copy id and rev from the entity's line. A fail needs a note. Then record the reply:
+Copy id and rev from the entity's line and q from the lens's line. A fail needs a note. Then record the reply:
 khub review --record <file|-> --by <actor>
 
 == requirement/req-invoice-totals  path knowledge/requirements/req-invoice-totals.md  rev 15dfd18b9df0
-Lens single: One statement (unreviewed)
+Lens single: One statement (unreviewed, q 651318ff2db7)
   Does the body state exactly one thing? An "and", a bulleted list of behaviours, or
   two sentences each with their own verb mean this is two requirements. Split it —
   two records each with their own `realized_in` are worth more than one that cannot
   be satisfied or violated as a unit.
-Lens testable: Observable from outside (unreviewed)
+Lens testable: Observable from outside (unreviewed, q 00464b128ef4)
   Could someone who did not write this tell whether the system satisfies it, without
   reading the implementation? If the only way to check is to open the code, this is
   describing a design, not stating a requirement.
-Lens measurable: A number and its measurement (unreviewed)
+Lens measurable: A number and its measurement (unreviewed, q 7795032b7267)
   Look for the value, the unit, where it is measured, over what window, and what
   enforces it. Flag "gracefully", "robust", "scalable", "efficient", "fast",
   "user-friendly" — an adjective is not a bound. "p99 under 200 ms at the API edge,
   measured over a rolling hour, alerted on in the latency dashboard" is.
-Lens realized: Where it is satisfied (unreviewed)
+Lens realized: Where it is satisfied (unreviewed, q 7d7a54c8b5a0)
   `realized_in` is the only edge tying a rule to the code that satisfies it, and a
   requirement without one is unfinished by design. If no component satisfies it yet,
   that is the honest answer and the gap is the point — but check that it is not

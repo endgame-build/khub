@@ -1080,13 +1080,13 @@ func typoDistance(a, b string) int {
 // --- lens review (`khub review --record`) ---------------------------------------
 
 // InvalidReply is `invalid_reply`: a `review --record` reply that is not the
-// documented shape, {"verdicts": [{id, lens, rev, verdict, note?}]}. reason
+// documented shape, {"verdicts": [{id, lens, rev, q, verdict, note?}]}. reason
 // says what is wrong and where.
 func InvalidReply(reason string) *Located {
 	return &Located{
 		Code: "invalid_reply",
-		Message: "The reply is not {\"verdicts\": [{\"id\", \"lens\", \"rev\", \"verdict\", \"note\"}]}: " + reason +
-			"; nothing was recorded",
+		Message: "The reply is not {\"verdicts\": [{\"id\", \"lens\", \"rev\", \"q\", \"verdict\", \"note\"}]}: " +
+			reason + "; nothing was recorded",
 	}
 }
 
@@ -1094,7 +1094,7 @@ func InvalidReply(reason string) *Located {
 func InvalidVerdict(i int, value string) *Located {
 	return &Located{
 		Code:     "invalid_verdict",
-		Message:  fmt.Sprintf("verdicts[%d].verdict is '%s'; use pass or fail. Nothing was recorded", i, value),
+		Message:  fmt.Sprintf("In verdicts[%d], the verdict is '%s'; use pass or fail. Nothing was recorded", i, value),
 		Field:    "verdict",
 		Target:   value,
 		Expected: []string{"pass", "fail"},
@@ -1106,7 +1106,7 @@ func InvalidVerdict(i int, value string) *Located {
 func NoteRequired(i int, id, lens string) *Located {
 	return &Located{
 		Code: "note_required",
-		Message: fmt.Sprintf("verdicts[%d] fails lens '%s' on %s with no note; a fail must say what to change. "+
+		Message: fmt.Sprintf("In verdicts[%d], the fail of lens '%s' on %s has no note; a fail must say what to change. "+
 			"Nothing was recorded", i, lens, id),
 		Field:  "note",
 		Target: id,
@@ -1123,7 +1123,7 @@ func LensNotApplicable(i int, lens, id string, applicable []string) *Located {
 	}
 	return &Located{
 		Code: "lens_not_applicable",
-		Message: fmt.Sprintf("verdicts[%d] answers lens '%s', which does not apply to %s (applicable: %s); "+
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' does not apply to %s (applicable: %s); "+
 			"run khub review for the current lenses. Nothing was recorded", i, lens, id, which),
 		Field:    "lens",
 		Target:   lens,
@@ -1131,14 +1131,61 @@ func LensNotApplicable(i int, lens, id string, applicable []string) *Located {
 	}
 }
 
-// StaleReply is `stale_reply`: the reviewer saw a revision of the content that
-// is no longer current, so the verdict would answer a body that has changed.
+// StaleReply is `stale_reply` on `rev`: the reviewer saw a revision of the
+// content that is no longer current, so the verdict would answer a body that
+// has changed.
 func StaleReply(i int, id, saw, now string) *Located {
 	return &Located{
 		Code: "stale_reply",
-		Message: fmt.Sprintf("verdicts[%d] saw %s at rev %s, and its content is now rev %s; "+
+		Message: fmt.Sprintf("In verdicts[%d], %s was read at rev %s, and its content is now rev %s; "+
 			"run khub review again and answer the current body. Nothing was recorded", i, id, saw, now),
 		Field:  "rev",
 		Target: id,
+	}
+}
+
+// StaleQuestion is `stale_reply` on `q`: the lens question changed after the
+// reviewer read it, so the verdict would answer a question nobody asked.
+func StaleQuestion(i int, id, lens, saw, now string) *Located {
+	return &Located{
+		Code: "stale_reply",
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' on %s answers question %s, and the question is now %s; "+
+			"run khub review again and answer the current question. Nothing was recorded", i, lens, id, saw, now),
+		Field:  "q",
+		Target: id,
+	}
+}
+
+// DuplicateVerdict is `duplicate_verdict`: a reply that answers one lens of
+// one entity twice, so which verdict holds would depend on list order.
+func DuplicateVerdict(i, first int, id, lens string) *Located {
+	return &Located{
+		Code: "duplicate_verdict",
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' on %s is answered again (first in verdicts[%d]); "+
+			"send one verdict per lens. Nothing was recorded", i, lens, id, first),
+		Field:  "lens",
+		Target: id,
+	}
+}
+
+// InVerdict places a refusal of a verdict's id (`lookup_error`, an ambiguous
+// slug or alias) at its position in the reply. The code and fields are kept.
+func InVerdict(i int, l *Located) *Located {
+	out := *l
+	out.Message = fmt.Sprintf("In verdicts[%d]: %s. Nothing was recorded", i, l.Message)
+	return &out
+}
+
+// ReviewWriteFailed is `review_write_failed`: a write of `review --record`
+// failed, and restoring the files the batch already wrote failed too. left
+// lists the files still holding the new verdicts. A batch that restored
+// everything reports the write's own OS error instead.
+func ReviewWriteFailed(path, cause string, left []string) *Located {
+	path = filepath.ToSlash(path)
+	return &Located{
+		Code: "review_write_failed",
+		Message: fmt.Sprintf("Recording stopped: writing %s failed (%s), and these files could not be restored, "+
+			"so inspect them before retrying: %s", path, cause, strings.Join(left, ", ")),
+		Target: path,
 	}
 }

@@ -264,6 +264,7 @@ error_codes:
 - date_violation
 - draft_retired
 - duplicate_type
+- duplicate_verdict
 - empty_preset
 - empty_relation_value
 - enum_violation

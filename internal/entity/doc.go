@@ -188,6 +188,11 @@ func readDoc(root, path string) (*omap.Map, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	return parseDoc(path, text)
+}
+
+// parseDoc is readDoc over text the caller already read from path.
+func parseDoc(path, text string) (*omap.Map, string, error) {
 	if canon.FmtOf(path) != "md" {
 		return canon.Parse(text, canon.FmtOf(path))
 	}

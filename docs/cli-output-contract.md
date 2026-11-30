@@ -160,7 +160,8 @@ Which codes carry which keys:
 | `invalid_verdict` | `verdict` | `pass`, `fail` | |
 | `note_required` | `note` | | |
 | `lens_not_applicable` | `lens` | the lenses that apply to the entity, in template order | |
-| `stale_reply` | `rev` | | |
+| `stale_reply` | `rev`, or `q` when the question changed | | |
+| `duplicate_verdict` | `lens` | | |
 | `illegal_predicate` | the undeclared predicate | the type's relations, in declaration order | nearest relation |
 | `unknown_predicate` | the undeclared predicate | every declared predicate, sorted; for `query --via`, the declared inverses too | nearest predicate |
 | `cardinality_violation`, `empty_relation_value` | the relation | | |

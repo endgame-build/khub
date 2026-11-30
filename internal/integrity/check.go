@@ -167,6 +167,10 @@ type CheckReport struct {
 	// ones. Fails the gate when non-empty.
 	Lenses   []LensFinding
 	LensGate bool
+	// The `--changed` paths that named no entity, in argument order. Not a
+	// finding: the CLI notes them on stderr, since a path read from the wrong
+	// directory judges nothing.
+	LensSkipped []string
 	// Review events whose recorded `rev` no longer matches the content: the
 	// review saw an earlier version. Informational, like Thin.
 	Superseded []SupersededVerification
@@ -236,7 +240,7 @@ type CheckOptions struct {
 	// Lenses fills the `lenses` bucket and makes it gate
 	// (`check --require-lenses`). Changed, when not nil, limits it to the
 	// entities stored at those paths, resolved as `get --path` resolves them
-	// from Base; a path that names no entity is ignored.
+	// from Base; a path that names no entity lands in LensSkipped.
 	Lenses  bool
 	Changed []string
 	Base    string
@@ -461,7 +465,7 @@ func CheckWith(root string, opts CheckOptions, now time.Time) (*CheckReport, err
 	}
 	if opts.Lenses {
 		report.LensGate = true
-		report.Lenses, err = lensFindings(root, opts.Base, resolved, scanned, valid, body.templates, opts.Changed)
+		report.Lenses, report.LensSkipped, err = lensFindings(root, opts.Base, resolved, scanned, valid, body.templates, opts.Changed)
 		if err != nil {
 			return nil, err
 		}

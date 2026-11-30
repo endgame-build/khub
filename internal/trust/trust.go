@@ -114,10 +114,7 @@ func NewestReview(meta *omap.Map) int {
 // OKF datetime. One carrying a `rev` (khub's extension) holds while it
 // matches. One without holds always, as OKF §5.3 reads every review.
 func Live(event *omap.Map, rev string) bool {
-	if by, _ := get(event, "by").(string); !ValidActor(by) {
-		return false
-	}
-	if _, ok := values.OKFInstant(get(event, "at")); !ok {
+	if !WellFormed(event) {
 		return false
 	}
 	if r, has := event.Get("rev"); has && r != nil {
@@ -125,6 +122,14 @@ func Live(event *omap.Map, rev string) bool {
 		return s == rev
 	}
 	return true
+}
+
+// WellFormed reports whether an event can count at all: its `by` follows the
+// actor convention and its `at` is an OKF datetime.
+func WellFormed(event *omap.Map) bool {
+	by, _ := event.Value("by").(string)
+	_, ok := values.OKFInstant(event.Value("at"))
+	return ValidActor(by) && ok
 }
 
 // actorConvention is OKF's actor shape: `human:<name>`, `process:<name>`, or a
@@ -149,7 +154,7 @@ func Tier(rtype *schema.ResolvedType, meta *omap.Map, body string) string {
 		if IsLensEvent(e) || !Live(e, rev) {
 			continue
 		}
-		if by, _ := get(e, "by").(string); strings.HasPrefix(by, "human:") {
+		if by, _ := e.Value("by").(string); strings.HasPrefix(by, "human:") {
 			return Human
 		}
 		tier = Machine
@@ -177,9 +182,4 @@ func Superseded(rtype *schema.ResolvedType, meta *omap.Map, body string) []int {
 		}
 	}
 	return out
-}
-
-func get(m *omap.Map, k string) any {
-	v, _ := m.Get(k)
-	return v
 }

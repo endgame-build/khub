@@ -282,7 +282,7 @@ Prompt for the open review lenses, or record the answers: khub review --changed 
 
 Options:
   --changed  Review only the entities stored at the paths that follow, resolved as get --path does; none given reviews nothing.
-  --record <str>  Record a reply from this file (- for stdin): {"verdicts": [{id, lens, rev, verdict, note}]}.
+  --record <str>  Record a reply from this file (- for stdin): {"verdicts": [{id, lens, rev, q, verdict, note}]}.
   --by <str>  Who answered (required with --record): human:<name>, process:<name>, or <producer>[/<version>].
   --dry-run  With --record: check the reply and print what would be recorded; write nothing.
   --format <str>  text (the prompt) or json. [default: text]

@@ -83,7 +83,7 @@ func registerReview(root *cobra.Command) {
 	cmd.Flags().BoolVar(&changed, "changed", false,
 		"Review only the entities stored at the paths that follow, resolved as get --path does; none given reviews nothing.")
 	cmd.Flags().StringVar(&record, "record", "",
-		"Record a reply from this file (- for stdin): {\"verdicts\": [{id, lens, rev, verdict, note}]}.")
+		"Record a reply from this file (- for stdin): {\"verdicts\": [{id, lens, rev, q, verdict, note}]}.")
 	cmd.Flags().StringVar(&by, "by", "", "Who answered (required with --record): human:<name>, process:<name>, or <producer>[/<version>].")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "With --record: check the reply and print what would be recorded; write nothing.")
 	cmd.Flags().StringVar(&format, "format", "text", "text (the prompt) or json.")
@@ -153,10 +153,10 @@ func printReviewPrompt(report *integrity.ReviewReport) {
 	fmt.Println("For each lens below, judge the entity's body between its BEGIN and END lines against the instruction.")
 	fmt.Println("Answer only from that body. Reply with one JSON document in exactly this shape, one verdict per lens:")
 	fmt.Println()
-	fmt.Println(`{"verdicts": [{"id": "<id>", "lens": "<code>", "rev": "<rev>", "verdict": "pass", "note": "<optional>"},`)
-	fmt.Println(`              {"id": "<id>", "lens": "<code>", "rev": "<rev>", "verdict": "fail", "note": "<what to change>"}]}`)
+	fmt.Println(`{"verdicts": [{"id": "<id>", "lens": "<code>", "rev": "<rev>", "q": "<q>", "verdict": "pass", "note": "<optional>"},`)
+	fmt.Println(`              {"id": "<id>", "lens": "<code>", "rev": "<rev>", "q": "<q>", "verdict": "fail", "note": "<what to change>"}]}`)
 	fmt.Println()
-	fmt.Println("Copy id and rev from the entity's line. A fail needs a note. Then record the reply:")
+	fmt.Println("Copy id and rev from the entity's line and q from the lens's line. A fail needs a note. Then record the reply:")
 	fmt.Println("khub review --record <file|-> --by <actor>")
 	for _, t := range open {
 		fmt.Println()
@@ -166,7 +166,7 @@ func printReviewPrompt(report *integrity.ReviewReport) {
 			if l.Section != "" {
 				where = " [## " + l.Section + "]"
 			}
-			fmt.Printf("Lens %s%s: %s (%s)\n", l.Code, where, l.Name, l.State)
+			fmt.Printf("Lens %s%s: %s (%s, q %s)\n", l.Code, where, l.Name, l.State, l.Q)
 			for line := range strings.SplitSeq(l.Instruction, "\n") {
 				fmt.Printf("  %s\n", line)
 			}
@@ -186,7 +186,11 @@ func printReviewPrompt(report *integrity.ReviewReport) {
 // readReply reads the reply file, or stdin for "-".
 func readReply(source string) ([]byte, error) {
 	if source == "-" {
-		return io.ReadAll(os.Stdin)
+		data, err := io.ReadAll(io.LimitReader(os.Stdin, canon.MaxTextBytes+1))
+		if err == nil && len(data) > canon.MaxTextBytes {
+			return nil, errs.InvalidReply(fmt.Sprintf("it is past khub's %d-byte limit for a text document", canon.MaxTextBytes))
+		}
+		return data, err
 	}
 	text, err := canon.ReadText(source)
 	if err != nil {
@@ -221,8 +225,8 @@ func parseReply(data []byte) ([]integrity.LensVerdict, error) {
 		for _, f := range []struct {
 			key string
 			dst *string
-		}{{"id", &v.ID}, {"lens", &v.Lens}, {"rev", &v.Rev}, {"verdict", &v.Verdict}} {
-			s, isStr := get(m, f.key).(string)
+		}{{"id", &v.ID}, {"lens", &v.Lens}, {"rev", &v.Rev}, {"q", &v.Q}, {"verdict", &v.Verdict}} {
+			s, isStr := m.Value(f.key).(string)
 			if !isStr || strings.TrimSpace(s) == "" {
 				return nil, errs.InvalidReply(fmt.Sprintf("verdicts[%d].%s is missing or not a non-empty string", i, f.key))
 			}
@@ -244,11 +248,6 @@ func parseReply(data []byte) ([]integrity.LensVerdict, error) {
 		out = append(out, v)
 	}
 	return out, nil
-}
-
-func get(m *omap.Map, k string) any {
-	v, _ := m.Get(k)
-	return v
 }
 
 // reviewRecord is `khub review --record`: check the whole reply, then append
@@ -321,7 +320,7 @@ func reviewRecord(cmd *cobra.Command, ws, source, by string, dryRun bool, format
 			lens, _ := a.Event.Get("lens")
 			verdict, _ := a.Event.Get("verdict")
 			fmt.Printf("%s %s on %s/%s lens %s (rev %s)\n", verb, verdict, a.Node.Type, a.Node.Slug, lens,
-				get(a.Event, "rev"))
+				a.Event.Value("rev"))
 		}
 		if len(appended) == 0 {
 			fmt.Println("No verdicts to record")

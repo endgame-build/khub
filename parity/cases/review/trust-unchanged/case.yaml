@@ -8,7 +8,7 @@ steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
 - argv: ["add", "requirement", "--title", "Invoice totals", "--kind", "constraint"]
 - argv: ["review", "--record", "-", "--by", "human:ana"]
-  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "cf829f80c682", "verdict": "pass"}, {"id": "req-invoice-totals", "lens": "violation", "rev": "cf829f80c682", "verdict": "fail", "note": "Name what breaks."}]}'
+  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "cf829f80c682", "q": "651318ff2db7", "verdict": "pass"}, {"id": "req-invoice-totals", "lens": "violation", "rev": "cf829f80c682", "q": "6ede492164ea", "verdict": "fail", "note": "Name what breaks."}]}'
 - argv: ["verify", "req-invoice-totals", "--by", "human:ana"]
 - argv: ["query", "--type", "requirement"]
 - argv: ["edit", "req-invoice-totals", "--body", "An order holds at most 500 lines.\n"]

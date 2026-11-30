@@ -6,9 +6,9 @@ steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
 - argv: ["add", "requirement", "--title", "Invoice totals", "--kind", "non-functional"]
 - argv: ["review", "--record", "-", "--by", "human:ana", "--dry-run"]
-  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "15dfd18b9df0", "verdict": "pass"}]}'
+  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "15dfd18b9df0", "q": "651318ff2db7", "verdict": "pass"}]}'
 - argv: ["review", "--record", "-", "--by", "human:ana"]
-  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "15dfd18b9df0", "verdict": "pass"}, {"id": "requirement/req-invoice-totals", "lens": "testable", "rev": "15dfd18b9df0", "verdict": "pass", "note": "An outside reader can tell."}]}'
+  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "15dfd18b9df0", "q": "651318ff2db7", "verdict": "pass"}, {"id": "requirement/req-invoice-totals", "lens": "testable", "rev": "15dfd18b9df0", "q": "00464b128ef4", "verdict": "pass", "note": "An outside reader can tell."}]}'
 - argv: ["review", "--changed", "knowledge/requirements/req-invoice-totals.md"]
 - sh: "perl -pi -e 's/Does the body state exactly one thing\\?/Does the body state one thing only?/' .khub/templates/requirement.yaml && grep -q 'one thing only' .khub/templates/requirement.yaml"
 - argv: ["review", "--changed", "knowledge/requirements/req-invoice-totals.md"]

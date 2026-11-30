@@ -7,7 +7,7 @@ steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
 - argv: ["add", "requirement", "--title", "Invoice totals", "--kind", "non-functional"]
 - argv: ["review", "--record", "-", "--by", "human:ana"]
-  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "measurable", "rev": "15dfd18b9df0", "verdict": "fail", "note": "No number: say the bound and where it is measured."}]}'
+  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "measurable", "rev": "15dfd18b9df0", "q": "7795032b7267", "verdict": "fail", "note": "No number: say the bound and where it is measured."}]}'
 - argv: ["check"]
 - argv: ["check", "--require-lenses"]
 - argv: ["check", "--require-lenses", "--changed", "knowledge/requirements/req-invoice-totals.md", "README.md"]

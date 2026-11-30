@@ -74,15 +74,15 @@ func AppendLensEvents(root string, dryRun bool,
 					return nil, errs.NoReviewList(ev.Node.Type)
 				}
 				path := entityPath(root, idx, ev.Node)
-				before, err := canon.ReadTextIn(root, path)
-				if err != nil {
-					return nil, err
-				}
 				original, err := fsio.ReadFile(root, path)
 				if err != nil {
 					return nil, err
 				}
-				meta, body, err := readDoc(root, path)
+				before, err := canon.ReadTextIn(root, path)
+				if err != nil {
+					return nil, err
+				}
+				meta, body, err := parseDoc(path, before)
 				if err != nil {
 					return nil, err
 				}
@@ -115,10 +115,14 @@ func AppendLensEvents(root string, dryRun bool,
 		}
 		for i, f := range files {
 			if err := fsio.AtomicWriteIn(root, f.path, []byte(texts[i])); err != nil {
+				var left []string
 				for _, done := range files[:i] {
 					if rerr := fsio.AtomicWriteIn(root, done.path, done.original); rerr != nil {
-						return nil, rerr
+						left = append(left, relTo(root, done.path))
 					}
+				}
+				if len(left) > 0 {
+					return nil, errs.ReviewWriteFailed(relTo(root, f.path), err.Error(), left)
 				}
 				return nil, err
 			}

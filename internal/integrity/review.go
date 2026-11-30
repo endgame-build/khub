@@ -122,43 +122,38 @@ func lensTemplates(root string, resolved *schema.ResolvedSchema) map[string]*tem
 	return out
 }
 
-// lensStates reads each lens's state from the entity's lens events: the last
-// event for the lens code decides. pass or fail when its verdict is that and
-// both its `rev` and its `q` match now; stale when an event exists but either
-// differs; unreviewed when there is none. An event whose verdict is neither
-// pass nor fail is no verdict and is skipped.
+// lensStates reads each lens's state from the entity's lens events. Of the
+// events for a lens whose `rev` and `q` both match now, the last in the list
+// decides: pass or fail. With none matching, stale when the lens has any
+// event, unreviewed when it has none. An event whose verdict is neither pass
+// nor fail, or that is not WellFormed (a bad `by` or `at`), is no verdict.
 func lensStates(lenses []template.LensView, meta *omap.Map, rev string) []LensState {
-	last := map[string]*omap.Map{}
+	byLens := map[string][]*omap.Map{}
 	for _, e := range trust.Events(meta) {
-		code, isStr := get(e, "lens").(string)
-		if !isStr {
-			continue
+		code, isStr := e.Value("lens").(string)
+		verdict, _ := e.Value("verdict").(string)
+		if isStr && (verdict == VerdictPass || verdict == VerdictFail) && trust.WellFormed(e) {
+			byLens[code] = append(byLens[code], e)
 		}
-		if v, _ := get(e, "verdict").(string); v != VerdictPass && v != VerdictFail {
-			continue
-		}
-		last[code] = e
 	}
 	out := make([]LensState, 0, len(lenses))
 	for _, l := range lenses {
 		q := LensQ(l.Instruction)
+		events := byLens[l.Code]
 		state := LensUnreviewed
-		if e, has := last[l.Code]; has {
+		if len(events) > 0 {
 			state = LensStale
-			if r, _ := get(e, "rev").(string); r == rev {
-				if eq, _ := get(e, "q").(string); eq == q {
-					state, _ = get(e, "verdict").(string)
-				}
+		}
+		for i := len(events) - 1; i >= 0; i-- {
+			e := events[i]
+			if e.Value("rev") == rev && e.Value("q") == q {
+				state, _ = e.Value("verdict").(string)
+				break
 			}
 		}
 		out = append(out, LensState{LensView: l, Q: q, State: state})
 	}
 	return out
-}
-
-func get(m *omap.Map, k string) any {
-	v, _ := m.Get(k)
-	return v
 }
 
 // lensTarget is one node's review target over a scan with bodies.
@@ -189,34 +184,39 @@ func skippablePath(err error) bool {
 }
 
 // changedNodes resolves the `--changed` paths as `get --path` does, over the
-// unfiltered scan, and keeps the entities among valid: the nodes in sorted
-// order, each once, and the paths that named none, in argument order. A stray
-// is no entity. Any other refusal (`unsafe_path`, an OS error) is returned.
-func changedNodes(root, base string, scanned, valid *index.Index, paths []string) ([]index.Node, []string, error) {
+// unfiltered scan, and keeps the entities among valid. Each path, in argument
+// order, maps to its node, or to the zero Node when it names no entity (a
+// stray is none). Any other refusal (`unsafe_path`, an OS error) is returned.
+func changedNodes(root, base string, scanned, valid *index.Index, paths []string) ([]index.Node, error) {
 	resolve := entity.PathResolver(root, base, scanned)
-	seen := map[index.Node]bool{}
-	var nodes []index.Node
-	skipped := []string{}
-	for _, p := range paths {
+	out := make([]index.Node, len(paths))
+	for i, p := range paths {
 		node, err := resolve(p)
 		if err != nil {
 			if skippablePath(err) {
-				skipped = append(skipped, p)
 				continue
 			}
-			return nil, nil, err
+			return nil, err
 		}
-		if !valid.Nodes[node] {
-			skipped = append(skipped, p)
-			continue
+		if valid.Nodes[node] {
+			out[i] = node
 		}
-		if !seen[node] {
-			seen[node] = true
-			nodes = append(nodes, node)
+	}
+	return out, nil
+}
+
+// uniqueNodes is the nodes of changedNodes' result in sorted order, each once.
+func uniqueNodes(byPath []index.Node) []index.Node {
+	seen := map[index.Node]bool{}
+	var nodes []index.Node
+	for _, n := range byPath {
+		if n != (index.Node{}) && !seen[n] {
+			seen[n] = true
+			nodes = append(nodes, n)
 		}
 	}
 	index.SortNodes(nodes)
-	return nodes, skipped, nil
+	return nodes
 }
 
 // Review is `khub review`'s read. Without changed (nil), every active entity
@@ -248,29 +248,20 @@ func Review(root, base string, changed []string) (*ReviewReport, error) {
 		}
 		return report, nil
 	}
-	nodes, skipped, err := changedNodes(root, base, scanned, valid, changed)
+	byPath, err := changedNodes(root, base, scanned, valid, changed)
 	if err != nil {
 		return nil, err
 	}
-	report.Skipped = skipped
-	lensless := map[index.Node]bool{}
-	for _, node := range nodes {
+	hasLens := map[index.Node]bool{}
+	for _, node := range uniqueNodes(byPath) {
 		if t := lensTarget(resolved, valid, templates, node); len(t.Lenses) > 0 {
 			report.Targets = append(report.Targets, t)
-		} else {
-			lensless[node] = true
+			hasLens[node] = true
 		}
 	}
-	// A path whose entity has no lens to answer is skipped too, in argument
-	// order with the others.
-	if len(lensless) > 0 {
-		resolve := entity.PathResolver(root, base, scanned)
-		report.Skipped = report.Skipped[:0]
-		for _, p := range changed {
-			node, err := resolve(p)
-			if err != nil || !valid.Nodes[node] || lensless[node] {
-				report.Skipped = append(report.Skipped, p)
-			}
+	for i, node := range byPath {
+		if !hasLens[node] {
+			report.Skipped = append(report.Skipped, changed[i])
 		}
 	}
 	return report, nil
@@ -278,17 +269,25 @@ func Review(root, base string, changed []string) (*ReviewReport, error) {
 
 // lensFindings is the `lenses` bucket: every applicable lens not in state
 // pass, over the active entities, or only those stored at changed when it is
-// not nil.
+// not nil. skipped is the changed paths that name no entity, in argument
+// order.
 func lensFindings(root, base string, resolved *schema.ResolvedSchema, scanned, valid *index.Index,
-	templates map[string]*template.BodyTemplate, changed []string) ([]LensFinding, error) {
+	templates map[string]*template.BodyTemplate, changed []string) (out []LensFinding, skipped []string, err error) {
 	nodes := sortedNodes(valid)
+	skipped = []string{}
 	if changed != nil {
-		var err error
-		if nodes, _, err = changedNodes(root, base, scanned, valid, changed); err != nil {
-			return nil, err
+		byPath, err := changedNodes(root, base, scanned, valid, changed)
+		if err != nil {
+			return nil, nil, err
+		}
+		nodes = uniqueNodes(byPath)
+		for i, node := range byPath {
+			if node == (index.Node{}) {
+				skipped = append(skipped, changed[i])
+			}
 		}
 	}
-	out := []LensFinding{}
+	out = []LensFinding{}
 	for _, node := range nodes {
 		rtype, _ := resolved.Types.Get(node.Type)
 		if rtype.IsDraft(valid.Meta[node]) {
@@ -300,37 +299,45 @@ func lensFindings(root, base string, resolved *schema.ResolvedSchema, scanned, v
 			}
 		}
 	}
-	return out, nil
+	return out, skipped, nil
 }
 
 // LensVerdict is one verdict of a reply, as `khub review --record` reads it.
-// Index is its position in the reply's list. PlanLensVerdicts fills Node, Q
-// (the lens's question hash now) and the type's review list check.
+// Index is its position in the reply's list; Rev and Q are the content
+// revision and question hash the reviewer saw. PlanLensVerdicts fills Node.
 type LensVerdict struct {
-	Index                  int
-	ID, Lens, Rev, Verdict string
-	Note                   string
-	HasNote                bool
-	Node                   index.Node
-	Q                      string
+	Index                     int
+	ID, Lens, Rev, Q, Verdict string
+	Note                      string
+	HasNote                   bool
+	Node                      index.Node
 }
 
 // PlanLensVerdicts checks a reply against the workspace, all or nothing: each
-// verdict's id must resolve, its lens must apply to the entity now, its
-// verdict must be pass or fail (a fail with a note), and its rev must be the
-// current content revision. The first verdict that fails a check refuses the
-// whole batch. On success each verdict carries its node, the lens's current
-// question hash and the current rev. The caller holds the lock and scanned
-// idx under it.
+// verdict's id must resolve, its lens must apply to the entity now, its rev
+// and q must be the current content revision and question hash, and no two
+// verdicts may answer one lens of one entity. The first verdict that fails a
+// check refuses the whole batch. On success each verdict carries its node.
+// The caller holds the lock and scanned idx under it.
 func PlanLensVerdicts(root string, resolved *schema.ResolvedSchema, idx *index.Index, verdicts []LensVerdict) error {
 	valid := index.Filter(idx, index.StrayNodes(idx))
 	templates := lensTemplates(root, resolved)
+	type key struct {
+		node index.Node
+		lens string
+	}
+	first := map[key]int{}
 	for i := range verdicts {
 		v := &verdicts[i]
 		node, err := entity.ResolveID(valid, v.ID)
 		if err != nil {
+			var located *errs.Located
+			if errors.As(err, &located) {
+				return errs.InVerdict(v.Index, located)
+			}
 			return err
 		}
+		id := node.Type + "/" + node.Slug
 		rtype, _ := resolved.Types.Get(node.Type)
 		meta, body := valid.Meta[node], valid.Body[node]
 		lenses := applicableLenses(rtype, templates[node.Type], meta)
@@ -340,13 +347,19 @@ func PlanLensVerdicts(root string, resolved *schema.ResolvedSchema, idx *index.I
 			for j, l := range lenses {
 				codes[j] = l.Code
 			}
-			return errs.LensNotApplicable(v.Index, v.Lens, node.Type+"/"+node.Slug, codes)
+			return errs.LensNotApplicable(v.Index, v.Lens, id, codes)
 		}
-		rev := trust.Rev(rtype, meta, body)
-		if v.Rev != rev {
-			return errs.StaleReply(v.Index, node.Type+"/"+node.Slug, v.Rev, rev)
+		if seen, dup := first[key{node, v.Lens}]; dup {
+			return errs.DuplicateVerdict(v.Index, seen, id, v.Lens)
 		}
-		v.Node, v.Q = node, LensQ(lenses[at].Instruction)
+		first[key{node, v.Lens}] = v.Index
+		if rev := trust.Rev(rtype, meta, body); v.Rev != rev {
+			return errs.StaleReply(v.Index, id, v.Rev, rev)
+		}
+		if q := LensQ(lenses[at].Instruction); v.Q != q {
+			return errs.StaleQuestion(v.Index, id, v.Lens, v.Q, q)
+		}
+		v.Node = node
 	}
 	return nil
 }
