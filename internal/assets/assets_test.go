@@ -37,3 +37,16 @@ func TestCytoscapeIsSubstantialAndOffline(t *testing.T) {
 		}
 	}
 }
+
+// The diagram library runs in a frame whose CSP allows scripts from this origin
+// only, so the bundle must not build code from strings.
+func TestMermaidIsCSPSafe(t *testing.T) {
+	if len(MermaidJS) < 1_000_000 || !strings.HasSuffix(strings.TrimSpace(MermaidJS), `.default;`) {
+		t.Fatalf("embedded mermaid is not the expected bundle (%d bytes)", len(MermaidJS))
+	}
+	for _, banned := range []string{"eval(", "new Function"} {
+		if strings.Contains(MermaidJS, banned) {
+			t.Errorf("mermaid bundle contains %q", banned)
+		}
+	}
+}

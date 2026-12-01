@@ -69,3 +69,17 @@ test('an unknown kind keeps its children, a childless one is dropped', () => {
   assert.equal(out.length, 1);
   assert.deepEqual(out[0].children, ['kept']);
 });
+
+test('a mermaid block is a framed diagram with its source beside it, handed to the drawer', () => {
+  const seen = [];
+  const hd = Object.assign({}, h, { diagram(frame, text, fig) { seen.push([frame.tag, text, fig.tag]); } });
+  const [fig] = renderBlocks([{ k: 'mermaid', text: 'graph TD; A-->B;\n' }], hd);
+  assert.equal(fig.tag, 'figure');
+  const frame = fig.children[0];
+  assert.equal(frame.tag, 'iframe');
+  assert.equal(frame.attrs.src, '/static/diagram.html');
+  assert.equal(frame.attrs.sandbox, 'allow-scripts');
+  assert.deepEqual(seen, [['iframe', 'graph TD; A-->B;\n', 'figure']]);
+  // The source is in the page as text, under a details element.
+  assert.equal(serialize([fig.children[2]]), '<details><summary>Diagram source</summary><pre><code>graph TD; A-->B;\n</code></pre></details>');
+});

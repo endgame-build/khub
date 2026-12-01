@@ -137,6 +137,43 @@ func TestPageCarriesCSP(t *testing.T) {
 	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Error("page missing nosniff")
 	}
+	if !strings.Contains(csp, "frame-src 'self'") {
+		t.Errorf("page CSP = %q, want frame-src 'self' for the diagram frame", csp)
+	}
+}
+
+// The diagram frame is the one document that gets a policy of its own: a
+// sandbox with no allow-same-origin (an opaque origin, cut off from the page),
+// scripts from this origin only, and no network.
+func TestDiagramFrameIsSandboxed(t *testing.T) {
+	srv := httptest.NewServer(Handler(t.TempDir(), nil))
+	defer srv.Close()
+	for _, name := range []string{"diagram.html", "diagram.js", "mermaid.min.js"} {
+		resp, err := http.Get(srv.URL + "/static/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET /static/%s = %d", name, resp.StatusCode)
+		}
+	}
+	resp, err := http.Get(srv.URL + "/static/diagram.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	csp := resp.Header.Get("Content-Security-Policy")
+	for _, want := range []string{"sandbox allow-scripts;", "default-src 'none'", "script-src 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("diagram CSP = %q, missing %q", csp, want)
+		}
+	}
+	for _, bad := range []string{"allow-same-origin", "unsafe-eval", "connect-src"} {
+		if strings.Contains(csp, bad) {
+			t.Errorf("diagram CSP = %q, must not carry %q", csp, bad)
+		}
+	}
 }
 
 // `khub serve --aspect` prints the URL with ?aspect=, and the page reads it

@@ -39,6 +39,7 @@ command behaves as before, and the workspace format is unchanged, so no
   in state `pass`, that fails the gate; absent without the flag. A `--changed`
   path that names no entity is named on stderr; one that names a draft is
   not judged.
+- `khub serve`: a `mermaid` fence in an entity body is drawn as a diagram, with its source under it. The diagram is drawn in a sandboxed frame that cannot reach the page, and a source that does not parse shows why. The binary grows by the vendored mermaid bundle, about 3.5 MB.
 
 ### Changed
 

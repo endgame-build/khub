@@ -592,7 +592,7 @@ the `khub verify` command. The page asks for the reviewer's name the first time
 (one word, since `khub verify` refuses a name with a space) and keeps it in
 the browser's local storage; that and the tab's marks are all it keeps. Where a review no longer holds, the page shows the
 fields and body lines that changed since the version reviewed (more than 8 lines
-of the body fold), or says why git cannot tell. The body is rendered from a block tree the server parses: raw HTML
+of the body fold), or says why git cannot tell. The body is rendered from a block tree the server parses (a `mermaid` fence is drawn as a diagram in a sandboxed frame, its source one click below; a source that does not parse shows why): raw HTML
 and comments are shown as text, only `http`, `https` and `mailto` links are
 kept, a relative link to another entity's file becomes a link inside the page,
 and so does a word or code span that is exactly an entity's id, or a slug only
