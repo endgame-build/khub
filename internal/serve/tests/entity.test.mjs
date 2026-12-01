@@ -79,6 +79,8 @@ test('a mermaid block is a framed diagram with its source beside it, handed to t
   assert.equal(frame.tag, 'iframe');
   assert.equal(frame.attrs.src, '/static/diagram.html');
   assert.equal(frame.attrs.sandbox, 'allow-scripts');
+  // No Tab stop: a focused frame swallows the page's keys.
+  assert.equal(frame.attrs.tabindex, '-1');
   assert.deepEqual(seen, [['iframe', 'graph TD; A-->B;\n', 'figure']]);
   // The source is in the page as text, under a details element.
   assert.equal(serialize([fig.children[2]]), '<details><summary>Diagram source</summary><pre><code>graph TD; A-->B;\n</code></pre></details>');

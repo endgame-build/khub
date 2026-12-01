@@ -10,7 +10,12 @@
 var out = document.getElementById('out');
 var current = null;
 
-mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral' });
+// Past maxTextSize mermaid draws a picture of its refusal instead of throwing,
+// and on a failed render it draws its own error picture; suppressErrorRendering
+// makes the second throw, and draw checks the first, so either reaches the page
+// as a reason beside the source.
+var MAX_TEXT = 50000;
+mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', maxTextSize: MAX_TEXT, suppressErrorRendering: true });
 
 // why is a parse failure in a line or two: where it failed and what was expected.
 function why(e) {
@@ -26,6 +31,10 @@ function height() {
 
 async function draw(id, text) {
   current = id;
+  if (text.length > MAX_TEXT) {
+    tell({ id: id, error: 'the source is longer than ' + MAX_TEXT + ' characters.' });
+    return;
+  }
   try {
     await mermaid.parse(text);
   } catch (e) {

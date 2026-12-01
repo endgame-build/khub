@@ -47,7 +47,11 @@ function renderBlock(b, h) {
       // The source is always in the page, under the picture; the frame draws
       // the picture and nothing in it can reach the page.
       var fig = h.el('figure', { class: 'diagram' });
-      var frame = h.el('iframe', { class: 'diagram-frame', src: '/static/diagram.html', sandbox: 'allow-scripts', title: 'Diagram', loading: 'lazy' });
+      // The picture takes no pointer and no Tab stop: a frame with focus keeps
+      // every key from the page's shortcuts, and leaving it raises the
+      // window's focus event, which reads the workspace again. Under the
+      // strict level a diagram has nothing to click, and the source is below.
+      var frame = h.el('iframe', { class: 'diagram-frame', src: '/static/diagram.html', sandbox: 'allow-scripts', title: 'Diagram', loading: 'lazy', tabindex: '-1' });
       var why = h.el('p', { class: 'diagram-error hint', hidden: true });
       var src = h.el('details', { class: 'diagram-src' });
       h.append(src, h.el('summary', null, 'Diagram source'));

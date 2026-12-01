@@ -521,17 +521,24 @@ func TestUIScriptsAreExternal(t *testing.T) {
 	// Every <script> must carry a src. An inline script would be blocked by
 	// script-src 'self' at runtime and silently do nothing, which is a much
 	// worse way to find out than a red test.
-	body, err := uiFS.ReadFile("ui/index.html")
-	if err != nil {
-		t.Fatal(err)
+	// The framed diagram document runs under the same script policy.
+	pages, err := fs.Glob(uiFS, "ui/*.html")
+	if err != nil || len(pages) < 2 {
+		t.Fatalf("expected the page and the diagram frame, got %v (%v)", pages, err)
 	}
-	for _, tag := range strings.Split(string(body), "<script")[1:] {
-		open := strings.SplitN(tag, ">", 2)
-		if len(open) < 2 {
-			t.Fatalf("unterminated <script tag: %.40s", tag)
+	for _, page := range pages {
+		body, err := uiFS.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !strings.Contains(open[0], "src=") {
-			t.Errorf("inline <script%s> — the CSP forbids it; move it to a file under ui/", open[0])
+		for _, tag := range strings.Split(string(body), "<script")[1:] {
+			open := strings.SplitN(tag, ">", 2)
+			if len(open) < 2 {
+				t.Fatalf("%s: unterminated <script tag: %.40s", page, tag)
+			}
+			if !strings.Contains(open[0], "src=") {
+				t.Errorf("%s: inline <script%s> — the CSP forbids it; move it to a file under ui/", page, open[0])
+			}
 		}
 	}
 }

@@ -146,6 +146,15 @@ answer.
   `http`/`https`/`mailto` hrefs survive. That is what keeps
   `TestUIHasNoMarkupSinks` satisfiable — do not add a renderer that needs a
   sink.
+- **A library that writes markup runs in the sandboxed frame, never in the
+  page.** A `mermaid` fence is drawn by `ui/diagram.html`, the one document the
+  page may frame (`frame-src 'self'`), served with a policy of its own
+  (`diagramCSP` in `serve.go`): `sandbox allow-scripts` with no
+  `allow-same-origin`, so the frame has an opaque origin and cannot read the
+  page, its storage or its API, and no `connect-src`, so it reaches nothing.
+  The page hands it the source by message and takes back a height or a reason
+  (`ui/diagrams.js`); the source stays in the page as text. Mermaid loads only
+  there and must not build code from strings (`TestMermaidIsCSPSafe`).
 - **Read-only is structural.** Every method but GET and HEAD is rejected
   before routing. A write endpoint would make three things mandatory: a
   per-run token in the URL, an `Origin` check, and harness coverage of the
