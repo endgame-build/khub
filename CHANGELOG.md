@@ -4,6 +4,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.37.0] — 2026-12-03
+
 Teams use a khub workspace as the knowledge harness of coding agents, and
 templates already carry review questions (lenses) that khub printed but never
 recorded an answer to. `khub review` asks every open lens of the entities a
