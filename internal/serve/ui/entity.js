@@ -8,6 +8,7 @@ import * as marks from './marks.js';
 import { el, fill, tn } from './dom.js';
 import { same, markerTags, trustTag, notice, copyButton, entityLink, opensBeside, skeleton, problem, when, plural, num, MARKERS, markerName } from './widgets.js';
 import { renderBlocks, shallowest } from './blocks.js';
+import { drawDiagram } from './diagrams.js';
 import { words, step } from './listmodel.js';
 import { format, entityRoute } from './route.js';
 import { word } from './shell.js';
@@ -326,7 +327,7 @@ function body(e, ctx, compact, lede) {
   // document only through textContent and text nodes.
   var blocks = renderBlocks(tree, {
     link: function (a, id) { opensBeside(a, id, ctx); },
-    el: el, text: tn, shift: top,
+    el: el, text: tn, shift: top, diagram: drawDiagram,
     append: function (parent, child) { parent.appendChild(child); },
     entityHref: function (id) { return format(entityRoute(id)); }
   });

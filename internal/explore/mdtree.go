@@ -20,7 +20,7 @@ import (
 // at the same choke point as every other string on the page.
 //
 // Kinds: p, h, ul, ol, li, pre, quote, hr, text, em, strong, code, a, br,
-// comment.
+// comment, mermaid.
 
 // md is the CommonMark parser: no extensions, no HTML rendering — only the
 // AST is used.
@@ -117,6 +117,11 @@ func (w *treeWriter) block(n ast.Node) *omap.Map {
 	case *ast.ThematicBreak:
 		return block("hr")
 	case *ast.FencedCodeBlock:
+		// A mermaid fence is a diagram the page draws in its sandboxed frame;
+		// its source is still the block's text, so nothing about it is markup.
+		if string(v.Language(w.src)) == "mermaid" {
+			return textBlock("mermaid", w.lines(v.Lines()))
+		}
 		return textBlock("pre", w.lines(v.Lines()))
 	case *ast.CodeBlock:
 		return textBlock("pre", w.lines(v.Lines()))
