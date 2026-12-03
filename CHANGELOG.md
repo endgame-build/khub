@@ -4,6 +4,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.37.0] — 2026-12-03
+
 Teams use a khub workspace as the knowledge harness of coding agents, and
 templates already carry review questions (lenses) that khub printed but never
 recorded an answer to. `khub review` asks every open lens of the entities a
@@ -43,6 +45,8 @@ command behaves as before, and the workspace format is unchanged, so no
   with its source one click below. The diagram is drawn in a sandboxed frame
   that cannot reach the page, and a source that does not parse or is too long
   shows why. The binary grows by the vendored mermaid bundle, about 3.5 MB.
+- The plugin (0.1.13) ships the `khub` skill that tells an agent when to
+  record lens verdicts with `khub review`.
 
 ### Changed
 
