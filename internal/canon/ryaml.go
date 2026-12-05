@@ -357,6 +357,17 @@ func resolvesAsOtherType(s string) bool {
 	return false
 }
 
+// resolves11AsOtherType reports a string YAML 1.1 would read as something
+// else: `yes`, `no`, `on`, `off`, a sexagesimal such as `1:30`, a 1.1 octal.
+// Deviation from ruamel, which quotes by its 1.2 resolvers alone and writes
+// such a string plain: khub's own scan altitude (Mode11) and every PyYAML
+// reader would read it back as a bool or a number, and OKF 0.3 §4 asks a
+// producer to quote a value that looks like a number or a boolean.
+func resolves11AsOtherType(s string) bool {
+	_, isStr := ResolvePlainScalarMode(s, Mode11).(string)
+	return !isStr
+}
+
 // --- style choice (ruamel choose_scalar_style, event.style == None) ----------
 
 func (e *emitter) writeScalarStr(s string, indent int, split, keyContext bool) {
@@ -377,7 +388,7 @@ func (e *emitter) writeScalarStr(s string, indent int, split, keyContext bool) {
 }
 
 func chooseStyle(s string, a analysis, keyContext bool) string {
-	implicitStr := !a.empty && !resolvesAsOtherType(s)
+	implicitStr := !a.empty && !resolvesAsOtherType(s) && !resolves11AsOtherType(s)
 	if implicitStr {
 		if (!keyContext || (!a.empty && !a.multiline)) && a.allowBlockPlain {
 			return "plain"

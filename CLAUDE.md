@@ -172,7 +172,8 @@ resolution split. This is a property of **khub's file format**, not a leftover o
 the Python implementation: entities must stay diff-stable for git and readable by
 anything else that touches them. It deviates where ruamel would corrupt a value:
 a plain scalar never breaks after a run of spaces, a simple key never wraps,
-and a value holding NEL, LS or PS is double-quoted rather than single-quoted.
+a value holding NEL, LS or PS is double-quoted rather than single-quoted, and
+a string YAML 1.1 reads as another type (`yes`, `1:30`) is quoted.
 
 `parity/yamlgate` is the standing regression for it (`go run ./parity/yamlgate
 parity/corpus`), and `parity/tools/gen_*_cases.py` regenerate its corpora.

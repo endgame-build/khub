@@ -54,6 +54,15 @@ khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-f
   it. `init`, `upgrade` and `export --okf` stamp `0.3` too, so an upgrade
   rewrites the stamp once. A `khub` before 0.38.0 would stamp `0.2` back.
 
+### Fixed
+
+- **A string YAML 1.1 reads as another type is written quoted (OKF 0.3 §4).**
+  `khub add client --name yes --industry 1:30` wrote `name: yes` and
+  `industry: 1:30`, which khub's own scan, and any PyYAML reader, read back as
+  `true` and `90`. They are now written `'yes'` and `'1:30'`, and the same holds
+  for `no`, `on`, `off` and 1.1 octals like `017`. A plain value already on disk
+  keeps its bytes until it is edited.
+
 ## [0.37.0] — 2026-12-03
 
 Teams use a khub workspace as the knowledge harness of coding agents, and

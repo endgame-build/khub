@@ -305,7 +305,8 @@ func TestSpliceNoChangeIsByteIdentical(t *testing.T) {
 // Every scalar renders through the same emitter a whole-document re-emit uses,
 // so a spliced value quotes and folds identically — and the comment holds its
 // column (`#` at 0-based 12 in the seed) until the value overruns it.
-// `yes` stays plain: ruamel resolves YAML 1.2, where yes is a string.
+// `yes` is quoted: YAML 1.1 (khub's scan altitude, PyYAML) reads it as a
+// bool, so khub quotes it where ruamel, resolving 1.2 alone, would not.
 func TestSpliceRendersScalarsThroughTheEmitter(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -317,7 +318,8 @@ func TestSpliceRendersScalarsThroughTheEmitter(t *testing.T) {
 		{"float", 1.5, "flag: 1.5   # c\n"},
 		{"date", Date{ISO: "2026-08-15"}, "flag: 2026-08-15 # c\n"},
 		{"null", nil, "flag: null  # c\n"},
-		{"quoted", "yes", "flag: yes   # c\n"},
+		{"quoted", "yes", "flag: 'yes' # c\n"},
+		{"sexagesimal", "1:30", "flag: '1:30' # c\n"},
 		{"double", "'quoted'", "flag: \"'quoted'\" # c\n"},
 		{"empty", "", "flag: ''    # c\n"},
 	} {

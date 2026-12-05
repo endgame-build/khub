@@ -3,14 +3,16 @@
 Standalone dev tools that regenerate corpora. They run only when you extend a
 corpus — never on a build, test, or release path. khub itself needs no Python.
 
-Run them with whatever Python you have. Two need `ruamel.yaml`; a throwaway
-environment is the easiest way to get it, e.g.
-`uv run --with ruamel.yaml python parity/tools/gen_emit_cases.py`, but
-`pip install ruamel.yaml` in any venv works identically.
+Run them with whatever Python you have. Two need `ruamel.yaml`, and
+`gen_emit_cases.py` also `pyyaml`; a throwaway environment is the easiest way
+to get them, e.g.
+`uv run --with ruamel.yaml==0.19.1 --with pyyaml==6.0.3 python parity/tools/gen_emit_cases.py`,
+but `pip install` in any venv works identically. Those are the versions the
+committed corpora were last generated with.
 
 | Tool | What it does | How to run |
 |---|---|---|
-| `gen_emit_cases.py` | Regenerates `parity/corpus/emit-cases.jsonl`, the T3 emitter differential | needs `ruamel.yaml` |
+| `gen_emit_cases.py` | Regenerates `parity/corpus/emit-cases.jsonl`, the T3 emitter differential, with khub's 1.1 quoting rule taught to ruamel | needs `ruamel.yaml` and `pyyaml` |
 | `gen_load_cases.py` | Regenerates the YAML 1.1-vs-1.2 scalar resolution corpus | needs `ruamel.yaml` |
 | `gen_json_cases.py` | Regenerates the JSON-dialect corpus | stdlib only |
 | `gen_mdparse_cases.py` | Regenerates the frontmatter-split corpus | stdlib only |
