@@ -18,6 +18,7 @@ import (
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/entity"
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/graph"
 	"github.com/endgame-build/khub/internal/index"
@@ -29,9 +30,9 @@ import (
 )
 
 // OKFVersion is the Open Knowledge Format version the generated index conforms
-// to; reindex stamps it in the root index's frontmatter, the one place OKF 0.2
-// allows frontmatter in an index.md (SPEC §8, §12).
-const OKFVersion = "0.2"
+// to; reindex stamps it in the root index's frontmatter, the bundle metadata
+// and the one place OKF allows frontmatter in an index.md (SPEC §8.1, §12).
+const OKFVersion = "0.3"
 
 // IndexName is the generated file's name.
 const IndexName = "index.md"
@@ -71,11 +72,20 @@ func Reindex(root string, dryRun bool) (*Result, error) {
 // not re-entrant, so calling Reindex there would block forever.
 func ReindexHeld(root string, dryRun bool) (*Result, error) { return reindex(root, dryRun) }
 func reindex(root string, dryRun bool) (*Result, error) {
-	content, count, malformed, err := buildIndexDoc(root, dryRun)
+	body, count, malformed, err := buildIndexDoc(root, dryRun)
 	if err != nil {
 		return nil, err
 	}
 	path := filepath.Join(root, IndexName)
+	front, err := frontFor(root, path)
+	if err != nil && !dryRun {
+		return nil, err
+	}
+	if err != nil {
+		// A preview stays lenient: frontmatter it cannot read previews as new.
+		front = freshFront
+	}
+	content := front + body
 	if dryRun {
 		// A preview stays lenient: an unreadable index.md diffs as empty.
 		cur, _ := readCurrent(root, path, content)
@@ -98,11 +108,16 @@ func reindex(root string, dryRun bool) (*Result, error) {
 // rather than call it stale: the `khub reindex` a stale verdict names would
 // refuse it too. Result.Stale is the verdict.
 func Check(root string) (*Result, error) {
-	content, count, _, err := buildIndexDoc(root, false)
+	body, count, _, err := buildIndexDoc(root, false)
 	if err != nil {
 		return nil, err
 	}
 	path := filepath.Join(root, IndexName)
+	front, err := frontFor(root, path)
+	if err != nil {
+		return nil, err
+	}
+	content := front + body
 	cur, err := readCurrent(root, path, content)
 	if err != nil {
 		return nil, err
@@ -147,8 +162,9 @@ func readCurrent(root, path, content string) (current, error) {
 // a check never reports a state the corrective reindex cannot fix. (Reading a
 // directory would otherwise surface as a path khub built wrong.)
 //
-// The file is khub's own output and is compared, never parsed, so canon's cap
-// on parsed documents does not apply. A large workspace writes an index past it.
+// The file is khub's own output and is compared; only its frontmatter is
+// parsed (RootFrontmatter), so canon's cap on parsed documents does not apply.
+// A large workspace writes an index past it.
 func readIndex(root, path string) (string, error) {
 	info, err := fsio.Stat(root, path)
 	if err != nil {
@@ -164,12 +180,70 @@ func readIndex(root, path string) (string, error) {
 	return canon.NormalizeNewlines(string(raw)), nil
 }
 
-// BuildIndexDoc is reindex.build_index_doc: the rendered OKF index.md and its
-// entity count, derived from the live graph. The prior index.md is never read
-// as input (derived-not-stored, PRJ-001).
+// freshFront is the frontmatter of a root index.md that has none.
+var freshFront = "---\nokf_version: '" + OKFVersion + "'\n---\n"
+
+// Front is the frontmatter a reindex of root would write for its root
+// index.md: the workspace's bundle metadata, okf_version stamped. export
+// carries it into the bundle it writes.
+func Front(root string) (string, error) { return frontFor(root, filepath.Join(root, IndexName)) }
+
+// frontFor is the frontmatter reindex writes: the root index.md's own, kept
+// (RootFrontmatter), or freshFront when the file is absent. A file it cannot
+// read, or frontmatter that does not parse, is an error.
+func frontFor(root, path string) (string, error) {
+	text, err := readIndex(root, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return freshFront, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return RootFrontmatter(text)
+}
+
+// RootFrontmatter is the frontmatter block of a regenerated root index.md:
+// the one existing holds, kept as written (OKF §8.1: a producer that
+// regenerates index.md keeps its bundle metadata), with okf_version set to
+// OKFVersion in place, or appended when absent. Text without a leading `---`
+// line has no frontmatter and gets freshFront. Frontmatter that does not
+// parse as a mapping, or is never closed, refuses as malformed_index.
+func RootFrontmatter(existing string) (string, error) {
+	text := strings.TrimPrefix(canon.NormalizeNewlines(existing), "\uFEFF")
+	first := strings.TrimLeft(text, "\n")
+	if line, _, _ := strings.Cut(first, "\n"); line != "---" {
+		return freshFront, nil
+	}
+	yamlText, _, err := canon.SplitFrontmatter(first)
+	if err != nil {
+		return "", errs.IndexFrontmatterMalformed(err.Error())
+	}
+	meta, nonMap, err := canon.LoadDocMap(yamlText, canon.Mode12)
+	if err != nil {
+		return "", errs.IndexFrontmatterMalformed(strings.SplitN(err.Error(), "\n", 2)[0])
+	}
+	if nonMap != nil {
+		return "", errs.IndexFrontmatterMalformed("it is not a mapping")
+	}
+	if meta.Len() == 0 {
+		return freshFront, nil
+	}
+	meta.Set("okf_version", OKFVersion)
+	block := canon.RenderMD(yamlText, "")
+	out, err := canon.SpliceDoc(block, meta, "", "md", canon.Mode12)
+	if errors.Is(err, canon.ErrNoSplice) {
+		out, err = canon.Render(meta, "", "md")
+	}
+	return out, err
+}
+
+// BuildIndexDoc is reindex.build_index_doc: the rendered OKF index.md body and
+// its entity count, derived from the live graph. The prior index.md is never
+// read as input (derived-not-stored, PRJ-001); only its frontmatter is kept,
+// by reindex.
 func BuildIndexDoc(root string) (string, int, error) {
-	content, count, _, err := buildIndexDoc(root, false)
-	return content, count, err
+	body, count, _, err := buildIndexDoc(root, false)
+	return body, count, err
 }
 
 // buildIndexDoc derives the index. `preview` relaxes the malformed-scan
@@ -199,7 +273,7 @@ func buildIndexDoc(root string, preview bool) (string, int, []string, error) {
 	malformed := append([]string{}, scanned.Malformed...)
 	idx := index.Filter(scanned, index.StrayNodes(scanned)) // strays are not entities
 	g := graph.BuildGraph(idx)
-	return RenderIndex(root, resolved, idx, g), len(idx.Nodes), malformed, nil
+	return RenderBody(root, resolved, idx, g), len(idx.Nodes), malformed, nil
 }
 
 // Group is one section of the rendered index: a type and the slugs under it.
@@ -210,16 +284,15 @@ type Group struct {
 	Slugs []string
 }
 
-// RenderIndex is the OKF 0.2 root index (SPEC §8): frontmatter carrying only
-// okf_version, then one `# <type>` section per type with an entity, each entry
-// `* [Title](link) - description`. The description is the entity's own, and an
-// entry without one ends at the link. Resolved outbound edges follow an entry
-// as indented sub-bullets, so the entry line stays in §8's shape. An empty
-// workspace gets the frontmatter alone.
-func RenderIndex(
+// RenderBody is the body of the OKF root index (SPEC §8): one `# <type>`
+// section per type with an entity, each entry `* [Title](link) - description`.
+// The description is the entity's own, and an entry without one ends at the
+// link. Resolved outbound edges follow an entry as indented sub-bullets, so
+// the entry line stays in §8's shape. An empty workspace gets an empty body;
+// reindex puts the frontmatter above it.
+func RenderBody(
 	root string, resolved *schema.ResolvedSchema, idx *index.Index, g *graph.Graph,
 ) string {
-	front := "---\nokf_version: '" + OKFVersion + "'\n---\n"
 	var sections []string
 	for _, group := range GroupByType(idx.Nodes, resolved) {
 		lines := []string{"# " + group.Type, ""}
@@ -236,7 +309,7 @@ func RenderIndex(
 		}
 		sections = append(sections, strings.Join(lines, "\n")+"\n")
 	}
-	return front + strings.Join(sections, "\n")
+	return strings.Join(sections, "\n")
 }
 
 // Description is the entity's `description` on one line, Markdown-escaped

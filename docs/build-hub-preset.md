@@ -8,12 +8,12 @@ The preset is the source of truth for its schema. The tables between `GENERATED`
 
 <!-- BEGIN GENERATED summary -->
 
-Preset version **0.7.0**. 11 entity types, and 15 relation predicates: 12 declared by the preset and 3 from the base block. Computed inverses, never stored: `superseded`, `serves`, `consumed_by`.
+Preset version **0.7.0**. 11 entity types, and 15 relation predicates: 11 declared by the preset and 4 from the base block. Computed inverses, never stored: `superseded`, `serves`, `consumed_by`.
 
 Every type also carries the base block, which is embedded in the binary (`khub schema base` prints it):
 
 - **Base attributes**: `type`, `status`, `author`, `created`, `updated`, `title`, `description`, `resource`, `tags`, `aliases`, `generated`, `verified`, `stale_after`, `sources`, `usage_window`.
-- **Base edges**: `related` → any (many); `references` → any (many); `depends_on` → any (many, acyclic).
+- **Base edges**: `related` → any (many); `references` → any (many); `depends_on` → any (many, acyclic); `supersedes` → any (many, acyclic).
 
 <!-- END GENERATED summary -->
 
@@ -74,7 +74,7 @@ Every md type ships a body template; headings a type gained after it first shipp
 - **actor** (`knowledge/actors/`) — a human role. Title only; a persona is its body. Template: optional Goals, Permissions. Automated triggers are not actors: a scheduled or event-driven use case carries `trigger` instead of an actor called "System".
 - **use-case** (`knowledge/use-cases/`) — one goal one actor achieves, or a longer flow; the length lives in the body. A required `trigger` says whether a human, a schedule, an event or an external call starts it. Edges: `actor`, `capability`, and `served_by`, the components that serve it. Template follows facet's use-case block: Preconditions, Main flow, Alternative flows*, Exception flows*, Postconditions. Lenses: `actor` (when `trigger: human`, the flow names who performs it), `served` (every step in the main flow names a component that exists in `served_by`), `observable` (postconditions can be checked from outside).
 - **requirement** (`knowledge/requirements/`) — a rule the system must satisfy or never violate. A required `kind`, and an optional `enforcement`: what holds the rule up, and what breaks it silently. Edges: `capabilities`, `use_cases`, `realized_in`. Template: no headings, one statement, EARS-friendly. Lenses: `single`, `testable`, `measurable` (when non-functional), `violation` (when constraint), `realized`. `kind: constraint` and `kind: non-functional` absorb the old hub's boundary and quality-attribute; `kind: business-rule` absorbs facet's rules, whose type becomes a tag.
-- **adr** (`knowledge/decisions/`) — any decision record, product or technical: a choice made, rejected or revisited between real alternatives. A required `decision`. Edges: `supersedes`, an earlier adr, and `affects`, anything (the blast-radius query that earns the type). Dated id. Template: Context, Alternatives*, Decision, Consequences, Prevents*. Lenses: `alternatives`, `consequences`, `reversal`, `rule`, `proposed`.
+- **adr** (`knowledge/decisions/`) — any decision record, product or technical: a choice made, rejected or revisited between real alternatives. A required `decision`. Edges: `supersedes`, an earlier adr (the adr's own narrowing of the base `supersedes` every other type carries to any type), and `affects`, anything (the blast-radius query that earns the type). Dated id. Template: Context, Alternatives*, Decision, Consequences, Prevents*. Lenses: `alternatives`, `consequences`, `reversal`, `rule`, `proposed`.
 - **system** (`knowledge/systems/`) — a group of components with one owner and one boundary: C4's software system, Backstage's System. Title and `owner`. No stored edges of its own; `component.system` points at it, and a system's components are that edge walked inbound (`khub neighbors <sys> --in --predicate system`). A one-system workspace never creates one and loses nothing. A vendor is not a system: it has APIs, not components we can name, so it stays a component with `kind: external`.
 - **component** (`knowledge/components/`) — a part of the system that can break, be owned, or be swapped. A required `kind` (service, library or external), plus `stack`, `owner` (text, slug form), `lifecycle` and `tier`. Edges: `system`, `repo` (ours only; an external has no codebase), and `consumes`, the APIs it calls. Base `depends_on` carries component → component and component → external component, which is what makes *what breaks when this vendor changes* a graph walk. Template: optional Responsibilities, Interfaces, Operational notes. Lenses: `boundary`, `blast` (when external), `located` (when service or library), `owned` (an ownerless component is the gap a catalog exists to expose).
 - **api** (`knowledge/apis/`) — an interface a component promises: a required `kind`; its lifecycle is the base `status`. Edge: `provider` (required, so `check` catches an API nobody owns; a vendor API's provider is the external component). Consumers are the computed inverse of `component.consumes`. The machine spec (OpenAPI, AsyncAPI, a schema) stays a file linked via `resource`; policy prose (versioning, auth, idempotency) is the body. Template: optional Versioning, Auth, Idempotency. Lenses: `spec` (a stable API names its spec file), `consumed` (the consumers are in the graph).
@@ -103,6 +103,7 @@ Every stored edge points *up* the durability ladder and lives on the entity bein
 | `related` | every type | any | yes | no | no |  |
 | `references` | every type | any | yes | no | no |  |
 | `depends_on` | every type | any | yes | no | yes |  |
+| `supersedes` | every other type | any | yes | no | yes |  |
 
 <!-- END GENERATED relations -->
 

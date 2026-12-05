@@ -9,6 +9,7 @@ import (
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/schema"
 	"github.com/endgame-build/khub/internal/values"
+	"github.com/endgame-build/khub/internal/version"
 )
 
 func TestActorLadder(t *testing.T) {
@@ -16,7 +17,7 @@ func TestActorLadder(t *testing.T) {
 		{"human:ilya", "process:ci", "1", "human:ilya"},
 		{"", "process:ci", "1", "process:ci"},
 		{"", "", "1", "agent/claude-code"},
-		{"", "", "", "khub"},
+		{"", "", "", "khub/" + version.Version},
 	} {
 		t.Setenv("KHUB_ACTOR", c.env)
 		t.Setenv("CLAUDECODE", c.claude)

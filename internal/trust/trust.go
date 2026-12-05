@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/omap"
@@ -109,19 +110,45 @@ func NewestReview(meta *omap.Map) int {
 	return -1
 }
 
-// Live reports whether an event still holds for content at rev. An event
-// counts only when its `by` follows the actor convention and its `at` is an
-// OKF datetime. One carrying a `rev` (khub's extension) holds while it
-// matches. One without holds always, as OKF §5.3 reads every review.
-func Live(event *omap.Map, rev string) bool {
+// generatedAt reads the content's `generated.at`. has is false when there is
+// no `generated` or it carries no `at` (OKF §11.2: null, "" and an empty list
+// read as absent); ok is false when one is present but is no OKF timestamp.
+func generatedAt(meta *omap.Map) (at time.Time, has, ok bool) {
+	g, _ := meta.Value("generated").(*omap.Map)
+	if g == nil {
+		return time.Time{}, false, true
+	}
+	raw, _ := g.Get("at")
+	if !values.Present(raw) {
+		return time.Time{}, false, true
+	}
+	at, ok = values.OKFInstant(raw)
+	return at, true, ok
+}
+
+// current reports whether an event counts toward a tier (OKF §5.3). It must
+// be WellFormed, a `rev` it carries (khub's extension) must match the
+// content, and its `at` must be at or after `generated.at`: a review of the
+// content before its last meaningful change saw other content. An event is
+// current against a `generated` with no `at`; a `generated.at` that is no
+// timestamp leaves none current, since nothing shows the review came after.
+func current(event *omap.Map, rev string, genAt time.Time, hasGen, genOK bool) bool {
 	if !WellFormed(event) {
 		return false
 	}
 	if r, has := event.Get("rev"); has && r != nil {
-		s, _ := r.(string)
-		return s == rev
+		if s, _ := r.(string); s != rev {
+			return false
+		}
 	}
-	return true
+	if !hasGen {
+		return true
+	}
+	if !genOK {
+		return false
+	}
+	at, _ := values.OKFInstant(event.Value("at"))
+	return !at.Before(genAt)
 }
 
 // WellFormed reports whether an event can count at all: its `by` follows the
@@ -132,26 +159,29 @@ func WellFormed(event *omap.Map) bool {
 	return ValidActor(by) && ok
 }
 
-// actorConvention is OKF's actor shape: `human:<name>`, `process:<name>`, or a
+// actorConvention is OKF's actor shape (§7): `<scheme>:<id>` with a URI-style
+// scheme and a non-empty id (`human:ana`, `team:fpa`, `process:ci`), or a
 // producer token with an optional `/<version>` (`khub`, `agent/claude-code`).
-var actorConvention = regexp.MustCompile(`^(?:(?:human|process):\S+|[A-Za-z0-9][A-Za-z0-9._-]*(?:/\S+)?)$`)
+// Only `human:` makes a reviewer a person; every other scheme is non-human.
+var actorConvention = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:\S+|[A-Za-z0-9][A-Za-z0-9._-]*(?:/\S+)?)$`)
 
 // ValidActor reports whether an actor string follows the convention. validate
 // reports one that does not; a tier never counts it.
 func ValidActor(s string) bool { return actorConvention.MatchString(s) }
 
-// Tier is the entity's review tier from its live events: human when a live
-// event's `by` is `human:…`, machine when any other event is live, else
-// unverified. A lens verdict never counts (IsLensEvent).
+// Tier is the entity's review tier from its current events (OKF §5.3): human
+// when a current event's `by` is `human:…`, machine when any other event is
+// current, else unverified. A lens verdict never counts (IsLensEvent).
 func Tier(rtype *schema.ResolvedType, meta *omap.Map, body string) string {
 	events := Events(meta)
 	if len(events) == 0 {
 		return Unverified
 	}
 	rev := Rev(rtype, meta, body)
+	genAt, hasGen, genOK := generatedAt(meta)
 	tier := Unverified
 	for _, e := range events {
-		if IsLensEvent(e) || !Live(e, rev) {
+		if IsLensEvent(e) || !current(e, rev, genAt, hasGen, genOK) {
 			continue
 		}
 		if by, _ := e.Value("by").(string); strings.HasPrefix(by, "human:") {
@@ -162,24 +192,56 @@ func Tier(rtype *schema.ResolvedType, meta *omap.Map, body string) string {
 	return tier
 }
 
-// Superseded lists the indices of events whose recorded `rev` no longer
-// matches the content: a review of a version that has since changed. The
-// indices are into Events, lens verdicts included, and a lens verdict is never
-// one of them: its staleness is `khub review`'s state, not a superseded review.
-func Superseded(rtype *schema.ResolvedType, meta *omap.Map, body string) []int {
+// Why a review no longer counts.
+const (
+	// ReasonRev: the `rev` it recorded no longer matches the content.
+	ReasonRev = "rev"
+	// ReasonGenerated: its `at` is before the content's `generated.at`.
+	ReasonGenerated = "generated"
+)
+
+// Supersession is one review that saw an earlier version of the content:
+// Index is into Events, Reason one of ReasonRev and ReasonGenerated.
+type Supersession struct {
+	Index  int
+	Reason string
+}
+
+// Superseded lists the reviews that saw an earlier version of the content: a
+// recorded `rev` that no longer matches, or else an `at` before
+// `generated.at`. The indices are into Events, lens verdicts included, and a
+// lens verdict is never one of them: its staleness is `khub review`'s state,
+// not a superseded review. An event whose own `at`, or the content's
+// `generated.at`, is no timestamp is not listed; validate reports the value.
+func Superseded(rtype *schema.ResolvedType, meta *omap.Map, body string) []Supersession {
 	events := Events(meta)
 	if len(events) == 0 {
 		return nil
 	}
 	rev := Rev(rtype, meta, body)
-	var out []int
+	genAt, hasGen, genOK := generatedAt(meta)
+	var out []Supersession
 	for i, e := range events {
 		if IsLensEvent(e) {
 			continue
 		}
 		if r, has := e.Get("rev"); has && r != nil && r != rev {
-			out = append(out, i)
+			out = append(out, Supersession{i, ReasonRev})
+			continue
+		}
+		if at, ok := values.OKFInstant(e.Value("at")); ok && hasGen && genOK && at.Before(genAt) {
+			out = append(out, Supersession{i, ReasonGenerated})
 		}
 	}
 	return out
+}
+
+// SupersededAt reports whether the event at index i of Events is superseded.
+func SupersededAt(rtype *schema.ResolvedType, meta *omap.Map, body string, i int) bool {
+	for _, s := range Superseded(rtype, meta, body) {
+		if s.Index == i {
+			return true
+		}
+	}
+	return false
 }

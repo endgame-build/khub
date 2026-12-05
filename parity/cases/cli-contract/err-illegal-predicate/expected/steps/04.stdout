@@ -1,1 +1,1 @@
-{"error": {"code": "illegal_predicate", "message": "Predicate 'supersedes' is not legal for type 'requirement'", "field": "supersedes", "expected": ["related", "references", "depends_on", "capabilities", "use_cases", "realized_in"]}}
+{"error": {"code": "illegal_predicate", "message": "Predicate 'affects' is not legal for type 'requirement'", "field": "affects", "expected": ["related", "references", "depends_on", "supersedes", "capabilities", "use_cases", "realized_in"]}}

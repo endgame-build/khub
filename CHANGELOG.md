@@ -4,6 +4,99 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md),
+as producer and consumer. Entities khub wrote before are valid 0.3 and need no
+migration; a trust tier can only go down under the 0.3 reading. CI checks the
+bundles `khub export` writes with the OKF 0.3 reference checker
+(`validate.py --strict`) and cross-checks khub's trust against the reference
+parser.
+
+### Added
+
+- **A base `supersedes` relation on every type, for OKF 0.3's `superseded_by`
+  (§5.4).** It is stored on the replacement, `to: any`, many and acyclic, so
+  the graph keeps one forward edge and `khub history` walks it with no flag. A
+  type may redeclare it, as build-hub's adr does. validate reports a gap while
+  a superseded entity is not `status: deprecated`, since OKF reads it as
+  current until then; that covers a type's own `supersedes` too, so a
+  build-hub adr that replaced one still stable gains a gap.
+  `khub export --okf` writes `superseded_by: /<path>.md` on a deprecated
+  entity exactly one other supersedes, and
+  `khub import` turns a bundle's `superseded_by` into `supersedes` on the
+  replacement. Every type gains the relation in `schema`, so `schema` and
+  `viz` output count one more edge.
+- **`khub export --okf` carries bundle metadata and the ontology, and keeps
+  lens verdicts out of `verified`.** The bundle's root `index.md` keeps the
+  frontmatter of the workspace's own `index.md` (`title`, `license`, extension
+  keys, comments), `okf_version` stamped, and gains `x-khub-ontology:
+  /ontology.yaml`; the workspace's `.khub/ontology.yaml` is copied byte for
+  byte to `ontology.yaml` at the bundle root and listed in the JSON's new
+  `assets`. Frontmatter there that does not parse refuses as `malformed_index`.
+  Lens verdicts move from `verified` to `x-khub-lenses` in each concept, since
+  another OKF 0.3 reader would count them as reviews (§5.3); the workspace
+  keeps them in `verified`.
+
+### Changed
+
+- **Only a current review counts toward `trust` (OKF 0.3 §5.3).** A
+  `verified` event counts only when its `at` is at or after the entity's
+  `generated.at`, as well as matching its `rev` when it records one. An event
+  another tool wrote, with no `rev`, no longer holds forever: once the content
+  changes after it, it reads as no review. A tier can only go down under this
+  rule. `check`'s `superseded_verifications` rows gain `reason` (`rev` or
+  `generated`), and `rev` is null for an event that recorded none.
+- **Any `<scheme>:<id>` is an actor (OKF 0.3 §7).** `team:fpa` and other
+  schemes are accepted by `verify --by` and `review --record --by`, raise no
+  validate gap, and count toward the `machine` tier; only `human:` makes it
+  `human`.
+- **A date alone is an OKF timestamp (OKF 0.3 §5).** `generated.at`,
+  `verified[].at`, `stale_after`, a source's `last_modified` and the
+  `usage_window` bounds accept `YYYY-MM-DD`, quoted or a YAML date, meaning the
+  start of that day in UTC, and validate no longer reports it. khub still
+  writes a review as a date-time: `verify --at 2026-01-14` refuses as before.
+  `khub upgrade` no longer rewrites a date-only `stale_after`.
+- **A `stale_after` that does not parse is never fresh (OKF 0.3 §5.5).** It
+  counts as expired in `status`, `stale`, `check --stale` and `serve`, which
+  say `its stale_after does not parse`; a null or empty one is no date. A
+  past date-only `stale_after` now expires too.
+- **A `status` outside `draft | stable | deprecated` is not current (OKF 0.3
+  §5.4).** It was read as `stable`. It is now kept as written and read as
+  unpublished: `draft: true` in rows, outside `check`'s active set, and matched
+  as written by `query --status`. validate still reports it. A type that
+  redeclares `status` keeps its own values, which read as stable.
+- **`status` judges OKF 0.3 conformance (§11.1).** A `.md` file without
+  frontmatter or without a `type` is no concept and no longer breaks it, so a
+  `README.md` or a `docs/` page leaves `okf_conformant` true. A file breaks it
+  when its frontmatter does not parse as a mapping (a scalar, a list, YAML
+  that does not parse, a fence never closed), or when it is an `index.md` or
+  `log.md` out of shape. The root `index.md` may carry bundle metadata
+  (`title`, `description`, `license`, extension keys) beside `okf_version`.
+- **Link destinations are percent-encoded URI references (OKF 0.3 §6).** The
+  links `reindex`, `export` and `wire` write encode every byte outside the
+  RFC 3986 unreserved set and `/` (`my docs/a.md` is `my%20docs/a.md`), where
+  a path with a space or a parenthesis was wrapped in `<…>` before.
+- **`khub reindex` keeps the root `index.md` frontmatter and stamps OKF 0.3
+  (§8.1).** The frontmatter is the bundle's metadata: every key, comment and
+  quoting is kept, and `okf_version` is set to `'0.3'` in place (appended when
+  absent), where reindex used to rewrite it to `okf_version` alone. Frontmatter
+  that does not parse refuses as `malformed_index` (exit 2) under `reindex`
+  and `reindex --check`, instead of being dropped; `--dry-run` previews over
+  it. `init`, `upgrade` and `export --okf` stamp `0.3` too, so an upgrade
+  rewrites the stamp once. A `khub` before 0.38.0 would stamp `0.2` back.
+- **The default actor is `khub/<version>` (OKF 0.3 §7).** A write nothing
+  else names is stamped `generated.by: khub/0.38.0`, the `<producer>/<version>`
+  form OKF gives a tool, where it was a bare `khub`. `--by`, `KHUB_ACTOR` and
+  `agent/claude-code` under Claude Code still come first.
+
+### Fixed
+
+- **A string YAML 1.1 reads as another type is written quoted (OKF 0.3 §4).**
+  `khub add client --name yes --industry 1:30` wrote `name: yes` and
+  `industry: 1:30`, which khub's own scan, and any PyYAML reader, read back as
+  `true` and `90`. They are now written `'yes'` and `'1:30'`, and the same holds
+  for `no`, `on`, `off` and 1.1 octals like `017`. A plain value already on disk
+  keeps its bytes until it is edited.
+
 ## [0.37.0] — 2026-12-03
 
 Teams use a khub workspace as the knowledge harness of coding agents, and

@@ -1,0 +1,27 @@
+# What an OKF 0.3 bundle carries beyond the workspace copy. The client holds a
+# review and a lens verdict in `verified`; the bundle keeps the review there
+# and moves the verdict to `x-khub-lenses` (§5.3: every `verified` entry is a
+# review of the concept), spliced so the frontmatter comment stays. The
+# workspace's root index.md carries bundle metadata (`title`, `license`, a
+# comment); the bundle's root index.md keeps it, stamps okf_version and adds
+# `x-khub-ontology` naming `ontology.yaml`, the workspace's Ossie ontology
+# copied byte for byte and listed in `.khub-export`. Bundle bytes are shown by
+# copying files into fragment bodies and reading them raw.
+steps:
+- argv: ["init", "firm-ops", "hub", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: client\nname: Initech  # the client\ncreated: 2026-01-15\nverified:\n- {by: human:noor, at: 2026-01-16T00:00:00Z}\n- {by: human:ana, at: 2026-01-16T00:00:00Z, lens: single, verdict: pass, rev: 15dfd18b9df0, q: 651318ff2db7}\n---\nWe met Initech through a referral.\n' > hub/clients/initech.md
+    printf -- '---\n# what this bundle is\ntitle: Initech engagement\nlicense: CC-BY-4.0\nokf_version: '"'"'0.3'"'"'\n---\n' > hub/index.md
+- argv: ["-C", "hub", "reindex", "--format", "json"]
+- argv: ["-C", "hub", "export", "--okf", "bundle", "--format", "json"]
+- argv: ["-C", "hub", "export", "--okf", "bundle", "--force", "--format", "json"]
+- sh: |
+    for f in clients/initech.md index.md .khub-export; do
+      n=$(printf %s "$f" | tr '/_.' '---' | sed 's/^-//')
+      { printf -- '---\ntype: fragment\ntitle: %s\n---\n' "$f"; cat "bundle/$f"; } > "hub/fragments/snap-$n.md"
+    done
+    cmp bundle/ontology.yaml hub/.khub/ontology.yaml
+- argv: ["-C", "hub", "get", "fragment/snap-clients-initech-md", "--format", "raw"]
+- argv: ["-C", "hub", "get", "fragment/snap-index-md", "--format", "raw"]
+- argv: ["-C", "hub", "get", "fragment/snap-khub-export", "--format", "raw"]
+- argv: ["-C", "hub", "query", "--type", "client", "--format", "json"]

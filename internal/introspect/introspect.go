@@ -258,7 +258,7 @@ func EdgesView(resolved *schema.ResolvedSchema) []any {
 	for _, tname := range resolved.Types.Keys() {
 		rtype, _ := resolved.Types.Get(tname)
 		for _, p := range rtype.Relations.Keys() {
-			if resolved.BaseRelations.Has(p) {
+			if resolved.Inherited(tname, p) {
 				continue
 			}
 			rel, _ := rtype.Relations.Get(p)

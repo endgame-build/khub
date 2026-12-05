@@ -50,7 +50,7 @@ type Projection struct {
 // Entity identity is (type, slug): two entities of different types may share a
 // slug without colliding. An edge connects two DISTINCT nodes, so a
 // self-reference does not rescue an otherwise-isolated entity from orphanhood.
-// OKF conformance is OKF 0.2 §11 over the Markdown tree (OKFNonconformant);
+// OKF conformance is OKF 0.3 §11.1 over the Markdown tree (OKFNonconformant);
 // broken links, strays and layouts do not enter it.
 //
 // Strays (a file whose internal `type` mismatches its layout) and malformed
@@ -213,12 +213,28 @@ func AgeStale(meta *omap.Map, now time.Time, staleDays int, gitDate *time.Time) 
 }
 
 // Expired reports whether an authored `stale_after` has passed: now is at or
-// after it. A value that does not parse as a datetime expires nothing;
-// validate reports it.
+// after it (OKF §5.5). A date alone is the start of that day in UTC. A
+// present value that is no OKF timestamp is never fresh, so it reads as
+// expired too (validate names the value); an absent, null or empty one
+// expires nothing (§11.2).
 func Expired(meta *omap.Map, now time.Time) bool {
 	raw, _ := meta.Get("stale_after")
-	at, ok := values.Instant(raw)
-	return ok && !now.Before(at)
+	if !values.Present(raw) {
+		return false
+	}
+	at, ok := values.OKFInstant(raw)
+	return !ok || !now.Before(at)
+}
+
+// ExpiredReason says why an expired entity is expired: its `stale_after` has
+// passed, or it does not parse. Every surface that names an expired entity
+// prints it.
+func ExpiredReason(meta *omap.Map) string {
+	raw, _ := meta.Get("stale_after")
+	if _, ok := values.OKFInstant(raw); !ok {
+		return "its stale_after does not parse"
+	}
+	return "its stale_after has passed"
 }
 
 // Age is how many whole days old an entity is by its retention date: the first

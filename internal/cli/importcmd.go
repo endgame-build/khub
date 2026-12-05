@@ -69,7 +69,7 @@ func registerImport(root *cobra.Command) {
 	cmd.Flags().StringVar(&okf, "okf", "", "The bundle directory to read (required).")
 	cmd.Flags().StringVar(&typeMap, "type-map", "", "A YAML file mapping OKF types to this workspace's types.")
 	cmd.Flags().StringVar(&by, "by", "",
-		"Who `generated.by` records on a concept that has no `generated`. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.")
+		"Who `generated.by` records on a concept that has no `generated`. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Plan the import and write nothing.")
 	cmd.Flags().StringVar(&format, "format", "text", "text or json (every imported and skipped concept).")
 	root.AddCommand(cmd)

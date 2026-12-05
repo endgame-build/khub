@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/omap"
@@ -108,8 +109,9 @@ func TestLoadedTimestampMustBeOnTheCalendar(t *testing.T) {
 }
 
 // `status: draft` decides; a published lifecycle value outranks a legacy
-// `draft` flag; any other status (a retired domain value) leaves the flag to
-// decide.
+// `draft` flag; a truthy legacy flag wins over any other status. A status
+// outside the vocabulary is unpublished (OKF §5.4: not current), unless the
+// type redeclares `status`, which makes it the type's own value.
 func TestIsDraftReadsStatusThenTheLegacyFlag(t *testing.T) {
 	meta := func(kv ...any) *omap.Map {
 		m := omap.New()
@@ -124,7 +126,10 @@ func TestIsDraftReadsStatusThenTheLegacyFlag(t *testing.T) {
 	}{
 		{meta("status", "draft"), true},
 		{meta("status", "stable"), false},
-		{meta("status", "Draft"), false},
+		{meta("status", "Draft"), true},
+		{meta("status", "archived"), true},
+		{meta("status", ""), false},
+		{meta("status", nil), false},
 		{meta("draft", true), true},
 		{meta("draft", "yes"), true},
 		{meta("draft", false), false},
@@ -133,18 +138,29 @@ func TestIsDraftReadsStatusThenTheLegacyFlag(t *testing.T) {
 		{meta("status", "stable", "draft", true), true},
 		{meta("status", "deprecated", "draft", true), true},
 		{meta("status", "rejected", "draft", true), true},
-		{meta("status", "rejected", "draft", false), false},
+		{meta("status", "rejected", "draft", false), true},
 		{meta("status", "draft", "draft", false), true},
 		{omap.New(), false},
 	} {
-		if got := IsDraftOf(c.meta, false); got != c.want {
+		if got := IsDraftOf(c.meta, false, false); got != c.want {
 			t.Errorf("IsDraftOf(%v) = %v, want %v", c.meta.Keys(), got, c.want)
 		}
 	}
+	if got := EffectiveStatus(meta("status", "archived"), false, false); got != "archived" {
+		t.Errorf("an unknown status reads as %q, want it as written", got)
+	}
+	// A type that owns its status: its values are its own and read as stable.
+	if IsDraftOf(meta("status", "open"), false, true) || EffectiveStatus(meta("status", "open"), false, true) != StatusStable {
+		t.Error("an owned status value read as unpublished")
+	}
+	if !IsDraftOf(meta("status", "draft"), false, true) {
+		t.Error("an owned status of draft read as published")
+	}
 }
 
-// OKFInstant reads only OKF datetimes (a T and an explicit offset, either
-// letter in either case); IsDateish accepts what the OKF pattern accepts.
+// OKFInstant reads only OKF timestamps (a date-time with a T and an explicit
+// offset, either letter in either case, or a date alone, midnight UTC);
+// IsDateish accepts what the OKF pattern accepts.
 func TestOKFInstant(t *testing.T) {
 	for s, want := range map[string]bool{
 		"2026-12-31T00:00:00Z":        true,
@@ -152,7 +168,9 @@ func TestOKFInstant(t *testing.T) {
 		"2026-12-31T00:00:00.5+02:00": true,
 		"2026-12-31T00:00:00":         false,
 		"2026-12-31 00:00:00Z":        false,
-		"2026-12-31":                  false,
+		"2026-12-31":                  true,
+		"2026-02-30":                  false,
+		"2026-12-31T00:00":            false,
 		"2026-02-30T00:00:00Z":        false,
 	} {
 		if _, ok := OKFInstant(s); ok != want {
@@ -160,6 +178,11 @@ func TestOKFInstant(t *testing.T) {
 		}
 		if want && !IsDateish(s) {
 			t.Errorf("IsDateish(%q) = false for an OKF datetime", s)
+		}
+	}
+	for _, v := range []any{"2026-12-31", canon.Date{ISO: "2026-12-31"}, canon.DateTime{ISO: "2026-12-31"}} {
+		if got, ok := OKFInstant(v); !ok || !got.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
+			t.Errorf("OKFInstant(%#v) = %v, %v, want midnight UTC", v, got, ok)
 		}
 	}
 }

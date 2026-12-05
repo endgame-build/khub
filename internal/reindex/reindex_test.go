@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/project"
@@ -64,14 +65,14 @@ func TestCrossLinksEdgesAndSlugFallback(t *testing.T) {
 	}
 }
 
-// TS-PRJ-001-U03 (REQ-PRJ001-01, PRJ-002) + U06: okf_version is the only
-// frontmatter key (OKF 0.2 §8), and an empty workspace renders the frontmatter
-// alone.
+// TS-PRJ-001-U03 (REQ-PRJ001-01, PRJ-002) + U06: a reindex with no prior
+// index.md writes frontmatter holding okf_version alone (OKF §8.1), and an
+// empty workspace renders the frontmatter alone.
 func TestIndexStampsOKFVersion(t *testing.T) {
 	cases := []struct {
 		name      string
 		root      func(*testing.T) string
-		wantCount int64
+		wantCount int
 		wantBody  string
 	}{
 		{"seeded", firmOpsWS, 5, "initech-deal"},
@@ -79,13 +80,13 @@ func TestIndexStampsOKFVersion(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			content, count, err := BuildIndexDoc(tc.root(t))
-			if err != nil {
-				t.Fatalf("build: %v", err)
+			root := tc.root(t)
+			_ = os.Remove(filepath.Join(root, "index.md"))
+			result := mustReindex(t, root, false)
+			if result.Count != tc.wantCount {
+				t.Fatalf("count = %d, want %d", result.Count, tc.wantCount)
 			}
-			if int64(count) != tc.wantCount {
-				t.Fatalf("count = %d, want %d", count, tc.wantCount)
-			}
+			content := result.Content
 			meta := frontmatterOf(t, content)
 			if v, _ := meta.Get("okf_version"); v != OKFVersion {
 				t.Errorf("okf_version = %v, want %q", v, OKFVersion)
@@ -93,13 +94,64 @@ func TestIndexStampsOKFVersion(t *testing.T) {
 			if keys := meta.Keys(); len(keys) != 1 {
 				t.Errorf("frontmatter keys = %v, want okf_version alone", keys)
 			}
-			if tc.wantBody == "" && content != "---\nokf_version: '0.2'\n---\n" {
+			if tc.wantBody == "" && content != "---\nokf_version: '0.3'\n---\n" {
 				t.Errorf("empty index = %q", content)
 			}
 			if !strings.Contains(content, tc.wantBody) {
 				t.Errorf("body does not contain %q:\n%s", tc.wantBody, content)
 			}
 		})
+	}
+}
+
+// OKF §8.1: a producer that regenerates index.md keeps the root frontmatter,
+// the bundle metadata. reindex keeps every key, comment and quoting it did
+// not change, and sets okf_version in place, or appends it.
+func TestReindexKeepsRootFrontmatter(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"bump in place": {
+			"---\n# bundle metadata\nokf_version: \"0.2\"   # bumped\ntitle: Acme\nlicense: CC-BY-4.0\nx-acme-owner: ana\n---\n# old\n",
+			"---\n# bundle metadata\nokf_version: '0.3'   # bumped\ntitle: Acme\nlicense: CC-BY-4.0\nx-acme-owner: ana\n---\n",
+		},
+		"append":       {"---\ntitle: Acme\n---\n", "---\ntitle: Acme\nokf_version: '0.3'\n---\n"},
+		"no fence":     {"# Index\n", "---\nokf_version: '0.3'\n---\n"},
+		"empty block":  {"---\n---\nbody\n", "---\nokf_version: '0.3'\n---\n"},
+		"crlf and bom": {"\ufeff---\r\ntitle: Acme\r\nokf_version: '0.3'\r\n---\r\n", "---\ntitle: Acme\nokf_version: '0.3'\n---\n"},
+	} {
+		got, err := RootFrontmatter(tc.in)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: RootFrontmatter = %q, %v; want %q", name, got, err, tc.want)
+		}
+	}
+	for name, in := range map[string]string{
+		"invalid yaml": "---\ntitle: [\n---\n",
+		"scalar":       "---\njust text\n---\n",
+		"unclosed":     "---\ntitle: Acme\n",
+	} {
+		var le *errs.Located
+		if _, err := RootFrontmatter(in); !errors.As(err, &le) || le.Code != "malformed_index" {
+			t.Errorf("%s: err = %v, want malformed_index", name, err)
+		}
+	}
+
+	root := firmOpsWS(t)
+	writeRaw(t, root, "index.md", "---\nokf_version: '0.2'\ntitle: Acme\n---\n# stale\n")
+	result := mustReindex(t, root, false)
+	if !strings.HasPrefix(result.Content, "---\nokf_version: '0.3'\ntitle: Acme\n---\n# ") {
+		t.Errorf("reindex dropped the frontmatter:\n%s", result.Content)
+	}
+	if check, err := Check(root); err != nil || check.Stale {
+		t.Errorf("check after reindex: %+v, %v", check, err)
+	}
+	writeRaw(t, root, "index.md", "---\ntitle: [\n---\n")
+	if _, err := Reindex(root, false); err == nil {
+		t.Error("reindex overwrote frontmatter it could not read")
+	}
+	if _, err := Check(root); err == nil {
+		t.Error("check judged frontmatter it could not read")
+	}
+	if dry, err := Reindex(root, true); err != nil || !dry.Stale {
+		t.Errorf("a dry run refused unreadable frontmatter: %+v, %v", dry, err)
 	}
 }
 
@@ -228,8 +280,8 @@ func TestReindexEscapesMarkdownTitle(t *testing.T) {
 	}
 }
 
-// Fix #10 (scan hardening): a link path with a space is wrapped in <...>; a
-// clean path is left bare.
+// Fix #10 (scan hardening): a link path with a space is percent-encoded, a
+// URI reference as OKF 0.3 §6 asks; a clean path is left bare.
 func TestEntityLinkWrapsProblematicPaths(t *testing.T) {
 	root := t.TempDir()
 	resolved := resolveInline(t,
@@ -237,7 +289,7 @@ func TestEntityLinkWrapsProblematicPaths(t *testing.T) {
 			"storage:\n  doc: { layout: file, path: 'my docs' }\n"+
 			"  note: { layout: file, path: clean }\n")
 	cases := []struct{ typeName, want string }{
-		{"doc", "<my docs/foo.md>"},
+		{"doc", "my%20docs/foo.md"},
 		{"note", "clean/foo.md"},
 	}
 	for _, tc := range cases {

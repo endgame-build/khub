@@ -75,7 +75,7 @@ func registerVerify(root *cobra.Command) {
 			})
 		})
 	cmd.Args = clickArity(1)
-	cmd.Flags().StringVar(&by, "by", "", "Who reviewed it (required): human:<name>, process:<name>, or <producer>[/<version>].")
+	cmd.Flags().StringVar(&by, "by", "", "Who reviewed it (required): <scheme>:<id> such as human:<name> or process:<name>, or <producer>[/<version>].")
 	cmd.Flags().StringVar(&at, "at", "", "When, as ISO 8601 with a T and an offset; default now.")
 	cmd.Flags().BoolVar(&commit, "commit", false, "Also make a signed git commit of the entity's file; refused when signing is not configured.")
 	cmd.Flags().StringVar(&format, "format", "text", "text or json (emits the recorded event).")

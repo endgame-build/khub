@@ -1,0 +1,1 @@
+{"count": 4, "errors": [], "gaps": [{"id": "component/cmp-ledger", "type": "component", "slug": "cmp-ledger", "field": "supersedes", "reason": "supersedes 'component/cmp-old-ledger', which is not deprecated: OKF reads it as current until `khub edit component/cmp-old-ledger status deprecated`"}], "body": null, "lenses": []}

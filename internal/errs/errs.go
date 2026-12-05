@@ -483,13 +483,25 @@ func NoReviewList(type_ string) *Located {
 	}
 }
 
+// IndexFrontmatterMalformed is `malformed_index`: the root index.md has
+// frontmatter reindex cannot read. OKF keeps that frontmatter (bundle metadata,
+// §8.1) across a regeneration, so reindex refuses rather than drop it.
+func IndexFrontmatterMalformed(reason string) *Located {
+	return &Located{
+		Code: "malformed_index",
+		Message: fmt.Sprintf("The frontmatter of index.md does not parse: %s. Fix it, or delete the block, "+
+			"and run `khub reindex` again: reindex keeps that frontmatter, as OKF asks", reason),
+		Target: "index.md",
+	}
+}
+
 // InvalidActor is `invalid_actor`: a reviewer that follows no actor convention,
 // so the review would never count toward trust.
 func InvalidActor(value string) *Located {
 	return &Located{
 		Code: "invalid_actor",
-		Message: fmt.Sprintf("'%s' names no reviewer trust counts. Use human:<name> or process:<name>, with no space in the name, "+
-			"or <producer>[/<version>]", value),
+		Message: fmt.Sprintf("'%s' names no reviewer trust counts. Use <scheme>:<id>, such as human:<name> or process:<name>, "+
+			"with no space in the id, or <producer>[/<version>]", value),
 		Target: value,
 		Field:  "verified.by",
 	}
