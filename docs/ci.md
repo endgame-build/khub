@@ -68,6 +68,13 @@ is the one step that overrides it, in `go-extras`.
 | Skills name real flags | every backticked `khub …` in both skills and the wired block is a call the built binary accepts; field flags read from the live schema |
 | Projected token cost | `claude plugin details` into the job summary (report only) |
 
+### `ci.yml` · `okf-reference` — ubuntu, informational
+
+| Step | Proves |
+|---|---|
+| shellcheck | `parity/tools/okf_reference.sh` |
+| Reference checks | a firm-ops and a build-hub bundle `khub export --okf` writes pass the OKF 0.3 reference checker `validate.py --strict` (a warning fails too), and `okf_validate.py` finds no lens verdict in `verified` and no entity khub ranks above the reference parser's `trust_tier`. Both reference files are pinned to an open-knowledge-format commit. `continue-on-error`: a foreign tool's red run never fails CI; the parity fixtures pin the bundle bytes |
+
 ### `compat.yml`
 
 | Job | Proves | When |

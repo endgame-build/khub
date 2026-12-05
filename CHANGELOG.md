@@ -4,7 +4,12 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
-khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md).
+khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md),
+as producer and consumer. Entities khub wrote before are valid 0.3 and need no
+migration; a trust tier can only go down under the 0.3 reading. CI checks the
+bundles `khub export` writes with the OKF 0.3 reference checker
+(`validate.py --strict`) and cross-checks khub's trust against the reference
+parser.
 
 ### Added
 

@@ -340,17 +340,19 @@ jobs:
       - name: Assembly smoke over fixture tarballs
         run: npm/smoke.sh
 
-  # A foreign OKF 0.2 parser reads khub's export: the reference
-  # implementation's document.py at a pinned commit of
-  # GoogleCloudPlatform/knowledge-catalog. Informational, so a red run here
-  # never fails CI; khub's own fixtures pin the bundle bytes.
+  # The OKF 0.3 reference tools read khub's export, at a pinned commit of
+  # open-knowledge-format/open-knowledge-format: the conformance checker
+  # (validate.py --strict) and a trust cross-check through the reference
+  # parser (document.py). Informational, so a red run here never fails CI;
+  # khub's own fixtures pin the bundle bytes.
   okf-reference:
     permissions:
       contents: read
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     continue-on-error: true
     env:
-      KNOWLEDGE_CATALOG_SHA: 62432a095456147ee71e70ac6e4dc0d2dea3ac30
+      OKF_SHA: 527e81aff55992be21507e97004286789126f88c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -364,12 +366,13 @@ jobs:
         run: shellcheck parity/tools/okf_reference.sh
       - name: Build khub
         run: go build -o "$RUNNER_TEMP/khub" ./cmd/khub
-      - name: Fetch the reference parser
+      - name: Fetch the reference checker and parser
         run: |
           mkdir -p "$RUNNER_TEMP/okf"
-          curl -fsSL -o "$RUNNER_TEMP/okf/document.py" \
-            "https://raw.githubusercontent.com/GoogleCloudPlatform/knowledge-catalog/$KNOWLEDGE_CATALOG_SHA/okf/src/reference_agent/bundle/document.py"
-      - name: Export firm-ops and build-hub, then validate each bundle
+          base="https://raw.githubusercontent.com/open-knowledge-format/open-knowledge-format/$OKF_SHA"
+          curl -fsSL -o "$RUNNER_TEMP/okf/validate.py" "$base/skills/okf-generate/scripts/validate.py"
+          curl -fsSL -o "$RUNNER_TEMP/okf/document.py" "$base/src/reference_agent/bundle/document.py"
+      - name: Export firm-ops and build-hub, then check each bundle
         run: parity/tools/okf_reference.sh "$RUNNER_TEMP/khub" "$RUNNER_TEMP/okf"
 
   # The Claude Code plugin under plugin/, and the marketplace manifest at the root.
