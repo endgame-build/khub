@@ -1,9 +1,15 @@
-# OKF 0.2 conformance (`status`) covers every .md file in the tree. The root
-# CLAUDE.md and AGENTS.md that `khub wire` writes are khub's own wiring and
-# never count, so a freshly wired workspace is conformant. A README.md without
-# a `type` is a concept like any other and is named in okf_nonconformant.
+# OKF 0.3 conformance (`status`) covers every .md file in the tree. A file
+# without frontmatter or without a `type` is no concept (§3.2) and does not
+# break conformance, so the root CLAUDE.md and AGENTS.md `khub wire` writes,
+# and a README.md added later, leave the workspace conformant. The root
+# index.md may carry bundle metadata (§8.1: title, description, license,
+# extension keys); frontmatter that is not a mapping is listed.
 steps:
 - argv: ["init", "build-hub", "."]
 - argv: ["status", "--format", "json"]
 - sh: "printf '# Readme\\n' > README.md"
+- argv: ["status", "--format", "json"]
+- sh: |
+    printf -- "---\nokf_version: '0.2'\ntitle: Acme\nlicense: CC-BY-4.0\nx-acme-owner: ana\n---\n" > index.md
+    mkdir -p docs && printf -- '---\njust text\n---\nBody.\n' > docs/scalar.md
 - argv: ["status", "--format", "json"]

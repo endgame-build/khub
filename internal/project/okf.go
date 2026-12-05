@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/schema"
-	"github.com/endgame-build/khub/internal/wire"
 )
 
 var (
@@ -21,14 +21,14 @@ var (
 )
 
 // OKFNonconformant lists the Markdown files that keep the workspace from being
-// an OKF 0.2 bundle (SPEC §11), as sorted workspace-relative slash paths.
+// an OKF 0.3 bundle (SPEC §11.1), as sorted workspace-relative slash paths.
 //
-// The tree is index.WalkTree's, the one `check`'s misplaced walk reads, minus
-// the root agent files `khub wire` writes (wire.Files), which are khub's own
-// wiring like .khub/. Nothing else is exempt, so a README.md without
-// frontmatter is listed. A concept needs parseable frontmatter with a
-// non-empty string `type`; an index.md follows §8 and a log.md §9. A file too
-// large to read is listed too. Broken links never count (§11).
+// The tree is index.WalkTree's, the one `check`'s misplaced walk reads. A
+// file is listed when its frontmatter does not parse as a YAML mapping, when
+// it is too large to read, or when it is an index.md breaking §8 or a log.md
+// breaking §9. A .md file without frontmatter or without a `type` is no
+// concept (§3.2) and never listed, so a README.md or a root agent file `khub
+// wire` writes is fine. Broken links never count.
 func OKFNonconformant(root string, ignore *schema.IgnoreList) ([]string, error) {
 	var out []string
 	err := index.WalkTree(root, ignore, func(path string) error {
@@ -37,7 +37,7 @@ func OKFNonconformant(root string, ignore *schema.IgnoreList) ([]string, error) 
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if !strings.HasSuffix(rel, ".md") || wiring(rel) {
+		if !strings.HasSuffix(rel, ".md") {
 			return nil
 		}
 		text, err := canon.ReadTextIn(root, path)
@@ -61,34 +61,27 @@ func OKFNonconformant(root string, ignore *schema.IgnoreList) ([]string, error) 
 	return out, nil
 }
 
-// wiring reports whether rel is a root agent file `khub wire` writes.
-func wiring(rel string) bool {
-	for _, f := range wire.Files {
-		if rel == f.Name {
-			return true
-		}
-	}
-	return false
-}
-
-// okfConformant judges one file by its reserved name, or as a concept.
+// okfConformant judges one file by its reserved name; any other file needs
+// only frontmatter that parses as a mapping, if it has any.
 func okfConformant(rel, text string) bool {
-	meta, body, err := canon.Parse(text, "md")
+	_, body, err := canon.Parse(text, "md")
 	if err != nil {
 		return false
 	}
+	if unclosed(text) {
+		return false
+	}
 	_, _, fenced := canon.ParseFrontmatter(text)
+	if fenced && !mapping(text) {
+		return false
+	}
 	switch filepath.Base(rel) {
 	case "index.md":
-		// Only the bundle root's index may carry frontmatter, and only
-		// okf_version (§8, §12).
+		// Only the bundle root's index may carry frontmatter (§8): its bundle
+		// metadata, okf_version, title, description, license and extension
+		// keys (§8.1).
 		if fenced && rel != "index.md" {
 			return false
-		}
-		for _, key := range meta.Keys() {
-			if key != "okf_version" {
-				return false
-			}
 		}
 		for _, line := range strings.Split(body, "\n") {
 			if strings.TrimSpace(line) != "" && !headingLine.MatchString(line) && !listLine.MatchString(line) {
@@ -107,7 +100,24 @@ func okfConformant(rel, text string) bool {
 		}
 		return true
 	}
-	t, _ := meta.Get("type")
-	s, ok := t.(string)
-	return ok && strings.TrimSpace(s) != ""
+	return true
+}
+
+// unclosed reports a file whose first line is exactly `---` with no later
+// line exactly `---` (§4): frontmatter that never ends, which the reference
+// validator reports as a block that does not parse.
+func unclosed(text string) bool {
+	lines := strings.Split(canon.NormalizeNewlines(strings.TrimPrefix(text, "\ufeff")), "\n")
+	if lines[0] != "---" {
+		return false
+	}
+	return !slices.Contains(lines[1:], "---")
+}
+
+// mapping reports whether fenced frontmatter is a YAML mapping (§4, §11.1):
+// canon.Parse reads a scalar or a list as no frontmatter at all.
+func mapping(text string) bool {
+	yamlText, _, _ := canon.ParseFrontmatter(text)
+	_, nonMap, err := canon.LoadDocMap(yamlText, canon.Mode11)
+	return err == nil && nonMap == nil
 }

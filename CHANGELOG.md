@@ -34,6 +34,13 @@ khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-f
   unpublished: `draft: true` in rows, outside `check`'s active set, and matched
   as written by `query --status`. validate still reports it. A type that
   redeclares `status` keeps its own values, which read as stable.
+- **`status` judges OKF 0.3 conformance (§11.1).** A `.md` file without
+  frontmatter or without a `type` is no concept and no longer breaks it, so a
+  `README.md` or a `docs/` page leaves `okf_conformant` true. A file breaks it
+  when its frontmatter does not parse as a mapping (a scalar, a list, YAML
+  that does not parse, a fence never closed), or when it is an `index.md` or
+  `log.md` out of shape. The root `index.md` may carry bundle metadata
+  (`title`, `description`, `license`, extension keys) beside `okf_version`.
 
 ## [0.37.0] — 2026-12-03
 
