@@ -45,6 +45,14 @@ khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-f
   links `reindex`, `export` and `wire` write encode every byte outside the
   RFC 3986 unreserved set and `/` (`my docs/a.md` is `my%20docs/a.md`), where
   a path with a space or a parenthesis was wrapped in `<…>` before.
+- **`khub reindex` keeps the root `index.md` frontmatter and stamps OKF 0.3
+  (§8.1).** The frontmatter is the bundle's metadata: every key, comment and
+  quoting is kept, and `okf_version` is set to `'0.3'` in place (appended when
+  absent), where reindex used to rewrite it to `okf_version` alone. Frontmatter
+  that does not parse refuses as `malformed_index` (exit 2) under `reindex`
+  and `reindex --check`, instead of being dropped; `--dry-run` previews over
+  it. `init`, `upgrade` and `export --okf` stamp `0.3` too, so an upgrade
+  rewrites the stamp once. A `khub` before 0.38.0 would stamp `0.2` back.
 
 ## [0.37.0] — 2026-12-03
 

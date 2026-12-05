@@ -189,7 +189,7 @@ say "khub · upgrade"
 U=$WORK/upgrade; mkdir -p "$U"; cd "$U" || exit 1
 ok 0 "init (build-lite, the alias)" $KHUB init build-lite .
 has  "alias records build-hub"     "$U/.khub/config.yaml" "preset: build-hub"
-has  "init writes index.md"        "$U/index.md" "okf_version: '0.2'"
+has  "init writes index.md"        "$U/index.md" "okf_version: '0.3'"
 ok 0 "upgrade on a fresh init"     $KHUB -C "$U" upgrade
 ok 1 "fresh upgrade leaves no .bak" test -e "$U/.khub/storage.yaml.bak"
 printf '\n# mine\n' >> "$U/.khub/storage.yaml"
@@ -256,7 +256,7 @@ same "no draft left"               "$($KHUB -C "$O" query --draft --format ids |
 say "khub · OKF 0.2: export and import"
 B=$WORK/okf-bundle
 ok 0 "export --okf"                $KHUB -C "$O" export --okf "$B"
-has  "the bundle root declares 0.2" "$B/index.md" "okf_version: '0.2'"
+has  "the bundle root declares 0.3" "$B/index.md" "okf_version: '0.3'"
 ok 0 "the bundle lists what it wrote" test -f "$B/.khub-export"
 has  "a concept keeps its review"  "$B/knowledge/components/cmp-public-api.md" "by: human:ada"
 ok 2 "export refuses a non-empty target" $KHUB -C "$O" export --okf "$B"

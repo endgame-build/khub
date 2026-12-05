@@ -50,7 +50,7 @@ type Projection struct {
 // Entity identity is (type, slug): two entities of different types may share a
 // slug without colliding. An edge connects two DISTINCT nodes, so a
 // self-reference does not rescue an otherwise-isolated entity from orphanhood.
-// OKF conformance is OKF 0.2 §11 over the Markdown tree (OKFNonconformant);
+// OKF conformance is OKF 0.3 §11.1 over the Markdown tree (OKFNonconformant);
 // broken links, strays and layouts do not enter it.
 //
 // Strays (a file whose internal `type` mismatches its layout) and malformed

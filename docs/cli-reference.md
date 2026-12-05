@@ -39,7 +39,7 @@ Commands:
   stale  List entities past the `updated` threshold, oldest first: khub stale [--days N].
   recent  List entities touched within the window, newest first: khub recent [--days N].
   reindex  Regenerate the OKF index.md from the graph: khub reindex [--dry-run | --check].
-  export  Write the workspace as an OKF 0.2 bundle: khub export --okf DIR.
+  export  Write the workspace as an OKF 0.3 bundle: khub export --okf DIR.
   import  Read an OKF bundle into the workspace as drafts: khub import --okf DIR.
   viz  Render the typed graph to a self-contained Cytoscape HTML: khub viz [--out F] [--open] [--type T] [--aspect A].
   serve  Serve a read-only graph view on loopback: khub serve [--port 7777] [--aspect A].
@@ -540,7 +540,7 @@ Options:
 $ khub export --help
 Usage: khub export [OPTIONS]
 
-Write the workspace as an OKF 0.2 bundle: khub export --okf DIR.
+Write the workspace as an OKF 0.3 bundle: khub export --okf DIR.
 
 One md concept per entity at a path mirroring the workspace; json, yaml and collection rows are materialized as md. Declared relations become a `# Related` section of bundle-absolute links. Every directory gets an index.md, and the root one declares okf_version. Only entities are exported: .khub/, agent files and ignored paths stay out, and strays are listed. The bundle is built beside the target and swapped in, so a failed export changes nothing. A .khub-export file at the bundle root lists the files the export wrote. The target must be empty or absent, and must not overlap the workspace. --force replaces a target only when it holds that file, holds no .khub/ and no .git/, and holds nothing the file does not list.
 

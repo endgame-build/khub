@@ -143,7 +143,7 @@ func TestExportWritesSection8Indexes(t *testing.T) {
 		"notes/index.md", "sheets/index.md"}; !slices.Equal(res.Indexes, want) {
 		t.Fatalf("indexes %v", res.Indexes)
 	}
-	if got, want := read(t, out, "index.md"), "---\nokf_version: '0.2'\n---\n# Subdirectories\n\n"+
+	if got, want := read(t, out, "index.md"), "---\nokf_version: '0.3'\n---\n# Subdirectories\n\n"+
 		"* [cards](cards/index.md)\n* [data](data/index.md)\n* [notes](notes/index.md)\n"+
 		"* [sheets](sheets/index.md)\n"; got != want {
 		t.Fatalf("root index\n got: %q\nwant: %q", got, want)

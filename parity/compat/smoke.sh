@@ -68,6 +68,15 @@ say() { printf '\n== %s\n' "$*"; }
 pass() { CASES=$((CASES + 1)); printf '  ok   %s\n' "$1"; }
 # note <text> — prints, never counts: a value a check cannot hold this run.
 note() { printf '  ..   %s\n' "$1"; }
+# base_moved: OLD and NEW embed different base blocks, so a schema diff
+# against OLD's snapshot reports the move as pending (0.38.0 widened the OKF
+# timestamp pattern). Run in a workspace.
+base_moved() {
+  local a b
+  a=$("$OLD" schema base --format json 2>/dev/null) || return 1
+  b=$("$NEW" schema base --format json 2>/dev/null) || return 1
+  [ "$a" != "$b" ]
+}
 fail() {
   CASES=$((CASES + 1))
   if [ "$REPORT_ONLY" = 1 ]; then WARNED=$((WARNED + 1)); printf '  WARN %s\n       %s\n' "$1" "${2:-}"
@@ -212,7 +221,11 @@ backward() {
     ok 0 "raw tree: status" "$NEW" status --format json
     if [ "$old_snapshot" = 1 ]; then
       ok 0 "raw tree: schema diff against OLD's snapshot" "$NEW" schema diff --format json
-      jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
+      if base_moved; then
+        note "the base block moved: schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
+      else
+        jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
+      fi
     fi
   fi
   [ -z "$(git status --porcelain)" ] && pass "reads moved nothing" || fail "a read moved files" "$(git status --porcelain)"
@@ -312,7 +325,7 @@ backward() {
   ok 0 "schema" "$NEW" schema --format json
   if [ "$old_snapshot" = 1 ]; then
     ok 0 "schema diff after upgrade" "$NEW" schema diff --format json
-    if [ "$MIGRATES" = 0 ] && [ "$(printf '%s' "$report" | jq -r '.version_from')" = "$(printf '%s' "$report" | jq -r '.version_to')" ]; then
+    if [ "$MIGRATES" = 0 ] && [ "$(printf '%s' "$report" | jq -r '.version_from')" = "$(printf '%s' "$report" | jq -r '.version_to')" ] && ! base_moved; then
       jq_eq "preset version unchanged: nothing pending" '.pending' 'false'
     else
       note "preset or base moved: schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
@@ -349,7 +362,14 @@ forward() {
   jq_eq "OLD anchor edges" '[.edges[]|select(.derived==false)]|length' "$ANCHOR_EDGES"
   ok 0 "OLD status" "$OLD" status --format json
   ok 0 "OLD reindex --dry-run" "$OLD" reindex --dry-run
-  [ "$OUT" = "index.md is up to date" ] && pass "OLD agrees NEW's index is current" || fail "OLD would rewrite NEW's index" "$(echo "$OUT" | head -5)"
+  if [ "$OUT" = "index.md is up to date" ]; then
+    pass "OLD agrees NEW's index is current"
+  elif [ "$(printf '%s\n0.38.0\n' "$OLDV" | sort -V | head -1)" != "0.38.0" ]; then
+    # Before 0.38.0 reindex stamped OKF 0.2 and kept no root frontmatter.
+    note "OLD stamps index.md for OKF 0.2, so it would rewrite NEW's 0.3 index"
+  else
+    fail "OLD would rewrite NEW's index" "$(echo "$OUT" | head -5)"
+  fi
   ok 0 "OLD upgrade --dry-run" "$OLD" upgrade --dry-run --format json
   printf '       OLD upgrade would: config=%s wire=%s index=%s extra=%s\n' \
     "$(printf '%s' "$OUT" | jq -c .config)" "$(printf '%s' "$OUT" | jq -c '[.wire[].action]')" "$(printf '%s' "$OUT" | jq -r .index)" \

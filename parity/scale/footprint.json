@@ -6,7 +6,7 @@
     "preset": "build-hub",
     "khub_version": "0.37.0",
     "total": 300,
-    "tree_sha256": "dbf509e4c95835b20c2ce7648fbf5cd031e6d64c9308778f6c4e840ee3429b72"
+    "tree_sha256": "878a58235f019318e3f7877785cc4d768bf1ddfb5e6ce168bfe06b6b6fa80719"
   },
   "env": [
     "KHUB_PARITY_NOW=2026-01-15",

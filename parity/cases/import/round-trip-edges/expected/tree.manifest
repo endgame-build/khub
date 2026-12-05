@@ -1,5 +1,5 @@
-ec3ca7cb721c0a5063542de5b42cde79a8b55ae0cef0321d107638443bdebe26 - bundle/.khub-export
-a0ee5d06d05007ceea8895463bf409cb80564bfa5fb6be11be037b03bc5759b8 - bundle/index.md
+943b5b29a2f683ada516f09e152b6ee81fc848073c717868344256af96ca2c7c - bundle/.khub-export
+045657668c30d8ae7aadea468f8a48b68566db27d232a5f419dea9b6b4576b83 - bundle/index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - bundle/knowledge/arc42.md
 113f0b794b2acce61a50b4a924711775f17fe1ee4870c1efba29ae7a4df8ebb2 - bundle/knowledge/components/cmp-billing.md
 d664cf9f002f7bce9b9c100fc4984f150db29527ce1c8c5964fc7ab09fded8f8 - bundle/knowledge/components/cmp-ledger.md
@@ -24,7 +24,7 @@ f39215929ad512e3a09ba46b9c1e6f15a8724e41e6141149a30417c4fa99889a - dst/.khub/tem
 667bbf37016fafe178f933d77933e9ce8faceb6dff3b152aad46ef6963460e87 - dst/.khub/templates/requirement.yaml
 c60c8074374c44720397bcfcec717005c492fbdd794357027e7212a21df46ca9 - dst/.khub/templates/system.yaml
 7de7c7d270e148f1b17e86d012191fc63062804528cb15ba228e1d30c80c87e1 - dst/.khub/templates/use-case.yaml
-e24145bbf6d762099c3a0f31a13d8fa123b6cd90c3e061a1156fc0766fd66978 - dst/index.md
+62c14a0e18f183fef5fd32f7b753af13519467b16adb7e1fa1ab60d2869902ac - dst/index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - dst/knowledge/arc42.md
 ccdffd38d37971b3e8da37bd44db3b3420ea98791786db6a29a9481e2e68d506 - dst/knowledge/components/cmp-billing.md
 e37d28e3330ace97647be76c0af0d649466e36e3bd01d26b76efdebac67fc188 - dst/knowledge/components/cmp-ledger.md
@@ -46,7 +46,7 @@ f39215929ad512e3a09ba46b9c1e6f15a8724e41e6141149a30417c4fa99889a - src/.khub/tem
 667bbf37016fafe178f933d77933e9ce8faceb6dff3b152aad46ef6963460e87 - src/.khub/templates/requirement.yaml
 c60c8074374c44720397bcfcec717005c492fbdd794357027e7212a21df46ca9 - src/.khub/templates/system.yaml
 7de7c7d270e148f1b17e86d012191fc63062804528cb15ba228e1d30c80c87e1 - src/.khub/templates/use-case.yaml
-e24145bbf6d762099c3a0f31a13d8fa123b6cd90c3e061a1156fc0766fd66978 - src/index.md
+62c14a0e18f183fef5fd32f7b753af13519467b16adb7e1fa1ab60d2869902ac - src/index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - src/knowledge/arc42.md
 113f0b794b2acce61a50b4a924711775f17fe1ee4870c1efba29ae7a4df8ebb2 - src/knowledge/components/cmp-billing.md
 d664cf9f002f7bce9b9c100fc4984f150db29527ce1c8c5964fc7ab09fded8f8 - src/knowledge/components/cmp-ledger.md

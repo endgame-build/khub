@@ -1,4 +1,4 @@
-// export.go is `khub export --okf <dir>`: write the workspace as an OKF 0.2
+// export.go is `khub export --okf <dir>`: write the workspace as an OKF 0.3
 // bundle another tool can read.
 
 package cli
@@ -16,7 +16,7 @@ import (
 func registerExport(root *cobra.Command) {
 	var format, okf string
 	var force, dryRun bool
-	cmd := newCmd("export", "Write the workspace as an OKF 0.2 bundle: khub export --okf DIR.",
+	cmd := newCmd("export", "Write the workspace as an OKF 0.3 bundle: khub export --okf DIR.",
 		"", func(cmd *cobra.Command, args []string) error {
 			if okf == "" {
 				return clickUsageErr(cmd.CommandPath(), "", "Missing option '--okf'.")

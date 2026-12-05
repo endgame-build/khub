@@ -1,4 +1,4 @@
-// Package export renders a workspace as an OKF 0.2 bundle: `khub export --okf`.
+// Package export renders a workspace as an OKF 0.3 bundle: `khub export --okf`.
 //
 // The bundle holds the workspace's entities and nothing else. It is built from
 // the scan, never from the file tree, so `.khub/`, the agent wiring files
