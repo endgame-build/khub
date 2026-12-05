@@ -109,8 +109,9 @@ func TestLoadedTimestampMustBeOnTheCalendar(t *testing.T) {
 }
 
 // `status: draft` decides; a published lifecycle value outranks a legacy
-// `draft` flag; any other status (a retired domain value) leaves the flag to
-// decide.
+// `draft` flag; a truthy legacy flag wins over any other status. A status
+// outside the vocabulary is unpublished (OKF §5.4: not current), unless the
+// type redeclares `status`, which makes it the type's own value.
 func TestIsDraftReadsStatusThenTheLegacyFlag(t *testing.T) {
 	meta := func(kv ...any) *omap.Map {
 		m := omap.New()
@@ -125,7 +126,10 @@ func TestIsDraftReadsStatusThenTheLegacyFlag(t *testing.T) {
 	}{
 		{meta("status", "draft"), true},
 		{meta("status", "stable"), false},
-		{meta("status", "Draft"), false},
+		{meta("status", "Draft"), true},
+		{meta("status", "archived"), true},
+		{meta("status", ""), false},
+		{meta("status", nil), false},
 		{meta("draft", true), true},
 		{meta("draft", "yes"), true},
 		{meta("draft", false), false},
@@ -134,13 +138,23 @@ func TestIsDraftReadsStatusThenTheLegacyFlag(t *testing.T) {
 		{meta("status", "stable", "draft", true), true},
 		{meta("status", "deprecated", "draft", true), true},
 		{meta("status", "rejected", "draft", true), true},
-		{meta("status", "rejected", "draft", false), false},
+		{meta("status", "rejected", "draft", false), true},
 		{meta("status", "draft", "draft", false), true},
 		{omap.New(), false},
 	} {
-		if got := IsDraftOf(c.meta, false); got != c.want {
+		if got := IsDraftOf(c.meta, false, false); got != c.want {
 			t.Errorf("IsDraftOf(%v) = %v, want %v", c.meta.Keys(), got, c.want)
 		}
+	}
+	if got := EffectiveStatus(meta("status", "archived"), false, false); got != "archived" {
+		t.Errorf("an unknown status reads as %q, want it as written", got)
+	}
+	// A type that owns its status: its values are its own and read as stable.
+	if IsDraftOf(meta("status", "open"), false, true) || EffectiveStatus(meta("status", "open"), false, true) != StatusStable {
+		t.Error("an owned status value read as unpublished")
+	}
+	if !IsDraftOf(meta("status", "draft"), false, true) {
+		t.Error("an owned status of draft read as published")
 	}
 }
 

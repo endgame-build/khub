@@ -250,24 +250,35 @@ const (
 // EffectiveStatus is the one lifecycle reading of an entity. A truthy legacy
 // `draft` flag reads as draft whatever the status says, so a 0.30.0 draft
 // stays unpublished until `khub upgrade` migrates it and is never published by
-// accident. Otherwise a written lifecycle value decides, and anything else
-// reads as the base default, stable. ownsDraft says the type declares a
-// `draft` field of its own, which is never the publish flag.
-func EffectiveStatus(meta *omap.Map, ownsDraft bool) string {
+// accident. Otherwise an absent, null or blank status reads as the base
+// default, stable, and a lifecycle value as itself. Any other value is kept as
+// written (OKF §5.4: it is not stable, and reads as not current). ownsDraft
+// says the type declares a `draft` field of its own, which is never the
+// publish flag; ownsStatus that it redeclares `status`, whose other values are
+// its own vocabulary and read as stable, as before.
+func EffectiveStatus(meta *omap.Map, ownsDraft, ownsStatus bool) string {
 	if legacy, _ := meta.Get("draft"); !ownsDraft && AsBool(legacy) {
 		return StatusDraft
 	}
 	v, _ := meta.Get("status")
+	if !Present(v) {
+		return StatusStable
+	}
 	switch s, _ := v.(string); s {
 	case StatusDraft, StatusStable, StatusDeprecated:
 		return s
 	}
-	return StatusStable
+	if ownsStatus {
+		return StatusStable
+	}
+	return Str(v)
 }
 
-// IsDraftOf reports whether an entity is unpublished.
-func IsDraftOf(meta *omap.Map, ownsDraft bool) bool {
-	return EffectiveStatus(meta, ownsDraft) == StatusDraft
+// IsDraftOf reports whether an entity is unpublished: a draft, or a status
+// outside the lifecycle vocabulary, which OKF never reads as current.
+func IsDraftOf(meta *omap.Map, ownsDraft, ownsStatus bool) bool {
+	s := EffectiveStatus(meta, ownsDraft, ownsStatus)
+	return s != StatusStable && s != StatusDeprecated
 }
 
 // Items reads a value as a list: nil is none, a list itself, and any other

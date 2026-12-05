@@ -148,8 +148,9 @@ comes back, with zero per-type code and no logic of its own. See
   (not `status: draft`) subgraph: required-completeness, orphans, dangling edges,
   strays, cycles. Don't collapse them.
 - **`status: draft` is a manual publish flag**, never derived from completeness.
-  An absent status reads as `stable` and is never written; read rows keep a
-  derived `draft` flag. No verb auto-promotes/demotes.
+  An absent status reads as `stable` and is never written; a value outside
+  `draft | stable | deprecated` reads as unpublished (OKF 0.3); read rows keep
+  a derived `draft` flag. No verb auto-promotes/demotes.
 - **Capture is never blocked.** Referential integrity hard-fails on write; a
   missing required field just leaves the entity incomplete for `check` to report.
 - **Writes are workspace-serialized and atomic.** One stable

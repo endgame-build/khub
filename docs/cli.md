@@ -15,7 +15,7 @@ The CLI is a thin, schema-introspecting adapter over the core library's verbs (c
 
 `-C/--workspace` and `--version` are parsed before the command name — put them first (`khub -C <path> <command>`), the git convention. `--format` and the other per-command options follow the command as usual.
 
-Read commands include drafts (`status: draft`) in scope and surface each entity's `orphan`/`stale` flag by default; `--active`/`--draft` and `--orphan`/`--stale` narrow the set. An entity of a type declaring `orphan: true` never carries the flag.
+Read commands include drafts (`status: draft`) in scope and surface each entity's `orphan`/`stale` flag by default. A `status` outside `draft | stable | deprecated` is kept as written and, as OKF 0.3 §5.4 reads it, is not current: it counts as a draft wherever a draft does (`draft: true` in rows, outside `check`'s active set; `query --status <value>` matches it as written), and validate reports it. A type that redeclares `status` keeps its own values, which read as stable; `--active`/`--draft` and `--orphan`/`--stale` narrow the set. An entity of a type declaring `orphan: true` never carries the flag.
 
 ### khub never prompts
 

@@ -29,6 +29,11 @@ khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-f
   counts as expired in `status`, `stale`, `check --stale` and `serve`, which
   say `its stale_after does not parse`; a null or empty one is no date. A
   past date-only `stale_after` now expires too.
+- **A `status` outside `draft | stable | deprecated` is not current (OKF 0.3
+  §5.4).** It was read as `stable`. It is now kept as written and read as
+  unpublished: `draft: true` in rows, outside `check`'s active set, and matched
+  as written by `query --status`. validate still reports it. A type that
+  redeclares `status` keeps its own values, which read as stable.
 
 ## [0.37.0] — 2026-12-03
 
