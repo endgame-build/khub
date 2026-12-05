@@ -41,6 +41,10 @@ khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-f
   that does not parse, a fence never closed), or when it is an `index.md` or
   `log.md` out of shape. The root `index.md` may carry bundle metadata
   (`title`, `description`, `license`, extension keys) beside `okf_version`.
+- **Link destinations are percent-encoded URI references (OKF 0.3 §6).** The
+  links `reindex`, `export` and `wire` write encode every byte outside the
+  RFC 3986 unreserved set and `/` (`my docs/a.md` is `my%20docs/a.md`), where
+  a path with a space or a parenthesis was wrapped in `<…>` before.
 
 ## [0.37.0] — 2026-12-03
 

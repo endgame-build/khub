@@ -351,13 +351,13 @@ func TestBuildBlockInstallHintNamesTheShippedChannel(t *testing.T) {
 	}
 }
 
-func TestCueLinkDestinationWithSpacesIsWrapped(t *testing.T) {
+func TestCueLinkDestinationWithSpacesIsEncoded(t *testing.T) {
 	// A storage path may carry spaces; a bare markdown destination ends at the
-	// first one, so the destination side takes CommonMark's <...> form.
+	// first one, so the destination side is percent-encoded (mdlink.LinkDest).
 	whens := []When{{Type: "prd", Text: "scope is stated", EditPath: "product docs/prd.md"}}
 	block := BuildBlock(BlockSpec{Preset: "p", Version: "1", Types: []string{"prd"}, Whens: whens, Layers: threeLayers}, true)
-	if !strings.Contains(block, "[product docs/prd.md](<product docs/prd.md>)") {
-		t.Error("a space-carrying edit path was not wrapped in <...>")
+	if !strings.Contains(block, "[product docs/prd.md](product%20docs/prd.md)") {
+		t.Error("a space-carrying edit path was not percent-encoded")
 	}
 }
 

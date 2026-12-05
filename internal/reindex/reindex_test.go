@@ -228,8 +228,8 @@ func TestReindexEscapesMarkdownTitle(t *testing.T) {
 	}
 }
 
-// Fix #10 (scan hardening): a link path with a space is wrapped in <...>; a
-// clean path is left bare.
+// Fix #10 (scan hardening): a link path with a space is percent-encoded, a
+// URI reference as OKF 0.3 §6 asks; a clean path is left bare.
 func TestEntityLinkWrapsProblematicPaths(t *testing.T) {
 	root := t.TempDir()
 	resolved := resolveInline(t,
@@ -237,7 +237,7 @@ func TestEntityLinkWrapsProblematicPaths(t *testing.T) {
 			"storage:\n  doc: { layout: file, path: 'my docs' }\n"+
 			"  note: { layout: file, path: clean }\n")
 	cases := []struct{ typeName, want string }{
-		{"doc", "<my docs/foo.md>"},
+		{"doc", "my%20docs/foo.md"},
 		{"note", "clean/foo.md"},
 	}
 	for _, tc := range cases {
