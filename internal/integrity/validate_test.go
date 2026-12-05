@@ -469,8 +469,9 @@ func writePresetDir(t *testing.T, name, doc string) string {
 }
 
 // validate names `khub upgrade` only for a value upgrade migrates: a retired
-// status it maps, bare `sources` entries, and a date-only `stale_after`. A typo gets the plain enum
-// error, and an object entry beside bare ones keeps its own index.
+// status it maps and bare `sources` entries. A typo gets the plain enum
+// error, and an object entry beside bare ones keeps its own index. A
+// date-only `stale_after` is an OKF 0.3 timestamp, so it raises nothing.
 func TestValidateNamesUpgradeOnlyForWhatItMigrates(t *testing.T) {
 	root := cleanWS(t)
 	dated := []kv{{"created", "2026-06-01"}, {"updated", "2026-06-01"}}
@@ -486,10 +487,8 @@ func TestValidateNamesUpgradeOnlyForWhatItMigrates(t *testing.T) {
 			got = append(got, e.Slug+" "+e.Field+": "+e.Reason)
 		}
 	}
-	pat := `(\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2}))`
+	pat := `(\d{4}-\d{2}-\d{2}([Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2}))?)`
 	want := []string{
-		"expiring stale_after: '2026-12-31' does not match the pattern for stale_after " + pat +
-			" — run `khub upgrade` to make a date-only stale_after a datetime",
 		"legacy status: 'active' is not a valid status (draft, stable, deprecated) — run `khub upgrade` to migrate a legacy status",
 		"mixed sources: sources holds bare entries ('initech') — run `khub upgrade` to move them to references",
 		"mixed sources: sources[2].resource is required",

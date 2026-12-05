@@ -358,9 +358,27 @@ func TestStaleAfterExpires(t *testing.T) {
 			t.Errorf("%s: AgeStale/IsStale disagree with the expiry", c.now)
 		}
 	}
+	// OKF §5.5: a value that does not parse is never fresh.
 	meta.Set("stale_after", "soon")
-	if Expired(meta, at("2030-01-01T00:00:00Z")) {
-		t.Error("an unparseable stale_after expired")
+	if !Expired(meta, at("2020-01-01T00:00:00Z")) || ExpiredReason(meta) != "its stale_after does not parse" {
+		t.Error("an unparseable stale_after read as fresh")
+	}
+	// A date alone is midnight UTC that day, quoted or a YAML date.
+	for _, v := range []any{"2026-01-16", canon.Date{ISO: "2026-01-16"}} {
+		meta.Set("stale_after", v)
+		if Expired(meta, at("2026-01-15T23:59:59Z")) || !Expired(meta, at("2026-01-16T00:00:00Z")) {
+			t.Errorf("date-only %#v: wrong expiry", v)
+		}
+		if ExpiredReason(meta) != "its stale_after has passed" {
+			t.Errorf("date-only %#v: reason %q", v, ExpiredReason(meta))
+		}
+	}
+	// OKF §11.2: null and empty are absent.
+	for _, v := range []any{nil, "", "  "} {
+		meta.Set("stale_after", v)
+		if Expired(meta, at("2030-01-01T00:00:00Z")) {
+			t.Errorf("%#v expired", v)
+		}
 	}
 }
 

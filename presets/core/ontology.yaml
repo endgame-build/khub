@@ -20,9 +20,10 @@
 #               the field name IS the predicate; single by default, `many: true` for multi-valued
 #
 # `status`, `generated`, `verified`, `stale_after`, `sources` and `usage_window`
-# are the OKF 0.2 families. `status: draft` is the manual publish flag; an
+# are the OKF 0.3 families. `status: draft` is the manual publish flag; an
 # absent status reads as its default, `stable`, and is never written. An OKF
-# datetime is ISO 8601 with a `T` and an explicit offset (Z or +hh:mm).
+# timestamp is an RFC 3339 date-time with a `T` and an explicit offset (Z or
+# +hh:mm), or a date alone, which means the start of that day in UTC.
 
 ontology:
   base:
@@ -41,7 +42,7 @@ ontology:
         type: object
         fields:
           by: { required: true }
-          at: { type: datetime, pattern: &okf_datetime '\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})' }
+          at: { type: datetime, pattern: &okf_datetime '\d{4}-\d{2}-\d{2}([Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2}))?' }
       verified:                                      # OKF — review events, newest last
         type: list
         items:

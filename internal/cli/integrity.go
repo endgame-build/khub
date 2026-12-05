@@ -579,8 +579,8 @@ func checkHuman(report *integrity.CheckReport) {
 		}
 	}
 	if report.StaleGate {
-		for _, id := range report.Expired {
-			fmt.Printf("expired %s: its stale_after has passed\n", id)
+		for i, id := range report.Expired {
+			fmt.Printf("expired %s: %s\n", id, report.ExpiredReasons[i])
 		}
 	}
 	required := map[string]bool{}

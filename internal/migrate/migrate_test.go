@@ -327,31 +327,18 @@ func TestUnreadableFileIsAConflict(t *testing.T) {
 	}
 }
 
-// A date-only `stale_after` (OKF 0.1), unquoted or quoted, becomes midnight
-// UTC that day; a datetime already there is left alone, and a second run
-// changes nothing.
-func TestDateOnlyStaleAfterWidensToADatetime(t *testing.T) {
+// A date-only `stale_after` is an OKF 0.3 timestamp (the start of that day in
+// UTC), so upgrade leaves it as written, unquoted or quoted.
+func TestDateOnlyStaleAfterIsLeftAlone(t *testing.T) {
 	root := newWS(t)
-	write(t, root, "notes/d.md", "---\ntype: note\nstale_after: 2026-12-31  # review by\n---\n")
-	write(t, root, "notes/q.md", "---\ntype: note\nstale_after: '2026-12-31'\n---\n")
-	write(t, root, "notes/k.md", "---\ntype: note\nstale_after: 2026-12-31T09:00:00+02:00\n---\n")
-	res := run(t, root)
-	if got, want := read(t, root, "notes/d.md"),
-		"---\ntype: note\nstale_after: 2026-12-31T00:00:00Z # review by\n---\n"; got != want {
-		t.Fatalf("\n got: %q\nwant: %q", got, want)
-	}
-	if got, want := read(t, root, "notes/q.md"),
-		"---\ntype: note\nstale_after: 2026-12-31T00:00:00Z\n---\n"; got != want {
-		t.Fatalf("\n got: %q\nwant: %q", got, want)
-	}
-	if e := entity(t, res, "note/d"); !reflect.DeepEqual(e.Changes, []migrate.Change{{Op: migrate.OpMapValue,
-		Field: "stale_after", From: canon.Date{ISO: "2026-12-31"}, To: canon.DateTime{ISO: "2026-12-31T00:00:00Z"}}}) {
-		t.Fatalf("changes %+v", e.Changes)
-	}
-	if len(res.Migrated) != 2 {
+	d := "---\ntype: note\nstale_after: 2026-12-31  # review by\n---\n"
+	q := "---\ntype: note\nstale_after: '2026-12-31'\n---\n"
+	write(t, root, "notes/d.md", d)
+	write(t, root, "notes/q.md", q)
+	if res := run(t, root); len(res.Migrated) != 0 {
 		t.Fatalf("migrated %+v", res.Migrated)
 	}
-	if again := run(t, root); len(again.Migrated) != 0 {
-		t.Fatalf("second run %+v", again.Migrated)
+	if read(t, root, "notes/d.md") != d || read(t, root, "notes/q.md") != q {
+		t.Fatal("a date-only stale_after was rewritten")
 	}
 }

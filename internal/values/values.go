@@ -199,16 +199,31 @@ func Instant(v any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// okfDateTime is OKF's datetime (SPEC §5): ISO 8601 with a `T` and an
-// explicit offset, either letter in either case. The base block's pattern is
-// the same rule.
-var okfDateTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$`)
+// okfDateTime is an OKF timestamp (SPEC §5): an RFC 3339 date-time, with a
+// `T` and an explicit offset (either letter in either case), or a full date
+// alone. The base block's pattern is the same rule.
+var okfDateTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}(?:[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2}))?$`)
 
-// OKFInstant reads an OKF datetime. A value without a `T` or without an
-// offset is no instant, however Instant would read it.
+// DateTimePattern is the date-time form of an OKF timestamp, which a producer
+// SHOULD write for `generated.at` and `verified[].at` because consumers
+// compare the two (SPEC §5): a review stamped with a date alone means
+// midnight UTC, and would read as older than the content it confirmed.
+const DateTimePattern = `\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})`
+
+var okfDateTimeOnly = regexp.MustCompile(`^` + DateTimePattern + `$`)
+
+// IsOKFDateTime reports whether s is in DateTimePattern's form.
+func IsOKFDateTime(s string) bool { return okfDateTimeOnly.MatchString(s) }
+
+// OKFInstant reads an OKF timestamp as an instant. A date alone is the start
+// of that day in UTC, whether quoted or a YAML-native date. A date-time
+// without a `T` or without an offset is no instant, however Instant would
+// read it.
 func OKFInstant(v any) (time.Time, bool) {
 	var s string
 	switch x := v.(type) {
+	case canon.Date:
+		s = x.ISO
 	case canon.DateTime:
 		s = x.ISO
 	case string:
@@ -216,6 +231,10 @@ func OKFInstant(v any) (time.Time, bool) {
 	}
 	if !okfDateTime.MatchString(s) {
 		return time.Time{}, false
+	}
+	if len(s) == len("2006-01-02") {
+		t, err := time.Parse(time.DateOnly, s)
+		return t, err == nil
 	}
 	t, err := time.Parse(time.RFC3339Nano, strings.ToUpper(s))
 	return t, err == nil

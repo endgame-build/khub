@@ -306,8 +306,8 @@ func validateEntity(
 
 // legacyAttrErrors is attrErrors with the pre-OKF shapes `khub upgrade`
 // migrates named as such: a bare string entry in the base `sources` (once a
-// relation, now a list of OKF source objects), a `status` outside the
-// base enum that upgrade can place, and a date-only `stale_after`. The detection is migrate's own, so the
+// relation, now a list of OKF source objects), and a `status` outside the
+// base enum that upgrade can place. The detection is migrate's own, so the
 // hint appears only for what upgrade migrates; a typo gets the plain error.
 func legacyAttrErrors(rtype *schema.ResolvedType, attr *schema.ResolvedAttribute, value any) []string {
 	if attr.OverriddenFromBase {
@@ -334,11 +334,6 @@ func legacyAttrErrors(rtype *schema.ResolvedType, attr *schema.ResolvedAttribute
 		// one reason here is the enum error.
 		if homes, to := migrate.LegacyStatus(rtype, value); len(homes) == 1 || to != "" {
 			reasons[0] += " — run `khub upgrade` to migrate a legacy status"
-		}
-	}
-	if attr.Name == "stale_after" && len(reasons) > 0 {
-		if _, ok := migrate.LegacyStaleAfter(rtype, value); ok {
-			reasons[0] += " — run `khub upgrade` to make a date-only stale_after a datetime"
 		}
 	}
 	return reasons

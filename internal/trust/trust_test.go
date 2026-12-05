@@ -159,8 +159,8 @@ func TestOtherSchemesAreNonHuman(t *testing.T) {
 	}
 }
 
-// An event counts only with a conventional actor and an OKF datetime `at`
-// (a T and an explicit offset, either letter in either case).
+// An event counts only with a conventional actor and an OKF timestamp `at`
+// (a T and an explicit offset, either letter in either case, or a date alone).
 func TestEventsFailingTheRulesNeverCount(t *testing.T) {
 	rt := noteType(t)
 	meta := omap.New()
@@ -172,7 +172,7 @@ func TestEventsFailingTheRulesNeverCount(t *testing.T) {
 	}{
 		{"offsetless at", event("human:a", "2026-11-01T00:00:00", ""), Unverified},
 		{"space for T", event("human:a", "2026-11-01 00:00:00Z", ""), Unverified},
-		{"date only", event("human:a", "2026-11-01", ""), Unverified},
+		{"date only", event("human:a", "2026-11-01", ""), Human},
 		{"empty human id", event("human:", "2026-11-01T00:00:00Z", ""), Unverified},
 		{"lowercase t and z", event("human:a", "2026-11-01t00:00:00z", ""), Human},
 		{"offset", event("process:ci", "2026-11-01T00:00:00+01:00", ""), Machine},

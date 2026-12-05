@@ -122,6 +122,9 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 		at = clock.Stamp()
 	} else if f, has := attr.Items.Fields.Get("at"); has && f.Pattern != nil && !f.MatchPattern(at) {
 		return nil, errs.PatternViolation(at, "verified.at", *f.Pattern)
+	} else if !values.IsOKFDateTime(at) {
+		// A read accepts a date alone; khub writes a review as a date-time.
+		return nil, errs.PatternViolation(at, "verified.at", values.DateTimePattern)
 	} else if !values.IsDateish(at) {
 		return nil, errs.DateViolation(at, "datetime", "verified.at")
 	}

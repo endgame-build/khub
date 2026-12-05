@@ -19,6 +19,16 @@ khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-f
   schemes are accepted by `verify --by` and `review --record --by`, raise no
   validate gap, and count toward the `machine` tier; only `human:` makes it
   `human`.
+- **A date alone is an OKF timestamp (OKF 0.3 §5).** `generated.at`,
+  `verified[].at`, `stale_after`, a source's `last_modified` and the
+  `usage_window` bounds accept `YYYY-MM-DD`, quoted or a YAML date, meaning the
+  start of that day in UTC, and validate no longer reports it. khub still
+  writes a review as a date-time: `verify --at 2026-01-14` refuses as before.
+  `khub upgrade` no longer rewrites a date-only `stale_after`.
+- **A `stale_after` that does not parse is never fresh (OKF 0.3 §5.5).** It
+  counts as expired in `status`, `stale`, `check --stale` and `serve`, which
+  say `its stale_after does not parse`; a null or empty one is no date. A
+  past date-only `stale_after` now expires too.
 
 ## [0.37.0] — 2026-12-03
 

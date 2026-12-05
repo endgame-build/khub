@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -121,29 +120,6 @@ func SplitSources(value any) (bare []any, kept []int) {
 		}
 	}
 	return bare, kept
-}
-
-// dateOnly is the OKF 0.1 `stale_after` form: a calendar date, no time.
-var dateOnly = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-
-// LegacyStaleAfter reports the datetime upgrade writes for a date-only base
-// `stale_after`, unquoted (a date) or quoted (a string): midnight UTC that day.
-func LegacyStaleAfter(rtype *schema.ResolvedType, value any) (canon.DateTime, bool) {
-	attr, ok := rtype.Attributes.Get("stale_after")
-	if !ok || attr.OverriddenFromBase {
-		return canon.DateTime{}, false
-	}
-	var day string
-	switch x := value.(type) {
-	case canon.Date:
-		day = x.ISO
-	case string:
-		day = x
-	}
-	if !dateOnly.MatchString(day) {
-		return canon.DateTime{}, false
-	}
-	return canon.DateTime{ISO: day + "T00:00:00Z"}, true
 }
 
 // Writer writes one migrated file under root. fsio.AtomicWriteIn is the
@@ -351,19 +327,7 @@ func planEntity(rtype *schema.ResolvedType, meta, scan *omap.Map, prefix []strin
 	if p.conflict == nil {
 		migrateSources(p, rtype, prefix)
 	}
-	if p.conflict == nil {
-		migrateStaleAfter(p, rtype)
-	}
 	return p
-}
-
-// migrateStaleAfter widens a date-only `stale_after` to the OKF 0.2 datetime.
-func migrateStaleAfter(p *plan, rtype *schema.ResolvedType) {
-	v, _ := p.meta.Get("stale_after")
-	if to, ok := LegacyStaleAfter(rtype, v); ok {
-		p.meta.Set("stale_after", to)
-		p.change(OpMapValue, "stale_after", v, to)
-	}
 }
 
 // draftApplies reports whether the entity carries the retired publish flag: a

@@ -1,0 +1,20 @@
+# OKF 0.3 §5 and §5.5. A date alone is an OKF timestamp, the start of that day
+# in UTC, quoted or a YAML date, so validate accepts it in `stale_after`,
+# `verified[].at` and a source's `last_modified`. The clock is pinned to
+# 2026-01-15: a past date-only `stale_after` has expired, a future one has
+# not, and one that does not parse is never fresh, so it expires too and
+# says why. A null `stale_after` is no date. `verify --at` still writes only a
+# date-time.
+mode: human
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: requirement\ntitle: Past\nkind: functional\ncreated: 2026-01-01\nupdated: 2026-01-01\nstale_after: 2026-01-10\nverified:\n- {by: "process:ci", at: 2026-01-12}\nsources:\n- {resource: "https://example.com/x", last_modified: "2025-12-01"}\n---\nBody.\n' > knowledge/requirements/req-past.md
+    printf -- '---\ntype: requirement\ntitle: Future\nkind: functional\ncreated: 2026-01-01\nupdated: 2026-01-01\nstale_after: "2026-02-01"\n---\nBody.\n' > knowledge/requirements/req-future.md
+    printf -- '---\ntype: requirement\ntitle: Garbage\nkind: functional\ncreated: 2026-01-01\nupdated: 2026-01-01\nstale_after: soon\n---\nBody.\n' > knowledge/requirements/req-garbage.md
+    printf -- '---\ntype: requirement\ntitle: Empty\nkind: functional\ncreated: 2026-01-01\nupdated: 2026-01-01\nstale_after:\n---\nBody.\n' > knowledge/requirements/req-null.md
+- argv: ["validate", "--format", "json"]
+- argv: ["query", "--type", "requirement", "--format", "json"]
+- argv: ["status", "--format", "json"]
+- argv: ["check", "--stale"]
+- argv: ["verify", "req-future", "--by", "process:ci", "--at", "2026-01-14", "--format", "json"]

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/omap"
@@ -143,8 +144,9 @@ func TestIsDraftReadsStatusThenTheLegacyFlag(t *testing.T) {
 	}
 }
 
-// OKFInstant reads only OKF datetimes (a T and an explicit offset, either
-// letter in either case); IsDateish accepts what the OKF pattern accepts.
+// OKFInstant reads only OKF timestamps (a date-time with a T and an explicit
+// offset, either letter in either case, or a date alone, midnight UTC);
+// IsDateish accepts what the OKF pattern accepts.
 func TestOKFInstant(t *testing.T) {
 	for s, want := range map[string]bool{
 		"2026-12-31T00:00:00Z":        true,
@@ -152,7 +154,9 @@ func TestOKFInstant(t *testing.T) {
 		"2026-12-31T00:00:00.5+02:00": true,
 		"2026-12-31T00:00:00":         false,
 		"2026-12-31 00:00:00Z":        false,
-		"2026-12-31":                  false,
+		"2026-12-31":                  true,
+		"2026-02-30":                  false,
+		"2026-12-31T00:00":            false,
 		"2026-02-30T00:00:00Z":        false,
 	} {
 		if _, ok := OKFInstant(s); ok != want {
@@ -160,6 +164,11 @@ func TestOKFInstant(t *testing.T) {
 		}
 		if want && !IsDateish(s) {
 			t.Errorf("IsDateish(%q) = false for an OKF datetime", s)
+		}
+	}
+	for _, v := range []any{"2026-12-31", canon.Date{ISO: "2026-12-31"}, canon.DateTime{ISO: "2026-12-31"}} {
+		if got, ok := OKFInstant(v); !ok || !got.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
+			t.Errorf("OKFInstant(%#v) = %v, %v, want midnight UTC", v, got, ok)
 		}
 	}
 }

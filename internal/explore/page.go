@@ -135,8 +135,12 @@ func (s *snapshot) reasons(node index.Node) *omap.Map {
 	}
 	if m.Expired {
 		raw, _ := meta.Get("stale_after")
-		day, _, _ := strings.Cut(values.Str(raw), "T")
-		out.Set("expired", "Its stale_after, "+day+", has passed")
+		if _, ok := values.OKFInstant(raw); !ok {
+			out.Set("expired", "Its stale_after, "+values.Str(raw)+", does not parse")
+		} else {
+			day, _, _ := strings.Cut(values.Str(raw), "T")
+			out.Set("expired", "Its stale_after, "+day+", has passed")
+		}
 	}
 	if project.AgeStale(meta, s.now, s.staleDays, nil) {
 		date, source := project.EffectiveDate(meta, nil)
