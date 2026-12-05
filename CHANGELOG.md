@@ -14,11 +14,22 @@ khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-f
   type may redeclare it, as build-hub's adr does. validate reports a gap while
   a superseded entity is not `status: deprecated`, since OKF reads it as
   current until then; that covers a type's own `supersedes` too, so a
-  build-hub adr that replaced one still stable gains a gap. `khub export --okf` writes `superseded_by:
-  /<path>.md` on a deprecated entity exactly one other supersedes, and
+  build-hub adr that replaced one still stable gains a gap.
+  `khub export --okf` writes `superseded_by: /<path>.md` on a deprecated
+  entity exactly one other supersedes, and
   `khub import` turns a bundle's `superseded_by` into `supersedes` on the
   replacement. Every type gains the relation in `schema`, so `schema` and
   `viz` output count one more edge.
+- **`khub export --okf` carries bundle metadata and the ontology, and keeps
+  lens verdicts out of `verified`.** The bundle's root `index.md` keeps the
+  frontmatter of the workspace's own `index.md` (`title`, `license`, extension
+  keys, comments), `okf_version` stamped, and gains `x-khub-ontology:
+  /ontology.yaml`; the workspace's `.khub/ontology.yaml` is copied byte for
+  byte to `ontology.yaml` at the bundle root and listed in the JSON's new
+  `assets`. Frontmatter there that does not parse refuses as `malformed_index`.
+  Lens verdicts move from `verified` to `x-khub-lenses` in each concept, since
+  another OKF 0.3 reader would count them as reviews (§5.3); the workspace
+  keeps them in `verified`.
 
 ### Changed
 

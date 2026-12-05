@@ -1,0 +1,12 @@
+---
+type: fragment
+title: .khub-export
+---
+# Written by khub export: the files of this bundle. --force replaces
+# the bundle only while it holds nothing else.
+okf_version: '0.3'
+files:
+- clients/initech.md
+- index.md
+- clients/index.md
+- ontology.yaml

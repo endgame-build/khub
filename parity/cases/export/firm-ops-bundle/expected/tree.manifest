@@ -1,10 +1,11 @@
-191b78c43d424d8bdc9185a17ddb0f578392aa75d9cc50917370e00b989e84d5 - bundle/.khub-export
+deec9271d115583ad3260b6133d6fc444c063ef50a23007b53c8e08289197fbf - bundle/.khub-export
 f3dc6fd169efb03cb4f172f2cff541c7e699ec00abedae10c74be4228df48c0e - bundle/clients/index.md
 e328fb6debbc1eb4449a1a1395804367938ddff51fa6874ff33e03ad160b6198 - bundle/clients/initech.md
 21c9d9981f6997ec516162825a3257ecbba07f6d5c4f0559733dbd60fdd66319 - bundle/identity/index.md
 e1f95bf25302f0b88d71aeb2f7cea162f3ca830677573aadc5423b5d9b862bf9 - bundle/identity/team/index.md
 467e0edc205ea87f32ded4bba913818793929b54b1db445aed9f222bff8e4629 - bundle/identity/team/noor.md
-da6e9b4a3e0ceb96973b794656bb5bdc99086fd517aa646ab7ad5904a4dfc4e2 - bundle/index.md
+6c9730e4b06ff3c29af2ef091ac421b52c8fc1640b84cfe27b94b441c32ff73d - bundle/index.md
+8f8360dad645050a2bcd901d188dcfac3acad561182de127a70a075c42e706d4 - bundle/ontology.yaml
 96b05b8c9378bb8fb3761d2226446cfcde04370cf4d09874b0dd7f5c582bd4d6 - bundle/opportunities/index.md
 7dc30464de0f2848eae8455ff8c158aeb908735603f1d5ed205d2ed9313f7595 - bundle/opportunities/initech-deal/_index.md
 a152063a6addeff5bff58f5528fd13fc2ee3cc50cdef964af10b1d2f49a1f7d8 - bundle/opportunities/initech-deal/index.md
@@ -15,7 +16,7 @@ ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - hub/.gitignor
 43ce315ae557b40874e2042d324295ae9dbabfb9b3e116083fc122e7370a494c - hub/.khub/storage.yaml
 e8ec8695860a1002737e3937cbc6869912d61dc0853085d1e18b58c3c22b1e60 - hub/clients/initech.md
 3a059429889eb7874bd321d70b75df9b06df227954be50776ff6aefa795cd396 - hub/fragments/snap-clients-initech-md.md
-e57395609d8512d7b01325528a93c01299a7feac50b5a8f44634ede8ba0369ab - hub/fragments/snap-index-md.md
+f481a28408b46d44cb5706c9af0ed2d007594726f58c282f1600cb32190e8c23 - hub/fragments/snap-index-md.md
 b0470df3773df175e195cff1fd532e72fb4c47386cd6d9df161d16f0c42f08c1 - hub/fragments/snap-opportunities-index-md.md
 34d629f7eb75b71a02ceabeaba234934d9f83e2d20ea68f81c9ef041bd7692c7 - hub/fragments/snap-opportunities-initech-deal--index-md.md
 c77155f6806c0eae34a4d112eb67abac03d4ebc42b0ac8fa31bc4928258d952f - hub/fragments/snap-opportunities-initech-deal-index-md.md

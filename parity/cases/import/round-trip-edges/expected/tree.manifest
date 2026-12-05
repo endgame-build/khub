@@ -1,5 +1,5 @@
-943b5b29a2f683ada516f09e152b6ee81fc848073c717868344256af96ca2c7c - bundle/.khub-export
-045657668c30d8ae7aadea468f8a48b68566db27d232a5f419dea9b6b4576b83 - bundle/index.md
+886b0728fb3c3a5746b00f3da15de8605b7443d88e0c4820e61b3ebb3d3e5572 - bundle/.khub-export
+3b915abb8544d2c7e8cf2444f45d721d99378a22a4511dce864107386a38dce0 - bundle/index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - bundle/knowledge/arc42.md
 113f0b794b2acce61a50b4a924711775f17fe1ee4870c1efba29ae7a4df8ebb2 - bundle/knowledge/components/cmp-billing.md
 d664cf9f002f7bce9b9c100fc4984f150db29527ce1c8c5964fc7ab09fded8f8 - bundle/knowledge/components/cmp-ledger.md
@@ -8,6 +8,7 @@ a3f30c646e03c528d475224e8d61869076ddd432b63fab981d605fae0e331613 - bundle/knowle
 c7a9217fc83642fa69382c15da7f4fa976f511b33b90e6c2bab49ff2a9aea547 - bundle/knowledge/prd.md
 528b4a663acbd2c88567afb33c1dbae70b2f02f5b692de3c3b0c28e49d4e3c96 - bundle/knowledge/use-cases/index.md
 47b2e9dee5d2343d591853f32fb08bf7234bd1d8d19404a9e0913d1d3e87df1f - bundle/knowledge/use-cases/uc-pay-an-invoice.md
+6a5000df846df22e0e9365c46aad0ecca462750236eee77f089c554ef9fe56c8 - bundle/ontology.yaml
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - dst/.gitignore
 5470747762508eeede5f950cc2c5033d530a765544ce0cce64d5833372eb38bc - dst/.khub/config.yaml
 6a5000df846df22e0e9365c46aad0ecca462750236eee77f089c554ef9fe56c8 - dst/.khub/ontology.yaml

@@ -183,6 +183,11 @@ func readIndex(root, path string) (string, error) {
 // freshFront is the frontmatter of a root index.md that has none.
 var freshFront = "---\nokf_version: '" + OKFVersion + "'\n---\n"
 
+// Front is the frontmatter a reindex of root would write for its root
+// index.md: the workspace's bundle metadata, okf_version stamped. export
+// carries it into the bundle it writes.
+func Front(root string) (string, error) { return frontFor(root, filepath.Join(root, IndexName)) }
+
 // frontFor is the frontmatter reindex writes: the root index.md's own, kept
 // (RootFrontmatter), or freshFront when the file is absent. A file it cannot
 // read, or frontmatter that does not parse, is an error.

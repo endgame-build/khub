@@ -4,6 +4,7 @@ title: index.md
 ---
 ---
 okf_version: '0.3'
+x-khub-ontology: /ontology.yaml
 ---
 # Subdirectories
 
