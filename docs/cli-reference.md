@@ -144,7 +144,7 @@ Options:
   --body <str>  Body prose as a string.
   --body-file <str>  Read the body from a file ('-' for stdin).
   --no-template  Start with an empty body. Refused on a type whose template has a required heading, since the result would fail validate; use --body to supply your own sections.
-  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
   --format <str>  text or json (emits the written record). [default: text]
   --help  Show this message and exit.
@@ -187,7 +187,7 @@ Options:
   --strict  Reject fields the schema does not declare.
   --body <str>  Replace the body with this string ('' clears it).
   --body-file <str>  Replace the body from a file ('-' for stdin).
-  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
   --format <str>  text or json (emits the updated record). [default: text]
   --help  Show this message and exit.
@@ -208,7 +208,7 @@ Arguments:
   TARGET <str>
 
 Options:
-  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
   --format <str>  text or json (emits the edge record). [default: text]
   --help  Show this message and exit.
@@ -229,7 +229,7 @@ Arguments:
   TARGET <str>
 
 Options:
-  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
   --format <str>  text or json (emits the edge record). [default: text]
   --help  Show this message and exit.
@@ -566,7 +566,7 @@ Every `.md` concept in the bundle except index.md and log.md lands as a draft in
 Options:
   --okf <str>  The bundle directory to read (required).
   --type-map <str>  A YAML file mapping OKF types to this workspace's types.
-  --by <str>  Who `generated.by` records on a concept that has no `generated`. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who `generated.by` records on a concept that has no `generated`. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Plan the import and write nothing.
   --format <str>  text or json (every imported and skipped concept). [default: text]
   --help  Show this message and exit.

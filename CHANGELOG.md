@@ -53,6 +53,10 @@ khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-f
   and `reindex --check`, instead of being dropped; `--dry-run` previews over
   it. `init`, `upgrade` and `export --okf` stamp `0.3` too, so an upgrade
   rewrites the stamp once. A `khub` before 0.38.0 would stamp `0.2` back.
+- **The default actor is `khub/<version>` (OKF 0.3 §7).** A write nothing
+  else names is stamped `generated.by: khub/0.38.0`, the `<producer>/<version>`
+  form OKF gives a tool, where it was a bare `khub`. `--by`, `KHUB_ACTOR` and
+  `agent/claude-code` under Claude Code still come first.
 
 ### Fixed
 

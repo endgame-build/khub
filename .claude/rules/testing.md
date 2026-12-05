@@ -33,7 +33,7 @@ date, OKF stamps UTC).
 
 `KHUB_ACTOR` is a seam because actor provenance is product behaviour, not test
 scaffolding. The ladder is `--by`, then `KHUB_ACTOR`, then `CLAUDECODE` set
-(`agent/claude-code`), then `khub`, and khub never reads a person out of git.
+(`agent/claude-code`), then `khub/<version>`, and khub never reads a person out of git.
 `CLAUDECODE` is set in any Claude Code shell, so every recorder and smoke script
 pins `KHUB_ACTOR=khub` above it (the runner's `baseEnv`, `smoke*.sh`,
 `record-fixtures.sh`, `parity/scale`); a Go test that asserts a stamp pins it

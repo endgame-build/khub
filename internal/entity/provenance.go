@@ -13,12 +13,14 @@ import (
 	"github.com/endgame-build/khub/internal/schema"
 	"github.com/endgame-build/khub/internal/trust"
 	"github.com/endgame-build/khub/internal/values"
+	"github.com/endgame-build/khub/internal/version"
 )
 
 // Actor is who a write is stamped as, the first of: the explicit --by,
-// KHUB_ACTOR, `agent/claude-code` under Claude Code, and `khub`. It never
-// reads a human out of git identity: an agent running in someone's shell
-// would be stamped as them.
+// KHUB_ACTOR, `agent/claude-code` under Claude Code, and `khub/<version>`,
+// the `<producer>/<version>` form OKF §7 gives a tool. It never reads a human
+// out of git identity: an agent running in someone's shell would be stamped
+// as them.
 func Actor(explicit string) string {
 	if explicit != "" {
 		return explicit
@@ -29,7 +31,7 @@ func Actor(explicit string) string {
 	if os.Getenv("CLAUDECODE") != "" {
 		return "agent/claude-code"
 	}
-	return "khub"
+	return "khub/" + version.Version
 }
 
 // snapshot is an entity's whole state as one comparable string: its
