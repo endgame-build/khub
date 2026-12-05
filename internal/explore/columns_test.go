@@ -16,11 +16,11 @@ func TestColumnsComponent(t *testing.T) {
 		// declared outgoing, in declaration order
 		"out:system", "out:repo", "out:consumes",
 		// base outgoing
-		"out:related", "out:references", "out:depends_on",
+		"out:related", "out:references", "out:depends_on", "out:supersedes",
 		// incoming, by source type then predicate, in schema order
 		"in:use-case.served_by", "in:requirement.realized_in", "in:adr.affects", "in:api.provider",
 		// collapsed incoming base relations
-		"in:*.related", "in:*.references", "in:*.depends_on",
+		"in:*.related", "in:*.references", "in:*.depends_on", "in:*.supersedes",
 	}
 	if got := keys(cols); !eq(got, want) {
 		t.Fatalf("component columns:\n got %v\nwant %v", got, want)

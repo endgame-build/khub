@@ -133,7 +133,8 @@ func missing(i integrity.Incomplete) string {
 	return "Missing " + strings.Join(append(slices.Clone(i.MissingFields), i.MissingRelations...), ", ")
 }
 
-// isBase reports whether a predicate is one every type inherits.
-func isBase(resolved *schema.ResolvedSchema, predicate string) bool {
-	return resolved.BaseRelations != nil && resolved.BaseRelations.Has(predicate)
+// isBase reports whether the source type's relation of that name is the one
+// every type inherits, not one the type declares itself.
+func isBase(resolved *schema.ResolvedSchema, sourceType, predicate string) bool {
+	return resolved.Inherited(sourceType, predicate)
 }

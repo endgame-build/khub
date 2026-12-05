@@ -75,4 +75,5 @@
 │ related          │ → any    │          │ any              │                  │
 │ references       │ → any    │          │ any              │                  │
 │ depends_on       │ → any    │          │ any              │ acyclic          │
+│ supersedes       │ → any    │          │ any              │ acyclic          │
 └──────────────────┴──────────┴──────────┴──────────────────┴──────────────────┘

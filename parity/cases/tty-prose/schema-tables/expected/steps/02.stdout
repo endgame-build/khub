@@ -95,6 +95,7 @@
 │ related         │ → any        │          │ any            │                 │
 │ references      │ → any        │          │ any            │                 │
 │ depends_on      │ → any        │          │ any            │ acyclic         │
+│ supersedes      │ → any        │          │ any            │ acyclic         │
 │ capabilities    │ → capability │          │ typed          │                 │
 │ use_cases       │ → use-case   │          │ typed          │                 │
 │ realized_in     │ → component  │          │ typed          │                 │

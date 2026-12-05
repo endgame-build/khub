@@ -361,6 +361,7 @@ func planConcepts(root string, resolved *schema.ResolvedSchema, idx *index.Index
 		owner[p] = node
 		paths[node] = p
 	}
+	replacements := superseders(resolved, idx, paths)
 	var out []file
 	for _, node := range idx.Order {
 		p, ok := paths[node]
@@ -368,7 +369,11 @@ func planConcepts(root string, resolved *schema.ResolvedSchema, idx *index.Index
 			continue
 		}
 		rtype, _ := resolved.Types.Get(node.Type)
-		text, err := conceptText(root, rtype, idx, node)
+		edits := omap.New()
+		if by := replacements[node]; len(by) == 1 && rtype.EffectiveStatus(idx.Meta[node]) == values.StatusDeprecated {
+			edits.Set("superseded_by", mdlink.LinkDest("/"+paths[by[0]]))
+		}
+		text, err := conceptText(root, rtype, idx, node, edits)
 		if err != nil {
 			return nil, err
 		}
@@ -383,13 +388,61 @@ func planConcepts(root string, resolved *schema.ResolvedSchema, idx *index.Index
 	return out, nil
 }
 
-// conceptText is the concept as written: an md entity's file, or a json,
-// yaml or row entity materialized as md.
-func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node index.Node) (string, error) {
-	if rtype.Storage.Fmt == "md" {
-		return canon.ReadTextIn(root, filepath.Join(root, filepath.FromSlash(idx.Paths[node])))
+// superseders maps each exported entity to the exported entities whose
+// `supersedes` names it, in scan order: the derived inverse OKF writes on the
+// replaced concept as `superseded_by` (§5.4).
+func superseders(resolved *schema.ResolvedSchema, idx *index.Index, paths map[index.Node]string) map[index.Node][]index.Node {
+	out := map[index.Node][]index.Node{}
+	for _, n := range idx.Order {
+		rtype, _ := resolved.Types.Get(n.Type)
+		rel, ok := rtype.Relations.Get("supersedes")
+		if _, exported := paths[n]; !ok || !exported {
+			continue
+		}
+		for _, v := range values.Items(idx.Meta[n].Value("supersedes")) {
+			if !values.Truthy(v) {
+				continue
+			}
+			for t := range idx.ResolveTarget(rel, values.Str(v)) {
+				if _, exported := paths[t]; exported && t != n {
+					out[t] = append(out[t], n)
+				}
+			}
+		}
 	}
-	front, err := canon.DumpWide(idx.Meta[node])
+	return out
+}
+
+// conceptText is the concept as written: an md entity's file, or a json,
+// yaml or row entity materialized as md. edits are frontmatter keys the
+// bundle sets that the entity does not hold (an authored key of the same name
+// wins); an md entity takes them through the splice, so every other byte of
+// its frontmatter stays as written.
+func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node index.Node, edits *omap.Map) (string, error) {
+	if rtype.Storage.Fmt == "md" {
+		text, err := canon.ReadTextIn(root, filepath.Join(root, filepath.FromSlash(idx.Paths[node])))
+		if err != nil || edits.Len() == 0 {
+			return text, err
+		}
+		meta, body, err := canon.ReadDoc(text, "md")
+		if err != nil {
+			return text, nil // a frontmatter the strict split refuses is copied as written
+		}
+		if !applyEdits(meta, edits) {
+			return text, nil
+		}
+		out, err := canon.SpliceDoc(text, meta, body, "md", canon.Mode12)
+		if errors.Is(err, canon.ErrNoSplice) {
+			out, err = canon.Render(meta, body, "md")
+		}
+		return out, err
+	}
+	meta := omap.New()
+	for _, k := range idx.Meta[node].Keys() {
+		meta.Set(k, idx.Meta[node].Value(k))
+	}
+	applyEdits(meta, edits)
+	front, err := canon.DumpWide(meta)
 	if err != nil {
 		return "", err
 	}
@@ -401,6 +454,20 @@ func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node
 		}
 	}
 	return canon.RenderMD(front, body), nil
+}
+
+// applyEdits sets each edit the frontmatter does not already hold, and
+// reports whether it set any.
+func applyEdits(meta, edits *omap.Map) bool {
+	changed := false
+	for _, k := range edits.Keys() {
+		if _, has := meta.Get(k); has {
+			continue
+		}
+		meta.Set(k, edits.Value(k))
+		changed = true
+	}
+	return changed
 }
 
 // related lists the entity's declared relations as `- <predicate>: <target>`,

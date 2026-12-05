@@ -33,10 +33,10 @@
         "schema"
       ],
       "exit": 0,
-      "stdout_bytes": 58271,
+      "stdout_bytes": 59711,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "dd0f9f166deebc05240230b24511bc9c787e774f05e448df1d3a927c9050d40a"
+      "sha256": "fcc2abc2913f75d6bb4264c3c88ebb23637989e870ab93ed3d592a88ebf69d82"
     },
     {
       "label": "check",
@@ -91,10 +91,10 @@
         "validate"
       ],
       "exit": 0,
-      "stdout_bytes": 69,
+      "stdout_bytes": 8367,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "c1e41b2f0be83c3b701e26a6337cb5c2e5668f5efba8818e8fcef2d1fc5236a1"
+      "sha256": "44f12288613966d517a6ca569e2e5a330999df0412e7f64756660a4cc5944437"
     },
     {
       "label": "validate \u003cone entity\u003e",
@@ -365,10 +365,10 @@
         "requirement"
       ],
       "exit": 0,
-      "stdout_bytes": 5768,
+      "stdout_bytes": 5912,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "f39e33b7e676d2cff6276058b4e86c856194b204a53d876c7a78e9ccb5b95c1d"
+      "sha256": "74c2b6cfa3103e199149c7b7fe1c23759a58ac673c2d78d235abf69ca524076c"
     }
   ]
 }

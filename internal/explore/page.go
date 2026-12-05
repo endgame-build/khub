@@ -86,7 +86,7 @@ func PageView(root, id string, now time.Time) (*entity.EntityView, *omap.Map, er
 		if g.Out {
 			continue
 		}
-		key := columnKey(false, g.SourceType, g.Predicate, isBase(s.resolved, g.Predicate))
+		key := columnKey(false, g.SourceType, g.Predicate, isBase(s.resolved, g.SourceType, g.Predicate))
 		for _, n := range g.Nodes {
 			add(key, n.ID(), s.neighbour(n))
 		}

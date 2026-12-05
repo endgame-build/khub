@@ -134,11 +134,9 @@ func SchemaElements(resolved *schema.ResolvedSchema, types []string, typeFilter 
 func ownRelations(resolved *schema.ResolvedSchema, rtype *schema.ResolvedType) []*schema.ResolvedRelation {
 	var out []*schema.ResolvedRelation
 	for _, p := range rtype.Relations.Keys() {
-		if resolved.BaseRelations.Has(p) {
-			continue
+		if rel, _ := rtype.Relations.Get(p); rel.Declared {
+			out = append(out, rel)
 		}
-		rel, _ := rtype.Relations.Get(p)
-		out = append(out, rel)
 	}
 	return out
 }

@@ -6,6 +6,20 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md).
 
+### Added
+
+- **A base `supersedes` relation on every type, for OKF 0.3's `superseded_by`
+  (§5.4).** It is stored on the replacement, `to: any`, many and acyclic, so
+  the graph keeps one forward edge and `khub history` walks it with no flag. A
+  type may redeclare it, as build-hub's adr does. validate reports a gap while
+  a superseded entity is not `status: deprecated`, since OKF reads it as
+  current until then; that covers a type's own `supersedes` too, so a
+  build-hub adr that replaced one still stable gains a gap. `khub export --okf` writes `superseded_by:
+  /<path>.md` on a deprecated entity exactly one other supersedes, and
+  `khub import` turns a bundle's `superseded_by` into `supersedes` on the
+  replacement. Every type gains the relation in `schema`, so `schema` and
+  `viz` output count one more edge.
+
 ### Changed
 
 - **Only a current review counts toward `trust` (OKF 0.3 §5.3).** A

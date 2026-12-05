@@ -637,6 +637,7 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 		if err != nil {
 			return nil, err
 		}
+		rr.Declared = true
 		relations.Set(rn, rr)
 	}
 

@@ -71,7 +71,8 @@ ontology:
                   stale_after: {type: datetime}, sources: {type: list, items: {type: object, fields: {resource: {required: true}, …}}},
                   usage_window: {type: object, fields: {from: {type: datetime}, to: {type: datetime}}} }
     relations:  { related: {to: any, many: true}, references: {to: any, many: true},
-                  depends_on: {to: any, many: true, acyclic: true} }
+                  depends_on: {to: any, many: true, acyclic: true},
+                  supersedes: {to: any, many: true, acyclic: true} }
 
 # firm-ops/ontology.yaml — purely the domain, an Ossie ontology
 version: 0.3.0.dev0

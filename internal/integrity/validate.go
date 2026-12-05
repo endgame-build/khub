@@ -109,6 +109,7 @@ func Validate(root string, target *string, strict bool) (*ValidateReport, error)
 			validateEntity(rtype, node.Type, node.Slug, valid.Meta[node], valid, strict)...)
 		gaps = append(gaps, actorGaps(node.Type, node.Slug, valid.Meta[node])...)
 		gaps = append(gaps, footnoteGaps(node.Type, node.Slug, valid.Meta[node], valid.Body[node])...)
+		gaps = append(gaps, supersedesGaps(rtype, node, valid, resolved)...)
 	}
 
 	// Body contract: an md type with a workspace template requires the
@@ -337,6 +338,38 @@ func legacyAttrErrors(rtype *schema.ResolvedType, attr *schema.ResolvedAttribute
 		}
 	}
 	return reasons
+}
+
+// supersedesGaps reports a `supersedes` whose target is not deprecated, as a
+// gap on the replacement: OKF reads a replaced entity as current knowledge
+// until its status says deprecated (§5.4), and khub never moves a status by
+// itself. A value that names nothing is validate's dangling error, not this.
+func supersedesGaps(rtype *schema.ResolvedType, node index.Node, idx *index.Index, resolved *schema.ResolvedSchema) []FieldError {
+	rel, ok := rtype.Relations.Get("supersedes")
+	if !ok {
+		return nil
+	}
+	var out []FieldError
+	for _, v := range values.Items(metaGet(idx.Meta[node], "supersedes")) {
+		if !values.Present(v) {
+			continue
+		}
+		targets := idx.ResolveTarget(rel, values.Str(v))
+		ids := make([]index.Node, 0, len(targets))
+		for t := range targets {
+			ids = append(ids, t)
+		}
+		index.SortNodes(ids)
+		for _, t := range ids {
+			ttype, _ := resolved.Types.Get(t.Type)
+			if ttype.EffectiveStatus(idx.Meta[t]) != values.StatusDeprecated {
+				out = append(out, FieldError{node.Type, node.Slug, "supersedes", fmt.Sprintf(
+					"supersedes '%s', which is not deprecated: OKF reads it as current until `khub edit %s status deprecated`",
+					t.ID(), t.ID())})
+			}
+		}
+	}
+	return out
 }
 
 // actorGaps reports a `generated.by` or `verified[].by` that follows no actor

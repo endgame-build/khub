@@ -181,6 +181,13 @@ func run(root, bundle string, opt Options) (*Result, error) {
 	for _, c := range placed {
 		resolveLinks(c, resolved, nodes, spell, res)
 	}
+	byNode := map[index.Node]*concept{}
+	for _, c := range placed {
+		byNode[c.node] = c
+	}
+	for _, c := range placed {
+		linkSupersession(c, resolved, nodes, byNode, spell, res)
+	}
 
 	// Pass two plans again with the links added, and writes. The links name
 	// only concepts pass one placed, so nothing new is refused; what pass two
@@ -594,6 +601,41 @@ func resolveLinks(c *concept, resolved *schema.ResolvedSchema, nodes map[string]
 		if t != c.node && addEdge(c.raw.Meta, "references", spell(t), true) {
 			res.ReferencesAdded++
 		}
+	}
+}
+
+// linkSupersession reads OKF's `superseded_by` (§5.4, a path field) on the
+// replaced concept. khub stores that edge forward, as `supersedes` on the
+// replacement, whose inverse `superseded_by` is derived at read time; so a
+// value naming another imported concept becomes that concept's `supersedes`,
+// unless its type declares none or it already names one. The key stays on the
+// replaced concept as written, like every other key import does not own.
+func linkSupersession(c *concept, resolved *schema.ResolvedSchema, nodes map[string]index.Node,
+	byNode map[index.Node]*concept, spell func(index.Node) string, res *Result) {
+	v, isStr := c.raw.Meta.Value("superseded_by").(string)
+	if !isStr || strings.TrimSpace(v) == "" {
+		return
+	}
+	target, kind := classify(c.id, v, nodes)
+	switch kind {
+	case "broken":
+		res.Links.Broken++
+		return
+	case "external":
+		res.Links.External++
+		return
+	case "resolved":
+		res.Links.Resolved++
+	default:
+		return
+	}
+	t := byNode[target]
+	if t == nil || t == c {
+		return
+	}
+	ttype, _ := resolved.Types.Get(t.raw.Type)
+	if rel, ok := ttype.Relations.Get("supersedes"); ok {
+		addEdge(t.raw.Meta, "supersedes", spell(c.node), rel.Many)
 	}
 }
 

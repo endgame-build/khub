@@ -109,6 +109,10 @@ type ResolvedRelation struct {
 	// Cycle-checked by `check`. A hierarchy predicate (depends_on, supersedes)
 	// is acyclic by contract; a plain association (related, affects) is not.
 	Acyclic bool
+	// Declared: the type declares this relation itself, rather than inheriting
+	// it from the base block. A type may redeclare a base predicate (build-hub's
+	// adr narrows `supersedes` to adr), and that relation is its own.
+	Declared bool
 }
 
 // PrefixMember is one (enum value, prefix) pair of a by-value IDPrefix.
@@ -371,6 +375,17 @@ func (t *ResolvedType) CollectionRelpath() string {
 		return *t.Storage.Path
 	}
 	return fmt.Sprintf("%s.%s", t.Name, t.Storage.Fmt)
+}
+
+// Inherited reports whether the type's relation of that name is the base
+// block's, not one the type declares itself (ResolvedRelation.Declared).
+func (s *ResolvedSchema) Inherited(typeName, predicate string) bool {
+	rtype, ok := s.Types.Get(typeName)
+	if !ok {
+		return false
+	}
+	rel, ok := rtype.Relations.Get(predicate)
+	return ok && !rel.Declared
 }
 
 // ResolvedSchema is all declared types, base merged in — ready for compile.

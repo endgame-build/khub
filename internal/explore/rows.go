@@ -40,7 +40,7 @@ func Rows(root, typeName string, now time.Time) (*omap.Map, error) {
 		}
 		links := map[string][]string{}
 		for _, g := range s.g.PredicateGroups(node) {
-			key := columnKey(g.Out, g.SourceType, g.Predicate, isBase(s.resolved, g.Predicate))
+			key := columnKey(g.Out, g.SourceType, g.Predicate, isBase(s.resolved, g.SourceType, g.Predicate))
 			for _, n := range g.Nodes {
 				links[key] = appendUnique(links[key], n.ID())
 			}
