@@ -258,7 +258,8 @@ type FlagShadow struct {
 type SupersededVerification struct {
 	Type, Slug string
 	Event      int
-	By, Rev    string
+	By, Rev    string // Rev is "" for an event that recorded none
+	Reason     string // trust.ReasonRev or trust.ReasonGenerated
 }
 
 // ID is SupersededVerification.id.
@@ -602,17 +603,21 @@ func retentionHits(resolved *schema.ResolvedSchema, valid *index.Index, g *graph
 }
 
 // supersededVerifications lists every review event that saw an earlier
-// version of its entity.
+// version of its entity: one whose rev moved, or one older than the
+// content's generated.at (OKF §5.3).
 func supersededVerifications(resolved *schema.ResolvedSchema, idx *index.Index, nodes []index.Node) []SupersededVerification {
 	out := []SupersededVerification{}
 	for _, n := range nodes {
 		rtype, _ := resolved.Types.Get(n.Type)
 		events := trust.Events(idx.Meta[n])
-		for _, i := range trust.Superseded(rtype, idx.Meta[n], idx.Body[n]) {
-			by, _ := events[i].Get("by")
-			rev, _ := events[i].Get("rev")
+		for _, s := range trust.Superseded(rtype, idx.Meta[n], idx.Body[n]) {
+			by, _ := events[s.Index].Get("by")
+			rev := ""
+			if r, has := events[s.Index].Get("rev"); has && r != nil {
+				rev = pyStr(r)
+			}
 			out = append(out, SupersededVerification{
-				Type: n.Type, Slug: n.Slug, Event: i, By: pyStr(by), Rev: pyStr(rev),
+				Type: n.Type, Slug: n.Slug, Event: s.Index, By: pyStr(by), Rev: rev, Reason: s.Reason,
 			})
 		}
 	}

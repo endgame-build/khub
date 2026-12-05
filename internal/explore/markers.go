@@ -102,7 +102,7 @@ func (s *snapshot) superseded(node index.Node) bool {
 	rtype, _ := s.resolved.Types.Get(node.Type)
 	meta := s.idx.Meta[node]
 	newest := trust.NewestReview(meta)
-	return newest >= 0 && slices.Contains(trust.Superseded(rtype, meta, s.idx.Body[node]), newest)
+	return newest >= 0 && trust.SupersededAt(rtype, meta, s.idx.Body[node], newest)
 }
 
 // title is the listing title `khub query` prints.

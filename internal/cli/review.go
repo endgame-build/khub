@@ -83,7 +83,7 @@ func registerReview(root *cobra.Command) {
 		"Review only the entities stored at the paths that follow, resolved as get --path does; none given reviews nothing.")
 	cmd.Flags().StringVar(&record, "record", "",
 		"Record a reply from this file (- for stdin): {\"verdicts\": [{id, lens, rev, q, verdict, note}]}.")
-	cmd.Flags().StringVar(&by, "by", "", "Who answered (required with --record): human:<name>, process:<name>, or <producer>[/<version>].")
+	cmd.Flags().StringVar(&by, "by", "", "Who answered (required with --record): <scheme>:<id> such as human:<name> or process:<name>, or <producer>[/<version>].")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "With --record: check the reply and print what would be recorded; write nothing.")
 	cmd.Flags().StringVar(&format, "format", "text", "text (the prompt) or json.")
 	root.AddCommand(cmd)

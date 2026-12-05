@@ -264,7 +264,7 @@ Usage: khub verify [OPTIONS] [ID]
 Record a review: khub verify ad-2026-01-15-use-jwt --by human:ilya.
 
 Options:
-  --by <str>  Who reviewed it (required): human:<name>, process:<name>, or <producer>[/<version>].
+  --by <str>  Who reviewed it (required): <scheme>:<id> such as human:<name> or process:<name>, or <producer>[/<version>].
   --at <str>  When, as ISO 8601 with a T and an offset; default now.
   --commit  Also make a signed git commit of the entity's file; refused when signing is not configured.
   --format <str>  text or json (emits the recorded event). [default: text]
@@ -283,7 +283,7 @@ Prompt for the open review lenses, or record the answers: khub review --changed 
 Options:
   --changed  Review only the entities stored at the paths that follow, resolved as get --path does; none given reviews nothing.
   --record <str>  Record a reply from this file (- for stdin): {"verdicts": [{id, lens, rev, q, verdict, note}]}.
-  --by <str>  Who answered (required with --record): human:<name>, process:<name>, or <producer>[/<version>].
+  --by <str>  Who answered (required with --record): <scheme>:<id> such as human:<name> or process:<name>, or <producer>[/<version>].
   --dry-run  With --record: check the reply and print what would be recorded; write nothing.
   --format <str>  text (the prompt) or json. [default: text]
   --help  Show this message and exit.

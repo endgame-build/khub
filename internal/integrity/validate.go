@@ -352,7 +352,7 @@ func actorGaps(tname, slug string, meta *omap.Map) []FieldError {
 	check := func(field, path string, v any) {
 		if s, isStr := v.(string); isStr && s != "" && !trust.ValidActor(s) {
 			out = append(out, FieldError{tname, slug, field, fmt.Sprintf(
-				"%s '%s' follows no actor convention (human:<name>, process:<name>, or <producer>[/<version>])",
+				"%s '%s' follows no actor convention (<scheme>:<id> such as human:<name>, or <producer>[/<version>])",
 				path, s)})
 		}
 	}

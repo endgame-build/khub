@@ -4,6 +4,22 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md).
+
+### Changed
+
+- **Only a current review counts toward `trust` (OKF 0.3 §5.3).** A
+  `verified` event counts only when its `at` is at or after the entity's
+  `generated.at`, as well as matching its `rev` when it records one. An event
+  another tool wrote, with no `rev`, no longer holds forever: once the content
+  changes after it, it reads as no review. A tier can only go down under this
+  rule. `check`'s `superseded_verifications` rows gain `reason` (`rev` or
+  `generated`), and `rev` is null for an event that recorded none.
+- **Any `<scheme>:<id>` is an actor (OKF 0.3 §7).** `team:fpa` and other
+  schemes are accepted by `verify --by` and `review --record --by`, raise no
+  validate gap, and count toward the `machine` tier; only `human:` makes it
+  `human`.
+
 ## [0.37.0] — 2026-12-03
 
 Teams use a khub workspace as the knowledge harness of coding agents, and
