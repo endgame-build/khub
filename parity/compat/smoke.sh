@@ -70,12 +70,17 @@ pass() { CASES=$((CASES + 1)); printf '  ok   %s\n' "$1"; }
 note() { printf '  ..   %s\n' "$1"; }
 # base_moved: OLD and NEW embed different base blocks, so a schema diff
 # against OLD's snapshot reports the move as pending (0.38.0 widened the OKF
-# timestamp pattern). Run in a workspace.
+# timestamp pattern and added the `supersedes` edge). OLD's base is read once,
+# by old_base, in a tree OLD wrote: after the upgrade converts the ontology to
+# Ossie, a binary before 0.36 cannot read the workspace, and a failed read
+# would pass for "not moved". Run in a workspace.
+OLD_BASE=
+old_base() { OLD_BASE=$("$OLD" schema base --format json 2>/dev/null) || OLD_BASE=; }
 base_moved() {
-  local a b
-  a=$("$OLD" schema base --format json 2>/dev/null) || return 1
+  local b
+  [ -n "$OLD_BASE" ] || return 1
   b=$("$NEW" schema base --format json 2>/dev/null) || return 1
-  [ "$a" != "$b" ]
+  [ "$OLD_BASE" != "$b" ]
 }
 fail() {
   CASES=$((CASES + 1))
@@ -184,6 +189,7 @@ backward() {
   local dir="$WORK/back-$preset"
   say "$preset: $OLDV writes, $NEWV upgrades and reads"
   author "$preset" "$dir" "$OLD" "$@"
+  old_base
   disturb
   # OLD records the schema it wrote under, where it can (0.27+).
   local old_snapshot=0
