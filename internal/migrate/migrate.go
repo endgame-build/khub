@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
@@ -170,6 +171,13 @@ func unreadable(id, rel string, err error) Conflict {
 	return Conflict{ID: id, Path: rel, Reason: "unreadable: " + err.Error()}
 }
 
+// unwritable is a file of several YAML documents whose rewrite would drop
+// all but the first (errs.MultipleDocuments): left as written, like a file
+// the migration cannot read, and the run goes on.
+func unwritable(id, rel string, err error) Conflict {
+	return Conflict{ID: id, Path: rel, Reason: "unwritable: " + err.Error()}
+}
+
 // rewrite is what rewriteDoc makes of one document. Text is set only when
 // Changes is. A Conflict (Field and Reason set) leaves the document as written.
 type rewrite struct {
@@ -201,6 +209,10 @@ func rewriteDoc(rtype *schema.ResolvedType, text, format string, scan *omap.Map)
 	reemitted := errors.Is(err, canon.ErrNoSplice)
 	if reemitted {
 		out, err = canon.Render(p.meta, body, format)
+	}
+	if errs.IsMultipleDocuments(err) {
+		c := unwritable("", "", err)
+		return rewrite{Conflict: &c}, nil
 	}
 	if err != nil {
 		return rewrite{}, err
@@ -278,6 +290,12 @@ func migrateRows(root, rel, path, text string, rows *omap.Map, rtype *schema.Res
 	reemitted := errors.Is(err, canon.ErrNoSplice)
 	if reemitted {
 		out, err = canon.DumpCollection(rows, rtype.Storage.Fmt)
+	}
+	if errs.IsMultipleDocuments(err) {
+		for _, e := range migrated {
+			res.Conflicts = append(res.Conflicts, unwritable(e.ID, rel, err))
+		}
+		return nil
 	}
 	if err != nil {
 		return err

@@ -396,3 +396,20 @@ func TestALifecycleStatusNeverMoves(t *testing.T) {
 		t.Fatalf("rewritten:\n%s", got)
 	}
 }
+
+// A file of several YAML documents whose migration would need its first
+// document re-emitted is a conflict, left as written, and the run goes on.
+func TestSeveralDocumentsAreAConflict(t *testing.T) {
+	root := newWS(t)
+	several := "{type: svc, draft: false, title: S}\n---\nother: document\n"
+	write(t, root, "svcs/s.yaml", several)
+	write(t, root, "notes/n.md", "---\ntype: note\ndraft: true\n---\n")
+	res := run(t, root)
+	if got := read(t, root, "svcs/s.yaml"); got != several {
+		t.Fatalf("rewritten:\n%s", got)
+	}
+	if len(res.Conflicts) != 1 || res.Conflicts[0].ID != "svc/s" || !strings.HasPrefix(res.Conflicts[0].Reason, "unwritable: ") {
+		t.Fatalf("conflicts %+v", res.Conflicts)
+	}
+	entity(t, res, "note/n")
+}

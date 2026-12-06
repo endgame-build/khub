@@ -568,6 +568,12 @@ func MultipleDocuments() *Located {
 		"and this change would rewrite it without the rest, so nothing was written. Keep one document per file")
 }
 
+// IsMultipleDocuments reports whether err is the MultipleDocuments refusal.
+func IsMultipleDocuments(err error) bool {
+	var l *Located
+	return errors.As(err, &l) && l.Code == "malformed_entity" && l.Message == MultipleDocuments().Message
+}
+
 // IndexFrontmatterMalformed is `malformed_index`: the root index.md has
 // frontmatter reindex cannot read. OKF keeps that frontmatter (bundle metadata,
 // §8.1) across a regeneration, so reindex refuses rather than drop it.

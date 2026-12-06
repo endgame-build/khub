@@ -505,6 +505,5 @@ func holdsLineSeparator(v any) bool {
 // (ErrNoSplice), or a file of several documents whose change could only be
 // made by re-emitting the first without the rest.
 func refused(err error) bool {
-	var l *errs.Located
-	return errors.Is(err, ErrNoSplice) || (errors.As(err, &l) && l.Message == errs.MultipleDocuments().Message)
+	return errors.Is(err, ErrNoSplice) || errs.IsMultipleDocuments(err)
 }
