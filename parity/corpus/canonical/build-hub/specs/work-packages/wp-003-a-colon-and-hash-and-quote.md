@@ -10,7 +10,7 @@ resource: "a: colon and # hash and 'quote'"
 tags:
 - alpha
 - beta
-status: done
+progress: done
 x_note: 'word word word word word word word word word word word word word word word
   word word word word word word word word word word word word word word word '
 ---

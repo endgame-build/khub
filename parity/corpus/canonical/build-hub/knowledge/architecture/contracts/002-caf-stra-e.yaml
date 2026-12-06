@@ -10,7 +10,7 @@ tags:
 - alpha
 - beta
 kind: events
-status: active
+stage: active
 facet_id: café — ß straße
 x_note: "a: colon and # hash and 'quote'"
 body: "Body line one.\n\nSecond — paragraph 1.\n"

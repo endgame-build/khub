@@ -305,7 +305,7 @@ func TestEntityLinkWrapsProblematicPaths(t *testing.T) {
 // index with an entire type erased and exit 0 — a silent partial write.
 func TestReindexRefusesWhenACollectionIsMalformed(t *testing.T) {
 	root := collectionWS(t)
-	create(t, root, "repo", "svc-a", "repo", "acme/a", "status", "active")
+	create(t, root, "repo", "svc-a", "repo", "acme/a", "state", "active")
 	mustReindex(t, root, false)
 	if !strings.Contains(readRaw(t, root, "index.md"), "svc-a") {
 		t.Fatal("the healthy index did not carry the repo row")
@@ -314,7 +314,7 @@ func TestReindexRefusesWhenACollectionIsMalformed(t *testing.T) {
 
 	collection := "knowledge/architecture/repos.yaml"
 	writeRaw(t, root, collection,
-		readRaw(t, root, collection)+"svc-a:\n  repo: acme/dup\n  status: active\n")
+		readRaw(t, root, collection)+"svc-a:\n  repo: acme/dup\n  state: active\n")
 
 	_, err := Reindex(root, false)
 	if err == nil {
@@ -333,7 +333,7 @@ func TestReindexRefusesWhenACollectionIsMalformed(t *testing.T) {
 // graph.
 func TestCheckStaleMissingAndMalformed(t *testing.T) {
 	root := collectionWS(t)
-	create(t, root, "repo", "svc-a", "repo", "acme/a", "status", "active")
+	create(t, root, "repo", "svc-a", "repo", "acme/a", "state", "active")
 	_ = os.Remove(filepath.Join(root, "index.md"))
 
 	result, err := Check(root)
@@ -359,7 +359,7 @@ func TestCheckStaleMissingAndMalformed(t *testing.T) {
 
 	collection := "knowledge/architecture/repos.yaml"
 	writeRaw(t, root, collection,
-		readRaw(t, root, collection)+"svc-a:\n  repo: acme/dup\n  status: active\n")
+		readRaw(t, root, collection)+"svc-a:\n  repo: acme/dup\n  state: active\n")
 	if _, err := Check(root); locatedCode(err) != "malformed_projection" {
 		t.Fatalf("check over a malformed scan: err = %v, want malformed_projection", err)
 	}

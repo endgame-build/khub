@@ -83,11 +83,11 @@ var legacyStatus = map[string]string{
 // enum lacks. homes are the type's other fields whose enum holds the value
 // (one home: the value moves there; several: a conflict); to is the base value
 // it maps onto when no field holds it. Both are empty for a value upgrade
-// cannot migrate, a type that redeclares `status`, or a value already valid.
+// cannot migrate or a value already valid.
 func LegacyStatus(rtype *schema.ResolvedType, value any) (homes []string, to string) {
 	attr, ok := rtype.Attributes.Get("status")
 	s, isStr := value.(string)
-	if !ok || attr.OverriddenFromBase || attr.Enum == nil || !isStr || slices.Contains(attr.Enum, s) {
+	if !ok || attr.Enum == nil || !isStr || slices.Contains(attr.Enum, s) {
 		return nil, ""
 	}
 	for _, name := range rtype.Attributes.Keys() {

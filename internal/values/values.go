@@ -254,9 +254,8 @@ const (
 // default, stable, and a lifecycle value as itself. Any other value is kept as
 // written (OKF §5.4: it is not stable, and reads as not current). ownsDraft
 // says the type declares a `draft` field of its own, which is never the
-// publish flag; ownsStatus that it redeclares `status`, whose other values are
-// its own vocabulary and read as stable, as before.
-func EffectiveStatus(meta *omap.Map, ownsDraft, ownsStatus bool) string {
+// publish flag.
+func EffectiveStatus(meta *omap.Map, ownsDraft bool) string {
 	if legacy, _ := meta.Get("draft"); !ownsDraft && AsBool(legacy) {
 		return StatusDraft
 	}
@@ -268,16 +267,13 @@ func EffectiveStatus(meta *omap.Map, ownsDraft, ownsStatus bool) string {
 	case StatusDraft, StatusStable, StatusDeprecated:
 		return s
 	}
-	if ownsStatus {
-		return StatusStable
-	}
 	return Str(v)
 }
 
 // IsDraftOf reports whether an entity is unpublished: a draft, or a status
 // outside the lifecycle vocabulary, which OKF never reads as current.
-func IsDraftOf(meta *omap.Map, ownsDraft, ownsStatus bool) bool {
-	s := EffectiveStatus(meta, ownsDraft, ownsStatus)
+func IsDraftOf(meta *omap.Map, ownsDraft bool) bool {
+	s := EffectiveStatus(meta, ownsDraft)
 	return s != StatusStable && s != StatusDeprecated
 }
 

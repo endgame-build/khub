@@ -311,9 +311,6 @@ func validateEntity(
 // base enum that upgrade can place. The detection is migrate's own, so the
 // hint appears only for what upgrade migrates; a typo gets the plain error.
 func legacyAttrErrors(rtype *schema.ResolvedType, attr *schema.ResolvedAttribute, value any) []string {
-	if attr.OverriddenFromBase {
-		return attrErrors(attr, value)
-	}
 	if attr.Name == "sources" && migrate.LegacySources(rtype) {
 		if bare, kept := migrate.SplitSources(value); len(bare) > 0 {
 			quoted := make([]string, len(bare))

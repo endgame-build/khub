@@ -203,7 +203,7 @@ func TestCollectionTypesAreSkippedAndReported(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			root := collectionWS(t)
-			create(t, root, "repo", "svc-a", "repo", "acme/a", "status", "active")
+			create(t, root, "repo", "svc-a", "repo", "acme/a", "state", "active")
 			report := mustBackfill(t, root, nil, dryRun)
 			if !containsStr(report.SkippedCollections, "repo") {
 				t.Fatalf("skipped_collections = %v, want it to name repo", report.SkippedCollections)

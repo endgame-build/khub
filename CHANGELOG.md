@@ -9,7 +9,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md),
 finalized on 18 November 2026, as producer and consumer. A review counts
 toward `trust` only while it is current, any `<scheme>:<id>` is an actor, a
-date alone is a timestamp, and an unknown `status` is not current. `reindex`
+date alone is a timestamp, an unknown `status` is not current, and a type can
+no longer give `status` values of its own. `reindex`
 keeps the bundle metadata on the root `index.md`, and `export --okf` carries
 it, the ontology, and OKF's `superseded_by` from a new base `supersedes` edge.
 Entities khub wrote before are valid 0.3, so nothing is rewritten. `khub
@@ -71,8 +72,14 @@ cross-checks khub's trust against the reference parser.
 - **A `status` outside `draft | stable | deprecated` is not current (OKF 0.3
   §5.4).** It was read as `stable`. It is now kept as written and read as
   unpublished: `draft: true` in rows, outside `check`'s active set, and matched
-  as written by `query --status`. validate still reports it. A type that
-  redeclares `status` keeps its own values, which read as stable.
+  as written by `query --status`. validate still reports it.
+- **`status` takes the OKF lifecycle values only (OKF 0.3 §5.4).** A type
+  that redeclares `status` with a value outside `draft | stable | deprecated`
+  is refused by every command, `upgrade --no-schema` included, as a
+  `schema_error` (exit 2). Its values used to read as stable. A type may still
+  narrow the enum or make `status` required. The error names the fix: rename
+  the type's own attribute in the ontology, then run `khub upgrade`, which
+  moves each value to the field whose enum holds it.
 - **`status` judges OKF 0.3 conformance (§11.1).** A `.md` file without
   frontmatter or without a `type` is no concept and no longer breaks it, so a
   `README.md` or a `docs/` page leaves `okf_conformant` true. A file breaks it
@@ -112,11 +119,15 @@ cross-checks khub's trust against the reference parser.
    included. A khub before 0.38.0 stamps `okf_version: '0.2'` back on
    `reindex` and drops the root `index.md` metadata, and its
    `reindex --check` reads a 0.38.0 index as stale.
-2. Run `khub upgrade --dry-run`, then `khub upgrade`. On a 0.37.0 workspace
+2. If a type redeclares `status` with values of its own, every command
+   refuses the workspace. Rename that attribute in `.khub/ontology.yaml`
+   (for example to `decision`); the upgrade in the next step moves each
+   value to it.
+3. Run `khub upgrade --dry-run`, then `khub upgrade`. On a 0.37.0 workspace
    the only file it rewrites is the root `index.md`, whose stamp becomes
    `'0.3'` (`index: updated`); no entity file moves. An older workspace also
    takes the migrations it always took.
-3. Run `khub check`, and the gates your CI runs. Four readings can differ
+4. Run `khub check`, and the gates your CI runs. Four readings can differ
    from 0.37.0:
    - A `supersedes:` key an entity carried without its type declaring it is
      now the base relation. A value that names no entity is a `validate`
@@ -129,7 +140,7 @@ cross-checks khub's trust against the reference parser.
    - An entity whose `status` is outside `draft | stable | deprecated` reads
      as unpublished and leaves `check`'s active set. Set `stable` to publish
      it again.
-4. `validate` reports a gap for each entity that `supersedes` one not yet
+5. `validate` reports a gap for each entity that `supersedes` one not yet
    `status: deprecated`, build-hub's adr included. Gaps never fail a gate;
    deprecate the replaced entity when the replacement is current.
 

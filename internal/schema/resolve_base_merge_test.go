@@ -203,3 +203,41 @@ ontology:
 		t.Error("client.created.Required = false; an empty override must inherit true")
 	}
 }
+
+// Status takes the OKF lifecycle values only (§5.4). A type may narrow the
+// base enum or make status required, but a value of its own is refused with
+// the rename-then-upgrade fix.
+func TestStatusTakesLifecycleValuesOnly(t *testing.T) {
+	base := corePresetDoc(t)
+	ok := `
+ontology:
+  entities:
+    narrow:
+      attributes:
+        status: { enum: [draft, stable] }
+    must:
+      attributes:
+        status: { required: true }
+`
+	resolved, err := ResolveWith(base, writeSchemaFiles(t, ok))
+	if err != nil {
+		t.Fatalf("narrowing or a required-only override refused: %v", err)
+	}
+	if enum := attrOf(t, typeOf(t, resolved, "narrow"), "status").Enum; len(enum) != 2 {
+		t.Errorf("narrow status enum = %v", enum)
+	}
+	_, err = ResolveWith(base, writeSchemaFiles(t, `
+ontology:
+  entities:
+    adr:
+      attributes:
+        status: { enum: [proposed, stable, rejected] }
+`))
+	le := asLocatedErr(t, err)
+	want := "Type 'adr' redeclares status with 'proposed', 'rejected', outside the lifecycle values " +
+		"draft, stable, deprecated. Rename the type's own attribute in the ontology (for example to " +
+		"`decision`), then run `khub upgrade`, which moves each value to the field whose enum holds it"
+	if le.Code != "schema_error" || le.Message != want || le.Type != "adr" {
+		t.Errorf("got %s %q (type %q)", le.Code, le.Message, le.Type)
+	}
+}

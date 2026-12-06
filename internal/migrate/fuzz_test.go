@@ -28,7 +28,7 @@ var fuzzKinds = []struct{ typ, format string }{
 	{"note", "md"},  // base status, sources, references, stale_after
 	{"adr", "md"},   // a decision enum that holds retired status values
 	{"svc", "yaml"}, // a non-md document, its prose in `body`
-	{"old", "md"},   // a redeclared status that cannot hold draft
+	{"old", "md"},   // a narrowed status that cannot hold draft
 }
 
 // legacyKey matches a document that carries a key the migration rewrites.

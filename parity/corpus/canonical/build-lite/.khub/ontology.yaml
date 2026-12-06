@@ -31,7 +31,7 @@ ontology:
       attributes:
         title:
           required: true
-        status:
+        decision:
           enum:
           - proposed
           - accepted
@@ -61,11 +61,11 @@ ontology:
         repo:
           type: text
     feature-spec:
-      when: work is proposed, started, finished, or dropped. Record it when it is proposed, then edit `status` as it moves — do not wait until it is done
+      when: work is proposed, started, finished, or dropped. Record it when it is proposed, then edit `progress` as it moves — do not wait until it is done
       attributes:
         title:
           required: true
-        status:
+        progress:
           enum:
           - planned
           - active

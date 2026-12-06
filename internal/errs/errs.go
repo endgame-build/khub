@@ -160,6 +160,19 @@ func AttributeIsRelation(type_, name string) *Located {
 	}
 }
 
+// StatusVocabulary is `schema_error`: a type redeclares `status` with values
+// outside the OKF lifecycle, the only vocabulary `status` takes.
+func StatusVocabulary(type_ string, foreign, lifecycle []string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status with %s, outside the lifecycle values %s. "+
+			"Rename the type's own attribute in the ontology (for example to `decision`), then run "+
+			"`khub upgrade`, which moves each value to the field whose enum holds it",
+			type_, strings.Join(quoteAll(foreign), ", "), strings.Join(lifecycle, ", ")),
+		Type: type_,
+	}
+}
+
 // --- workspace ---------------------------------------------------------------
 
 // UnknownPreset is `unknown_preset`: `init` named a preset the binary does

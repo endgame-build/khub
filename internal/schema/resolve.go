@@ -17,6 +17,7 @@ import (
 	"github.com/endgame-build/khub/internal/fsio"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
@@ -614,6 +615,9 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 	for _, an := range decl.Attributes.Keys() {
 		ad, _ := decl.Attributes.Get(an)
 		if existing, ok := attributes.Get(an); ok {
+			if err := checkStatusEnum(name, an, existing, ad); err != nil {
+				return nil, err
+			}
 			attributes.Set(an, overrideAttr(an, existing, ad))
 		} else {
 			attributes.Set(an, resolveAttr(an, ad, false))
@@ -780,6 +784,25 @@ func resolveItems(name string, decl *AttrDecl) *ResolvedAttribute {
 		return nil
 	}
 	return resolveAttr(name, decl, false)
+}
+
+// checkStatusEnum refuses a type whose `status` enum holds a value the base
+// enum lacks (OKF §5.4). Narrowing to a subset and a required-only override
+// stay allowed.
+func checkStatusEnum(typeName, attrName string, baseAttr *ResolvedAttribute, ad *AttrDecl) error {
+	if attrName != "status" {
+		return nil
+	}
+	var foreign []string
+	for _, v := range ad.Enum {
+		if !slices.Contains(baseAttr.Enum, v) {
+			foreign = append(foreign, v)
+		}
+	}
+	if len(foreign) == 0 {
+		return nil
+	}
+	return errs.StatusVocabulary(typeName, foreign, baseAttr.Enum)
 }
 
 // overrideAttr: the type-level declaration wins, but an override that only

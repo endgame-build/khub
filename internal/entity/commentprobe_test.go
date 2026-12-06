@@ -28,12 +28,12 @@ ontology:
     repo:
       attributes:
         repo: { type: text, required: true }
-        status: { enum: [active, archived], required: true }
+        state: { enum: [active, archived], required: true }
     contract:
       attributes:
         title: { required: true }
         kind: { enum: [api, events], required: true }
-        status: { enum: [proposed, active, deprecated], required: true }
+        stage: { enum: [proposed, active, deprecated], required: true }
       relations:
         provider: { to: component, required: true }
 storage:
@@ -184,25 +184,25 @@ func TestCollectionRowEditKeepsComments(t *testing.T) {
 	writeFile(t, path, "# repos.yaml — hand-maintained inventory\n"+
 		"# second header line\n"+
 		"alpha:\n  type: repo\n  repo: acme/alpha   # the main service\n"+
-		"  status: active\n  created: 2026-01-01\n  updated: 2026-01-01\n"+
+		"  state: active\n  created: 2026-01-01\n  updated: 2026-01-01\n"+
 		"# between rows\n"+
 		"beta:\n  type: repo\n  repo: acme/beta\n"+
-		"  status: active   # keep an eye on this\n"+
+		"  state: active   # keep an eye on this\n"+
 		"  created: 2026-01-01\n  updated: 2026-01-01\n"+
 		"# trailing note\n")
 
 	if _, err := Update(ws, "repo/alpha",
-		UpdateOpts{Fields: fields("status", "archived")}); err != nil {
+		UpdateOpts{Fields: fields("state", "archived")}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	want := "# repos.yaml — hand-maintained inventory\n" +
 		"# second header line\n" +
 		"alpha:\n  type: repo\n  repo: acme/alpha   # the main service\n" +
-		"  status: archived\n  created: 2026-01-01\n  updated: " + today().ISO + "\n" +
+		"  state: archived\n  created: 2026-01-01\n  updated: " + today().ISO + "\n" +
 		stamped("  ") +
 		"# between rows\n" +
 		"beta:\n  type: repo\n  repo: acme/beta\n" +
-		"  status: active   # keep an eye on this\n" +
+		"  state: active   # keep an eye on this\n" +
 		"  created: 2026-01-01\n  updated: 2026-01-01\n" +
 		"# trailing note\n"
 	if got := readFile(t, path); got != want {
@@ -217,7 +217,7 @@ func TestBodyClearKeepsComments(t *testing.T) {
 	path := filepath.Join(ws, "knowledge", "architecture", "contracts", "orders-api.yaml")
 	mkdirAll(t, filepath.Dir(path))
 	writeFile(t, path, "type: contract\ntitle: Orders API  # keep this comment\n"+
-		"kind: api\nstatus: active\nprovider: checkout\n"+
+		"kind: api\nstage: active\nprovider: checkout\n"+
 		"created: 2026-01-01\nupdated: 2026-01-01\nbody: policy prose\n")
 	seed(t, ws, "knowledge/architecture/components/checkout.md",
 		kv("type", "component", "title", "Checkout", "kind", "service"))
@@ -227,7 +227,7 @@ func TestBodyClearKeepsComments(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 	want := "type: contract\ntitle: Orders API  # keep this comment\n" +
-		"kind: api\nstatus: active\nprovider: checkout\n" +
+		"kind: api\nstage: active\nprovider: checkout\n" +
 		"created: 2026-01-01\nupdated: " + today().ISO + "\n" + stamped("")
 	if got := readFile(t, path); got != want {
 		t.Fatalf("body clear\n got: %q\nwant: %q", got, want)
@@ -244,7 +244,7 @@ func TestUnspliceableEditStillWritesCorrectly(t *testing.T) {
 	path := filepath.Join(ws, "knowledge", "architecture", "contracts", "orders-api.yaml")
 	mkdirAll(t, filepath.Dir(path))
 	writeFile(t, path, "type: contract\ntitle: Orders API  # keep this comment\n"+
-		"kind: api\nstatus: active\nprovider: checkout\n"+
+		"kind: api\nstage: active\nprovider: checkout\n"+
 		"generated: {by: human:old}\n"+
 		"created: 2026-01-01\nupdated: 2026-01-01\n")
 	seed(t, ws, "knowledge/architecture/components/checkout.md",

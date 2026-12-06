@@ -17,8 +17,8 @@ import (
 
 // A preset that holds every legacy shape: a type whose `decision` enum holds
 // the retired type-level status values, types inheriting the base status, a
-// type that redeclares status with its own vocabulary, and collections in all
-// three formats.
+// type whose own vocabulary was renamed off status, a type that narrows status
+// to values without draft, and collections in all three formats.
 const ontology = `
 version: "0.1.0"
 ontology:
@@ -30,10 +30,10 @@ ontology:
     svc: {}
     keep:
       attributes:
-        status: { enum: [active, retired] }
+        phase: { enum: [active, retired] }
     old:
       attributes:
-        status: { enum: [proposed, active, deprecated] }
+        status: { enum: [stable, deprecated] }
     flag:
       attributes:
         draft: { type: bool }
@@ -164,8 +164,8 @@ func TestStatusMovesToItsFieldOrMapsOntoTheBaseEnum(t *testing.T) {
 	if got, want := read(t, root, "svcs/s.yaml"), "type: svc\nstatus: stable  # live\nbody: prose\n"; got != want {
 		t.Fatalf("svc\n got: %q\nwant: %q", got, want)
 	}
-	// A redeclared status keeps its own vocabulary; only the draft flag goes.
-	if got, want := read(t, root, "keeps/k.md"), "---\ntype: keep\nstatus: active\n---\n"; got != want {
+	// A vocabulary renamed off status takes its values with it.
+	if got, want := read(t, root, "keeps/k.md"), "---\ntype: keep\nphase: active\n---\n"; got != want {
 		t.Fatalf("keep\n got: %q\nwant: %q", got, want)
 	}
 	if e := entity(t, res, "svc/s"); !reflect.DeepEqual(e.Changes,
@@ -273,14 +273,13 @@ func TestDraftWinsOverARetiredStatus(t *testing.T) {
 	}
 }
 
-// A type whose status still holds a retired enum (old layer files kept by
-// --no-schema) cannot take `status: draft`: the entity stays and the conflict
-// names the full upgrade. A false flag still goes.
+// A type whose status enum lacks draft cannot take `status: draft`: the entity
+// stays and the conflict names the full upgrade. A false flag still goes.
 func TestDraftWaitsForAStatusThatAcceptsIt(t *testing.T) {
 	root := newWS(t)
 	src := "---\ntype: old\ndraft: true\n---\n"
 	write(t, root, "olds/o.md", src)
-	write(t, root, "olds/p.md", "---\ntype: old\nstatus: active\ndraft: false\n---\n")
+	write(t, root, "olds/p.md", "---\ntype: old\nstatus: stable\ndraft: false\n---\n")
 	res := run(t, root)
 	if got := read(t, root, "olds/o.md"); got != src {
 		t.Fatalf("rewritten:\n%s", got)
@@ -288,7 +287,7 @@ func TestDraftWaitsForAStatusThatAcceptsIt(t *testing.T) {
 	if len(res.Conflicts) != 1 || !strings.Contains(res.Conflicts[0].Reason, "without --no-schema") {
 		t.Fatalf("conflicts %+v", res.Conflicts)
 	}
-	if got, want := read(t, root, "olds/p.md"), "---\ntype: old\nstatus: active\n---\n"; got != want {
+	if got, want := read(t, root, "olds/p.md"), "---\ntype: old\nstatus: stable\n---\n"; got != want {
 		t.Fatalf("\n got: %q\nwant: %q", got, want)
 	}
 }
