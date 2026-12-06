@@ -174,6 +174,20 @@ func IsStatusRedeclared(err error) bool {
 	return errors.As(err, &l) && l.Code == "schema_error" && l.Field == "status" && l.Type != ""
 }
 
+// StatusRenameRefused is `schema_error`: upgrade cannot rename a type's own
+// `status` to `state` in file without guessing, as when a lens `when` mixes
+// lifecycle values with the type's own, or the edit cannot be placed in the
+// file's tokens.
+func StatusRenameRefused(type_, file string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Upgrade cannot rename type '%s''s own status to state in %s without guessing. "+
+			"Rename the type's own status attribute in the ontology and everywhere %s names it by hand, then run "+
+			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_, file, file),
+		Type: type_,
+	}
+}
+
 // StatusStateTaken is `schema_error`: upgrade would rename a type's own
 // `status` to `state`, and the type already declares `state`.
 func StatusStateTaken(type_ string) *Located {

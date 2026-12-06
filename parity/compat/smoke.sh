@@ -44,8 +44,9 @@
 # vocabulary. NEW refuses every raw read there with `schema_needs_upgrade`,
 # and the upgrade rewrites it as an Ossie ontology with the original as
 # `.khub/ontology.yaml.bak`, under `--no-schema` too, where a type's own
-# `status` (0.27.0 to 0.30.0 ship one on adr, api and repo) is reported as
-# renamed to `state` first.
+# `status` (0.27.0 to 0.30.0 ship one on adr, api and repo) is renamed to
+# `state` first. The types that need it come from OLD's schema, so a tree
+# whose rename went missing fails at the dry run.
 #
 # Env pinned exactly as parity/runner does: KHUB_PARITY_NOW, the git identity,
 # GIT_CONFIG_GLOBAL/SYSTEM, TTY_COMPATIBLE=0 (every call is a pipe). Needs
@@ -210,6 +211,13 @@ backward() {
   say "$preset: $OLDV writes, $NEWV upgrades and reads"
   author "$preset" "$dir" "$OLD" "$@"
   old_base
+  # The types whose own `status` holds a value outside the OKF lifecycle, as
+  # OLD resolves them: `upgrade --no-schema` must rename each one to `state`.
+  local own_status
+  own_status=$("$OLD" schema --format json 2>/dev/null | jq -c '[.types[]
+    | select(any(.fields[]?; .name=="status" and ((.enum // []) | any(. as $v | ["draft","stable","deprecated"] | index($v) | not))))
+    | .name] | sort')
+  [ -n "$own_status" ] || own_status='[]'
   disturb
   # OLD records the schema it wrote under, where it can (0.27+).
   local old_snapshot=0
@@ -276,11 +284,11 @@ backward() {
   # keeps that .bak. Those are the only changes --no-schema plans.
   local backup='".khub/ontology.yaml.bak"'
   ok 0 "upgrade --no-schema --dry-run" "$NEW" upgrade --no-schema --dry-run --format json
-  if [ "$(printf '%s' "$OUT" | jq '[.config[]|select(.action=="renamed")]|length')" != 0 ]; then
-    jq_eq "--no-schema renames each type's own status to state, keeping the original" \
-      '[.config[]|select(.action=="renamed")|.name,.backup,(.types|length>0)]' '[".khub/ontology.yaml",".khub/ontology.yaml.bak",true]'
-    backup=null
-  fi
+  jq_eq "--no-schema renames status to state on exactly the types OLD gave their own ($own_status)" \
+    '[.config[]|select(.action=="renamed" and .name==".khub/ontology.yaml")|.types[]]|sort' "$own_status"
+  jq_eq "each renamed file keeps its original as its .bak" \
+    '[.config[]|select(.action=="renamed")|select(.backup!=.name+".bak")]' '[]'
+  [ "$own_status" != '[]' ] && backup=null
   local wants_conversion='[]'
   grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml &&
     wants_conversion='[{"name":".khub/ontology.yaml","action":"converted","backup":'"$backup"'}]'

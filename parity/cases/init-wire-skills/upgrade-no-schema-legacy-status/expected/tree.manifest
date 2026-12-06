@@ -22,7 +22,7 @@ a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - manual/knowle
 c7a9217fc83642fa69382c15da7f4fa976f511b33b90e6c2bab49ff2a9aea547 - manual/knowledge/prd.md
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - ws/.gitignore
 13738e1d8cbc25812213d75aa3626c0a609fb5a1bc24aefa8b1d464a169062f3 - ws/.khub/config.yaml
-f6fbda6e465ad4c159172e26b9d29371f742dc343a401e61c3f800e401407abe - ws/.khub/ontology.yaml
+b6fe8b4172b21cecc97908cb27cf975ae8e31adf8560570591fe67273bf5e71b - ws/.khub/ontology.yaml
 f96a214dda988de963c4ca2a833347c8a44a12d3846d6c59b0872c446868184f - ws/.khub/ontology.yaml.bak
 69c5ac9a113b5765d667b4d3964ae769a18b688bad35a62b2e82def3db019ee6 - ws/.khub/policy.yaml
 520de6a935606d4f72962af413e25ea63ff96d42c5a99997f721b78b015a9f8d - ws/.khub/storage.yaml

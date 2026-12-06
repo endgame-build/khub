@@ -97,10 +97,13 @@ cross-checks khub's trust against the reference parser.
   command, `upgrade --no-schema` included, as a `schema_error` (exit 2). Its
   values used to read as stable. A type may still narrow the enum or make
   `status` required. The error names the fix: `khub upgrade --no-schema`
-  renames the type's own attribute to `state` in the ontology, reported as a
-  `renamed` change with the original as the `.bak`, and moves each value
-  there; renaming it by hand first picks another name, and a type that
-  already declares `state` must be renamed by hand. A workspace still in
+  renames the type's own attribute to `state` in the ontology, and in the
+  storage path templates, by-value id prefix and template lenses that read
+  it, editing only those tokens, reports each file as a `renamed` change
+  with its original as the `.bak`, and moves each value there. Renaming it
+  by hand first picks another name; a type that already declares `state`, or
+  a lens that mixes lifecycle values with the type's own, must be renamed by
+  hand. A workspace still in
   khub's own vocabulary refuses as `schema_needs_upgrade` first. A lifecycle
   value a narrowed enum lacks never moves to another field, so a
   `status: draft` stays a draft.

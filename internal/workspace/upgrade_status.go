@@ -2,6 +2,9 @@ package workspace
 
 import (
 	"errors"
+	"io/fs"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
@@ -11,9 +14,10 @@ import (
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/ossie"
 	"github.com/endgame-build/khub/internal/presets"
+	"github.com/endgame-build/khub/internal/values"
 )
 
-// ActionRenamed is the ConfigChange action for an ontology in which upgrade
+// ActionRenamed is the ConfigChange action for a file in which upgrade
 // renamed a type's own `status` to StatusRename.
 const ActionRenamed = "renamed"
 
@@ -23,22 +27,25 @@ const ActionRenamed = "renamed"
 // the renamed field, whose enum holds it.
 const StatusRename = "state"
 
+// statusWord finds `status` as a word in a verbalization.
+var statusWord = regexp.MustCompile(`\bstatus\b`)
+
 // renameStatus renames every `status` the resolver refuses as a type's own
-// (errs.IsStatusRedeclared) to StatusRename in the workspace ontology, in
-// either vocabulary, and reports the change, the renamed types in Types. It asks the resolver
-// which type to rename, so the rule keys on the attribute's facets and never
-// on a type name. The original is kept as the ontology's .bak. A type that
-// already declares StatusRename is refused: which name it should take is the
-// author's call. An ontology the resolver accepts, or refuses for any other
-// reason, is left alone.
-func renameStatus(target, khubDir string) (ConfigChange, bool, error) {
-	path := pyJoin(khubDir, presets.OntologyFile)
-	original, err := fsio.ReadFile(osPath(target), osPath(path))
-	if err != nil {
-		return ConfigChange{}, false, nil // the resolver reports a missing ontology
-	}
-	text := string(original)
-	var renamed []string
+// (errs.IsStatusRedeclared) to StatusRename and reports each file it changed,
+// the renamed types in Types. It asks the resolver which type to rename, so
+// the rule keys on the attribute's facets and never on a type name. The
+// rename follows the attribute wherever the workspace names it: the ontology
+// in either vocabulary, a storage path template or by-value id prefix, and a
+// lens `when` in the type's template that reads a value the base status
+// lacks. Each edit rewrites only the tokens it renames (canon.EditTokens), so
+// every other byte stays. Each changed file's original is its .bak, which
+// replaces an earlier .bak as every upgrade backup does. A type that already
+// declares StatusRename, or a lens `when` that mixes lifecycle values with
+// the type's own, is refused: the name or the reading is the author's call.
+func renameStatus(target, khubDir string) ([]ConfigChange, error) {
+	originals := map[string][]byte{}
+	var files []string // in the order first changed
+	types := map[string][]string{}
 	for {
 		_, rerr := introspect.LoadSchemaAnyVocabulary(osPath(target))
 		if !errs.IsStatusRedeclared(rerr) {
@@ -47,120 +54,280 @@ func renameStatus(target, khubDir string) (ConfigChange, bool, error) {
 		var refused *errs.Located
 		errors.As(rerr, &refused)
 		tn := refused.Type
-		doc, nonMap, err := canon.LoadDocMap(text, canon.Mode12)
-		if err != nil || nonMap != nil || doc == nil {
-			return ConfigChange{}, false, rerr
+		plan, err := planStatusRename(target, khubDir, tn)
+		if err != nil {
+			return nil, err
 		}
-		renames, ok, taken := renameIn(doc, tn)
-		if taken {
-			return ConfigChange{}, false, errs.StatusStateTaken(tn)
+		if plan == nil {
+			return nil, rerr // the ontology does not spell the type as the resolver read it
 		}
-		if !ok {
-			return ConfigChange{}, false, rerr // a type the document does not spell as the resolver read it
-		}
-		out, err := canon.SpliceMapping([]byte(text), doc, canon.Mode12, renames...)
-		if errors.Is(err, canon.ErrNoSplice) {
-			dumped, derr := canon.DumpWide(doc)
-			if derr != nil {
-				return ConfigChange{}, false, derr
+		for _, f := range plan {
+			if _, seen := originals[f.path]; !seen {
+				originals[f.path] = f.before
+				files = append(files, f.path)
 			}
-			out = []byte(dumped)
-		} else if err != nil {
-			return ConfigChange{}, false, err
+			if err := fsio.AtomicWriteIn(osPath(target), osPath(f.path), []byte(f.after)); err != nil {
+				return nil, err
+			}
+			types[f.path] = append(types[f.path], tn)
 		}
-		text = string(out)
-		if err := fsio.AtomicWriteIn(osPath(target), osPath(path), out); err != nil {
-			return ConfigChange{}, false, err
+	}
+	changes := []ConfigChange{}
+	for _, p := range files {
+		backup := p + ".bak"
+		if err := fsio.AtomicWriteIn(osPath(target), osPath(backup), originals[p]); err != nil {
+			return nil, err
 		}
-		renamed = append(renamed, tn)
+		changes = append(changes, ConfigChange{
+			Name: relTo(target, p), Action: ActionRenamed, Backup: relTo(target, backup), Types: types[p],
+		})
 	}
-	if len(renamed) == 0 {
-		return ConfigChange{}, false, nil
-	}
-	backup := path + ".bak"
-	if err := fsio.AtomicWriteIn(osPath(target), osPath(backup), original); err != nil {
-		return ConfigChange{}, false, err
-	}
-	return ConfigChange{Name: relTo(target, path), Action: ActionRenamed, Backup: relTo(target, backup), Types: renamed}, true, nil
+	return changes, nil
 }
 
-// renameIn renames type tn's `status` in doc, khub's vocabulary or Ossie, and
-// returns the key renames a splice needs. ok is false when doc declares no
-// such attribute; taken is true when tn already declares StatusRename.
-func renameIn(doc *omap.Map, tn string) (renames []canon.Rename, ok, taken bool) {
+// fileEdit is one file a rename rewrites: its bytes before and after.
+type fileEdit struct {
+	path   string
+	before []byte
+	after  string
+}
+
+// planStatusRename plans the rename of type tn's `status` across the three
+// layer files and tn's template. nil means the ontology declares no such
+// attribute.
+func planStatusRename(target, khubDir, tn string) ([]fileEdit, error) {
+	var out []fileEdit
+	edit := func(path string, plan func(doc *omap.Map) ([]canon.TokenEdit, error)) error {
+		raw, err := fsio.ReadFile(osPath(target), osPath(path))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		doc, nonMap, err := canon.LoadDocMap(string(raw), canon.Mode12)
+		if err != nil || nonMap != nil || doc == nil {
+			return nil // the resolver reports a layer that does not parse
+		}
+		edits, err := plan(doc)
+		if err != nil || len(edits) == 0 {
+			return err
+		}
+		text, err := canon.EditTokens(string(raw), edits)
+		if err != nil {
+			return errs.StatusRenameRefused(tn, relTo(target, path))
+		}
+		out = append(out, fileEdit{path, raw, text})
+		return nil
+	}
+
+	stem, declared := tn, false
+	for _, file := range []string{presets.OntologyFile, presets.PolicyFile, presets.StorageFile} {
+		err := edit(pyJoin(khubDir, file), func(doc *omap.Map) ([]canon.TokenEdit, error) {
+			stem = templateStem(doc, tn, stem)
+			var edits []canon.TokenEdit
+			if file == presets.OntologyFile {
+				own, err := ontologyEdits(doc, tn)
+				if err != nil || len(own) == 0 {
+					return nil, err
+				}
+				declared, edits = true, own
+			}
+			// `storage:` merges on its top-level key, so any layer may hold it.
+			return append(edits, storageEdits(doc, tn)...), nil
+		})
+		if err != nil || !declared {
+			return nil, err
+		}
+	}
+	if err := edit(pyJoin(khubDir, "templates", stem+".yaml"), func(doc *omap.Map) ([]canon.TokenEdit, error) {
+		return templateEdits(doc, tn, ".khub/templates/"+stem+".yaml")
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// rename is the token edit that renames the last `status` in a scalar whose
+// value is value.
+func rename(path []string, key bool, value string) canon.TokenEdit {
+	return canon.TokenEdit{Path: path, Key: key, Old: "status", New: StatusRename,
+		Want: lastReplaced(value, "status", StatusRename)}
+}
+
+// ontologyEdits renames tn's `status` in an ontology document, khub's
+// vocabulary or Ossie. A type that already declares StatusRename is refused.
+func ontologyEdits(doc *omap.Map, tn string) ([]canon.TokenEdit, error) {
 	switch ontology := doc.Value("ontology").(type) {
 	case *omap.Map:
 		attrs, found := mapAt(ontology, "entities", tn, "attributes")
 		if !found {
-			return nil, false, false
+			return nil, nil
 		}
 		if _, has := attrs.Get("status"); !has {
-			return nil, false, false
+			return nil, nil
 		}
 		if _, has := attrs.Get(StatusRename); has {
-			return nil, false, true
+			return nil, errs.StatusStateTaken(tn)
 		}
-		next := omap.New()
-		for _, k := range attrs.Keys() {
-			v, _ := attrs.Get(k)
-			if k == "status" {
-				k = StatusRename
-			}
-			next.Set(k, v)
-		}
-		entity, _ := mapAt(ontology, "entities", tn)
-		entity.Set("attributes", next)
-		return []canon.Rename{{Path: []string{"ontology", "entities", tn, "attributes", "status"}, To: StatusRename}}, true, false
+		return []canon.TokenEdit{rename([]string{"ontology", "entities", tn, "attributes", "status"}, true, "status")}, nil
 	case []any:
-		for _, item := range ontology {
+		for ci, item := range ontology {
 			m, isMap := item.(*omap.Map)
 			if !isMap || m.Value("type") != "EntityType" || m.Value("concept") != tn {
 				continue
 			}
-			rels, _ := m.Value("relationships").([]any)
-			var status *omap.Map
-			for _, r := range rels {
-				rm, isMap := r.(*omap.Map)
-				if !isMap {
-					continue
-				}
-				switch rm.Value("name") {
-				case StatusRename:
-					return nil, false, true
-				case "status":
-					status = rm
-				}
-			}
-			if status == nil {
-				return nil, false, false
-			}
-			status.Set("name", StatusRename)
-			if verbs, isList := status.Value("verbalizes").([]any); isList {
-				for i, v := range verbs {
-					if s, isStr := v.(string); isStr {
-						verbs[i] = strings.ReplaceAll(s, " status ", " "+StatusRename+" ")
-					}
-				}
-			}
-			if rules, isList := m.Value("requires").([]any); isList {
-				for i, v := range rules {
-					s, isStr := v.(string)
-					if cl := ossie.Classify(s); isStr && cl.Kind == ossie.Presence && cl.Subject.Is(tn) && cl.Member.Is("status") {
-						rules[i] = tn + "." + StatusRename
-					}
-				}
-			}
-			if khub, found := mapAt(m, "annotations", "khub"); found {
-				if opt, isList := khub.Value("optional").([]any); isList {
-					for i, v := range opt {
-						if v == "status" {
-							opt[i] = StatusRename
-						}
-					}
-				}
-			}
-			return nil, true, false
+			return conceptEdits(m, tn, []string{"ontology", strconv.Itoa(ci)})
 		}
 	}
-	return nil, false, false
+	return nil, nil
+}
+
+// conceptEdits renames the `status` relationship of the Ossie concept m at
+// path, and every place the concept names it: a presence rule (its subject
+// spelled as written), the khub `optional` annotation, and a verbalization
+// that names status once, as a word.
+func conceptEdits(m *omap.Map, tn string, path []string) ([]canon.TokenEdit, error) {
+	at := func(rest ...string) []string { return append(append([]string{}, path...), rest...) }
+	rels, _ := m.Value("relationships").([]any)
+	ri := -1
+	for i, r := range rels {
+		switch asMap(r).Value("name") {
+		case StatusRename:
+			return nil, errs.StatusStateTaken(tn)
+		case "status":
+			ri = i
+		}
+	}
+	if ri < 0 {
+		return nil, nil
+	}
+	rel := strconv.Itoa(ri)
+	edits := []canon.TokenEdit{rename(at("relationships", rel, "name"), false, "status")}
+	if verbs, isList := asMap(rels[ri]).Value("verbalizes").([]any); isList {
+		for i, v := range verbs {
+			if s, isStr := v.(string); isStr && strings.Count(s, "status") == 1 && statusWord.MatchString(s) {
+				edits = append(edits, rename(at("relationships", rel, "verbalizes", strconv.Itoa(i)), false, s))
+			}
+		}
+	}
+	if rules, isList := m.Value("requires").([]any); isList {
+		for i, v := range rules {
+			s, isStr := v.(string)
+			// The member is a presence rule's last segment, so the last
+			// `status` in the rule is it.
+			if cl := ossie.Classify(s); isStr && cl.Kind == ossie.Presence && cl.Subject.Is(tn) && cl.Member.Is("status") {
+				edits = append(edits, rename(at("requires", strconv.Itoa(i)), false, s))
+			}
+		}
+	}
+	if khub, found := mapAt(m, "annotations", "khub"); found {
+		if opt, isList := khub.Value("optional").([]any); isList {
+			for i, v := range opt {
+				if v == "status" {
+					edits = append(edits, rename(at("annotations", "khub", "optional", strconv.Itoa(i)), false, "status"))
+				}
+			}
+		}
+	}
+	return edits, nil
+}
+
+// storageEdits renames `{status}` in tn's storage path templates and a
+// by-value id prefix keyed on status.
+func storageEdits(doc *omap.Map, tn string) []canon.TokenEdit {
+	entry, found := mapAt(doc, "storage", tn)
+	if !found {
+		return nil
+	}
+	var edits []canon.TokenEdit
+	placeholder := func(path []string, s string) {
+		for range strings.Count(s, "{status}") {
+			edits = append(edits, canon.TokenEdit{Path: path, Old: "{status}", New: "{" + StatusRename + "}",
+				Want: strings.ReplaceAll(s, "{status}", "{"+StatusRename+"}")})
+		}
+	}
+	switch p := entry.Value("path").(type) {
+	case string:
+		placeholder([]string{"storage", tn, "path"}, p)
+	case []any:
+		for i, v := range p {
+			if s, isStr := v.(string); isStr {
+				placeholder([]string{"storage", tn, "path", strconv.Itoa(i)}, s)
+			}
+		}
+	}
+	if prefix, found := mapAt(entry, "id_prefix"); found && prefix.Value("by") == "status" {
+		edits = append(edits, rename([]string{"storage", tn, "id_prefix", "by"}, false, "status"))
+	}
+	return edits
+}
+
+// templateEdits renames `status` in each lens `when` of tn's template that
+// reads only values the base status lacks: those values now live in
+// StatusRename. A `when` on lifecycle values reads the base status and stays.
+// One that mixes the two is refused.
+func templateEdits(doc *omap.Map, tn, name string) ([]canon.TokenEdit, error) {
+	lenses, _ := doc.Value("lenses").([]any)
+	var edits []canon.TokenEdit
+	for i, l := range lenses {
+		when, found := mapAt(asMap(l), "when")
+		if !found {
+			continue
+		}
+		v, has := when.Get("status")
+		if !has {
+			continue
+		}
+		wanted, isList := v.([]any)
+		if !isList {
+			wanted = []any{v}
+		}
+		lifecycle := 0
+		for _, w := range wanted {
+			if s, isStr := w.(string); isStr && values.IsLifecycle(s) {
+				lifecycle++
+			}
+		}
+		switch lifecycle {
+		case len(wanted):
+		case 0:
+			if _, taken := when.Get(StatusRename); taken {
+				return nil, errs.StatusStateTaken(tn)
+			}
+			edits = append(edits, rename([]string{"lenses", strconv.Itoa(i), "when", "status"}, true, "status"))
+		default:
+			return nil, errs.StatusRenameRefused(tn, name)
+		}
+	}
+	return edits, nil
+}
+
+// templateStem is tn's template name: storage's `template:` when doc sets
+// one, else stem.
+func templateStem(doc *omap.Map, tn, stem string) string {
+	if entry, found := mapAt(doc, "storage", tn); found {
+		if s, isStr := entry.Value("template").(string); isStr && s != "" {
+			return s
+		}
+	}
+	return stem
+}
+
+// asMap is v as a mapping, an empty one when it is none.
+func asMap(v any) *omap.Map {
+	if m, isMap := v.(*omap.Map); isMap {
+		return m
+	}
+	return omap.New()
+}
+
+// lastReplaced replaces the last occurrence of old in s, as EditTokens does in
+// the token's source.
+func lastReplaced(s, old, new string) string {
+	i := strings.LastIndex(s, old)
+	if i < 0 {
+		return s
+	}
+	return s[:i] + new + s[i+len(old):]
 }

@@ -283,14 +283,16 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 	} else {
 		// The workspace keeps its own types. A `status` of a type's own is
 		// renamed first, so the ontology resolves, and its language still moves.
-		rename, renamed, err := renameStatus(target, khubDir)
+		renames, err := renameStatus(target, khubDir)
 		if err != nil {
 			return nil, err
 		}
-		if renamed {
-			config = append(config, rename)
+		config = append(config, renames...)
+		renamedOntology := false
+		for _, r := range renames {
+			renamedOntology = renamedOntology || r.Name == relTo(target, pyJoin(khubDir, presets.OntologyFile))
 		}
-		change, reported, err := convertOntology(target, khubDir, preset, versionFrom, renamed)
+		change, reported, err := convertOntology(target, khubDir, preset, versionFrom, renamedOntology)
 		if err != nil {
 			return nil, err
 		}
