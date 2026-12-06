@@ -4,6 +4,7 @@
 package errs
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -157,6 +158,70 @@ func AttributeIsRelation(type_, name string) *Located {
 		Message: fmt.Sprintf("Invalid schema at ontology.entities.%s: '%s' is declared as both an attribute "+
 			"and a relation; rename one", type_, name),
 		Type: type_,
+	}
+}
+
+// statusFix is the way out of a `status` redeclaration. `--no-schema` keeps
+// the workspace's ontology, where the rename lands; a plain upgrade replaces
+// it with the preset's.
+const statusFix = "Run `khub upgrade --no-schema`, which renames the type's attribute to `state` and moves " +
+	"each value there, or rename it in the ontology yourself first to choose the name"
+
+// IsStatusRedeclared reports whether err is the refusal of a type's own
+// `status` (StatusVocabulary or StatusShape), which upgrade fixes by renaming.
+func IsStatusRedeclared(err error) bool {
+	var l *Located
+	return errors.As(err, &l) && l.Code == "schema_error" && l.Field == "status" && l.Type != ""
+}
+
+// StatusRenameRefused is `schema_error`: upgrade cannot rename a type's own
+// `status` to `state` in file without guessing, as when a lens `when` mixes
+// lifecycle values with the type's own, or the edit cannot be placed in the
+// file's tokens.
+func StatusRenameRefused(type_, file string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Upgrade cannot rename the own status of type '%s' to state in %s without guessing. "+
+			"Rename the type's own status attribute in the ontology and everywhere %s names it by hand, then run "+
+			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_, file, file),
+		Type: type_,
+	}
+}
+
+// StatusStateTaken is `schema_error`: upgrade would rename a type's own
+// `status` to `state`, and the type already declares `state`.
+func StatusStateTaken(type_ string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status and already declares state, so upgrade cannot "+
+			"rename status to state. Rename the type's own status attribute in the ontology by hand, then run "+
+			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_),
+		Type: type_,
+	}
+}
+
+// StatusVocabulary is `schema_error`: a type redeclares `status` with values
+// outside the OKF lifecycle, the only vocabulary `status` takes.
+func StatusVocabulary(type_ string, foreign, lifecycle []string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status with %s, outside the lifecycle values %s. %s",
+			type_, strings.Join(quoteAll(foreign), ", "), strings.Join(lifecycle, ", "), statusFix),
+		Type:  type_,
+		Field: "status",
+	}
+}
+
+// StatusShape is `schema_error`: a type redeclares `status` as another type,
+// a list or an object, or with a default outside the OKF lifecycle. A type
+// may only narrow the enum or make `status` required.
+func StatusShape(type_, change string, lifecycle []string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status %s, but status holds one of the lifecycle values %s. %s",
+			type_, change, strings.Join(lifecycle, ", "), statusFix),
+		Type:  type_,
+		Field: "status",
 	}
 }
 
@@ -483,13 +548,51 @@ func NoReviewList(type_ string) *Located {
 	}
 }
 
+// NoLensRecord is `invalid_schema`: `review --record` on a collection type.
+// Lens verdicts live in an md entity's frontmatter, and a collection type
+// reads no lens template.
+func NoLensRecord(type_ string) *Located {
+	return &Located{
+		Code: "invalid_schema",
+		Message: fmt.Sprintf("Type '%s' is stored as a collection, so it records no lens verdict: "+
+			"verdicts are recorded on md entities, and a collection type reads no lens template", type_),
+		Type: type_,
+	}
+}
+
+// MultipleDocuments is `malformed_entity`: a write would have to re-emit a
+// YAML file that holds more than one document. khub reads the first document
+// only, and a re-emit would drop the others.
+func MultipleDocuments() *Located {
+	return New("malformed_entity", "The file holds more than one YAML document; khub reads the first one only, "+
+		"and this change would rewrite it without the rest, so nothing was written. Keep one document per file")
+}
+
+// IsMultipleDocuments reports whether err is the MultipleDocuments refusal.
+func IsMultipleDocuments(err error) bool {
+	var l *Located
+	return errors.As(err, &l) && l.Code == "malformed_entity" && l.Message == MultipleDocuments().Message
+}
+
+// IndexFrontmatterMalformed is `malformed_index`: the root index.md has
+// frontmatter reindex cannot read. OKF keeps that frontmatter (bundle metadata,
+// §8.1) across a regeneration, so reindex refuses rather than drop it.
+func IndexFrontmatterMalformed(reason string) *Located {
+	return &Located{
+		Code: "malformed_index",
+		Message: fmt.Sprintf("The frontmatter of index.md does not parse: %s. Fix it, or delete the block, "+
+			"and run `khub reindex` again: reindex keeps that frontmatter, as OKF asks", reason),
+		Target: "index.md",
+	}
+}
+
 // InvalidActor is `invalid_actor`: a reviewer that follows no actor convention,
 // so the review would never count toward trust.
 func InvalidActor(value string) *Located {
 	return &Located{
 		Code: "invalid_actor",
-		Message: fmt.Sprintf("'%s' names no reviewer trust counts. Use human:<name> or process:<name>, with no space in the name, "+
-			"or <producer>[/<version>]", value),
+		Message: fmt.Sprintf("'%s' names no reviewer trust counts. Use <scheme>:<id>, such as human:<name> or process:<name>, "+
+			"with no space in the id, or <producer>[/<version>]", value),
 		Target: value,
 		Field:  "verified.by",
 	}

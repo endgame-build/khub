@@ -1,4 +1,4 @@
-// export.go is `khub export --okf <dir>`: write the workspace as an OKF 0.2
+// export.go is `khub export --okf <dir>`: write the workspace as an OKF 0.3
 // bundle another tool can read.
 
 package cli
@@ -16,7 +16,7 @@ import (
 func registerExport(root *cobra.Command) {
 	var format, okf string
 	var force, dryRun bool
-	cmd := newCmd("export", "Write the workspace as an OKF 0.2 bundle: khub export --okf DIR.",
+	cmd := newCmd("export", "Write the workspace as an OKF 0.3 bundle: khub export --okf DIR.",
 		"", func(cmd *cobra.Command, args []string) error {
 			if okf == "" {
 				return clickUsageErr(cmd.CommandPath(), "", "Missing option '--okf'.")
@@ -35,6 +35,7 @@ func registerExport(root *cobra.Command) {
 				payload.Set("path", target)
 				payload.Set("concepts", strList(res.Concepts))
 				payload.Set("indexes", strList(res.Indexes))
+				payload.Set("assets", strList(res.Assets))
 				payload.Set("okf_version", export.OKFVersion)
 				payload.Set("skipped_strays", strList(res.SkippedStrays))
 				payload.Set("cleanup_left", strList(res.CleanupLeft))
@@ -43,7 +44,7 @@ func registerExport(root *cobra.Command) {
 					if dryRun {
 						fmt.Printf("dry run — would write %d concepts and %d index files to %s\n",
 							len(res.Concepts), len(res.Indexes), target)
-						for _, p := range append(res.Concepts, res.Indexes...) {
+						for _, p := range append(append(res.Concepts, res.Indexes...), res.Assets...) {
 							fmt.Println("  " + p)
 						}
 						for _, p := range res.SkippedStrays {
@@ -53,6 +54,9 @@ func registerExport(root *cobra.Command) {
 					}
 					fmt.Printf("Exported %d concepts and %d index files to %s (OKF %s)\n",
 						len(res.Concepts), len(res.Indexes), target, export.OKFVersion)
+					for _, p := range res.Assets {
+						fmt.Printf("  wrote %s (the workspace's Ossie ontology)\n", p)
+					}
 					for _, p := range res.SkippedStrays {
 						fmt.Printf("  skipped stray %s (its type names another type; not an entity)\n", p)
 					}
@@ -65,7 +69,9 @@ func registerExport(root *cobra.Command) {
 	cmd.Args = clickArity(0)
 	cmd.Long = cmd.Short + "\n\nOne md concept per entity at a path mirroring the workspace; json, yaml and " +
 		"collection rows are materialized as md. Declared relations become a `# Related` section of " +
-		"bundle-absolute links. Every directory gets an index.md, and the root one declares okf_version. " +
+		"bundle-absolute links. Lens verdicts still in verified move to x-khub-lenses. Every directory gets an " +
+		"index.md, and the root one carries the workspace index.md's frontmatter, okf_version stamped. The " +
+		"workspace's Ossie ontology is copied to ontology.yaml. " +
 		"Only entities are exported: .khub/, agent files and ignored paths stay out, and strays are listed. " +
 		"The bundle is built beside the target and swapped in, so a failed export changes nothing. A " +
 		".khub-export file at the bundle root lists the files the export wrote. The target must be empty " +

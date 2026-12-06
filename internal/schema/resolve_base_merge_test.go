@@ -203,3 +203,70 @@ ontology:
 		t.Error("client.created.Required = false; an empty override must inherit true")
 	}
 }
+
+// Status takes the OKF lifecycle values only (§5.4). A type may narrow the
+// base enum or make status required, but a value of its own is refused with
+// the rename-then-upgrade fix.
+func TestStatusTakesLifecycleValuesOnly(t *testing.T) {
+	base := corePresetDoc(t)
+	ok := `
+ontology:
+  entities:
+    narrow:
+      attributes:
+        status: { enum: [draft, stable] }
+    must:
+      attributes:
+        status: { required: true }
+`
+	resolved, err := ResolveWith(base, writeSchemaFiles(t, ok))
+	if err != nil {
+		t.Fatalf("narrowing or a required-only override refused: %v", err)
+	}
+	if enum := attrOf(t, typeOf(t, resolved, "narrow"), "status").Enum; len(enum) != 2 {
+		t.Errorf("narrow status enum = %v", enum)
+	}
+	_, err = ResolveWith(base, writeSchemaFiles(t, `
+ontology:
+  entities:
+    adr:
+      attributes:
+        status: { enum: [proposed, stable, rejected] }
+`))
+	le := asLocatedErr(t, err)
+	want := "Type 'adr' redeclares status with 'proposed', 'rejected', outside the lifecycle values " +
+		"draft, stable, deprecated. Run `khub upgrade --no-schema`, which renames the type's attribute to " +
+		"`state` and moves each value there, or rename it in the ontology yourself first to choose the name"
+	if le.Code != "schema_error" || le.Message != want || le.Type != "adr" || le.Field != "status" {
+		t.Errorf("got %s %q (type %q)", le.Code, le.Message, le.Type)
+	}
+}
+
+// A status redeclaration may not change what status holds: another type, a
+// list, an object, or a default outside the lifecycle values.
+func TestStatusKeepsItsShape(t *testing.T) {
+	base := corePresetDoc(t)
+	if _, err := ResolveWith(base, writeSchemaFiles(t, `
+ontology:
+  entities:
+    same:
+      attributes:
+        status: { type: text, default: draft }
+`)); err != nil {
+		t.Fatalf("a lifecycle default refused: %v", err)
+	}
+	for decl, change := range map[string]string{
+		"{ type: number }":      "as type 'number'",
+		"{ type: list }":        "as type 'list'",
+		"{ default: proposed }": "with default 'proposed'",
+	} {
+		_, err := ResolveWith(base, writeSchemaFiles(t, "\nontology:\n  entities:\n    adr:\n      attributes:\n        status: "+decl+"\n"))
+		le := asLocatedErr(t, err)
+		want := "Type 'adr' redeclares status " + change + ", but status holds one of the lifecycle values " +
+			"draft, stable, deprecated. Run `khub upgrade --no-schema`, which renames the type's attribute to " +
+			"`state` and moves each value there, or rename it in the ontology yourself first to choose the name"
+		if le.Code != "schema_error" || le.Message != want {
+			t.Errorf("%s: got %s %q", decl, le.Code, le.Message)
+		}
+	}
+}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/goccy/go-yaml/lexer"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -136,7 +137,7 @@ func FuzzReconcatIdentity(f *testing.F) {
 			t.Skip()
 		}
 		out, err := SpliceMapping([]byte(text), m, Mode12)
-		if errors.Is(err, ErrNoSplice) {
+		if refused(err) {
 			t.Skip()
 		}
 		if err != nil {
@@ -151,14 +152,14 @@ func FuzzReconcatIdentity(f *testing.F) {
 		key := m.Keys()[0]
 		fresh := freshKey(m)
 		there, err := SpliceMapping([]byte(text), renamedKey(m, key, fresh), Mode12, Rename{Path: []string{key}, To: fresh})
-		if errors.Is(err, ErrNoSplice) {
+		if refused(err) {
 			return
 		}
 		if err != nil {
 			t.Fatalf("rename: %v", err)
 		}
 		back, err := SpliceMapping(there, m, Mode12, Rename{Path: []string{fresh}, To: key})
-		if errors.Is(err, ErrNoSplice) {
+		if refused(err) {
 			// The key may render in a shape the lexer cannot reconcat: goccy
 			// drops the space in `'0' :`, so T1c refuses the renamed text.
 			return
@@ -240,7 +241,7 @@ func mapValue(m *omap.Map, k string) (*omap.Map, bool) {
 func spliceTwice(t *testing.T, text string, want *omap.Map, renames ...Rename) {
 	t.Helper()
 	first, err := SpliceMapping([]byte(text), want, Mode12, renames...)
-	if errors.Is(err, ErrNoSplice) {
+	if refused(err) {
 		return
 	}
 	if err != nil {
@@ -254,7 +255,7 @@ func spliceTwice(t *testing.T, text string, want *omap.Map, renames ...Rename) {
 		t.Fatalf("spliced document does not read back as asked:\n%s", first)
 	}
 	second, err := SpliceMapping(first, want, Mode12)
-	if errors.Is(err, ErrNoSplice) {
+	if refused(err) {
 		return
 	}
 	if err != nil {
@@ -498,4 +499,11 @@ func holdsLineSeparator(v any) bool {
 		}
 	}
 	return false
+}
+
+// refused is a splice that wrote nothing on purpose: the fallback policy
+// (ErrNoSplice), or a file of several documents whose change could only be
+// made by re-emitting the first without the rest.
+func refused(err error) bool {
+	return errors.Is(err, ErrNoSplice) || errs.IsMultipleDocuments(err)
 }

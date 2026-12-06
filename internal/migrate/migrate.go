@@ -6,8 +6,9 @@
 // crashed upgrade re-runs cleanly; no ledger records what already ran. The ops
 // read the candidate's resolved schema: under --no-schema the old layer files
 // still declare a type-level status, and the status ops find nothing to move.
-// LegacyStatus and LegacySources are the detection validate shares, so the
-// gate names `khub upgrade` only for what upgrade migrates.
+// LegacyStatus, LegacySources and trust.SplitLegacyLenses are the detection
+// validate shares, so the gate names `khub upgrade` only for what upgrade
+// migrates.
 //
 // The package reads through index and writes through canon. It never imports
 // entity, which imports workspace, and it takes no lock: the caller owns the
@@ -18,15 +19,16 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/trust"
 	"github.com/endgame-build/khub/internal/values"
 )
 
@@ -84,11 +86,13 @@ var legacyStatus = map[string]string{
 // enum lacks. homes are the type's other fields whose enum holds the value
 // (one home: the value moves there; several: a conflict); to is the base value
 // it maps onto when no field holds it. Both are empty for a value upgrade
-// cannot migrate, a type that redeclares `status`, or a value already valid.
+// cannot migrate, a value already valid, and a lifecycle value
+// (draft | stable | deprecated) a narrowed enum lacks: moving `draft` to
+// another field would publish the entity.
 func LegacyStatus(rtype *schema.ResolvedType, value any) (homes []string, to string) {
 	attr, ok := rtype.Attributes.Get("status")
 	s, isStr := value.(string)
-	if !ok || attr.OverriddenFromBase || attr.Enum == nil || !isStr || slices.Contains(attr.Enum, s) {
+	if !ok || attr.Enum == nil || !isStr || slices.Contains(attr.Enum, s) || values.IsLifecycle(s) {
 		return nil, ""
 	}
 	for _, name := range rtype.Attributes.Keys() {
@@ -121,29 +125,6 @@ func SplitSources(value any) (bare []any, kept []int) {
 		}
 	}
 	return bare, kept
-}
-
-// dateOnly is the OKF 0.1 `stale_after` form: a calendar date, no time.
-var dateOnly = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-
-// LegacyStaleAfter reports the datetime upgrade writes for a date-only base
-// `stale_after`, unquoted (a date) or quoted (a string): midnight UTC that day.
-func LegacyStaleAfter(rtype *schema.ResolvedType, value any) (canon.DateTime, bool) {
-	attr, ok := rtype.Attributes.Get("stale_after")
-	if !ok || attr.OverriddenFromBase {
-		return canon.DateTime{}, false
-	}
-	var day string
-	switch x := value.(type) {
-	case canon.Date:
-		day = x.ISO
-	case string:
-		day = x
-	}
-	if !dateOnly.MatchString(day) {
-		return canon.DateTime{}, false
-	}
-	return canon.DateTime{ISO: day + "T00:00:00Z"}, true
 }
 
 // Writer writes one migrated file under root. fsio.AtomicWriteIn is the
@@ -190,6 +171,13 @@ func unreadable(id, rel string, err error) Conflict {
 	return Conflict{ID: id, Path: rel, Reason: "unreadable: " + err.Error()}
 }
 
+// unwritable is a file of several YAML documents whose rewrite would drop
+// all but the first (errs.MultipleDocuments): left as written, like a file
+// the migration cannot read, and the run goes on.
+func unwritable(id, rel string, err error) Conflict {
+	return Conflict{ID: id, Path: rel, Reason: "unwritable: " + err.Error()}
+}
+
 // rewrite is what rewriteDoc makes of one document. Text is set only when
 // Changes is. A Conflict (Field and Reason set) leaves the document as written.
 type rewrite struct {
@@ -221,6 +209,10 @@ func rewriteDoc(rtype *schema.ResolvedType, text, format string, scan *omap.Map)
 	reemitted := errors.Is(err, canon.ErrNoSplice)
 	if reemitted {
 		out, err = canon.Render(p.meta, body, format)
+	}
+	if errs.IsMultipleDocuments(err) {
+		c := unwritable("", "", err)
+		return rewrite{Conflict: &c}, nil
 	}
 	if err != nil {
 		return rewrite{}, err
@@ -299,6 +291,12 @@ func migrateRows(root, rel, path, text string, rows *omap.Map, rtype *schema.Res
 	if reemitted {
 		out, err = canon.DumpCollection(rows, rtype.Storage.Fmt)
 	}
+	if errs.IsMultipleDocuments(err) {
+		for _, e := range migrated {
+			res.Conflicts = append(res.Conflicts, unwritable(e.ID, rel, err))
+		}
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -352,18 +350,9 @@ func planEntity(rtype *schema.ResolvedType, meta, scan *omap.Map, prefix []strin
 		migrateSources(p, rtype, prefix)
 	}
 	if p.conflict == nil {
-		migrateStaleAfter(p, rtype)
+		migrateLenses(p, prefix)
 	}
 	return p
-}
-
-// migrateStaleAfter widens a date-only `stale_after` to the OKF 0.2 datetime.
-func migrateStaleAfter(p *plan, rtype *schema.ResolvedType) {
-	v, _ := p.meta.Get("stale_after")
-	if to, ok := LegacyStaleAfter(rtype, v); ok {
-		p.meta.Set("stale_after", to)
-		p.change(OpMapValue, "stale_after", v, to)
-	}
 }
 
 // draftApplies reports whether the entity carries the retired publish flag: a
@@ -464,6 +453,30 @@ func migrateSources(p *plan, rtype *schema.ResolvedType, prefix []string) {
 	}
 	p.meta.Set("references", merged)
 	p.change(OpMoveEntries, "sources", bare, "references")
+}
+
+// migrateLenses moves the lens verdicts `khub review --record` wrote to
+// `verified` before 0.38.0 to the end of trust.LensKey, in their order: OKF
+// §5.3 reads every `verified` entry as a review of the whole concept. The
+// reviews stay, and a `verified` left empty goes.
+func migrateLenses(p *plan, prefix []string) {
+	keep, lenses := trust.SplitLegacyLenses(p.meta.Value(trust.ReviewKey))
+	if len(lenses) == 0 {
+		return
+	}
+	existing, hasLenses := p.meta.Get(trust.LensKey)
+	switch {
+	case len(keep) == 0 && !hasLenses:
+		// The whole field moves, so its key is renamed and keeps its comments.
+		p.meta = renamed(p.meta, trust.ReviewKey, trust.LensKey)
+		p.renames = append(p.renames, canon.Rename{Path: append(slices.Clone(prefix), trust.ReviewKey), To: trust.LensKey})
+	case len(keep) == 0:
+		p.meta.Delete(trust.ReviewKey)
+	default:
+		p.meta.Set(trust.ReviewKey, keep)
+	}
+	p.meta.Set(trust.LensKey, trust.AppendLenses(existing, lenses))
+	p.change(OpMoveEntries, trust.ReviewKey, lenses, trust.LensKey)
 }
 
 // renamed copies m with key from renamed to, in place; an empty from copies.

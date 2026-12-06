@@ -97,7 +97,7 @@ func TestCheckMentionsSuggestsUnlinkedNamesOnly(t *testing.T) {
 	want := []Mention{{
 		Type: "opportunity", Slug: "initech-pov", Target: "person/dana-lee", Text: "Dana Lee",
 		// owner is single-valued and already set, so only the `to: any` ones.
-		Predicates: []string{"related", "references", "depends_on"},
+		Predicates: []string{"related", "references", "depends_on", "supersedes"},
 	}}
 	if !reflect.DeepEqual(report.Mentions, want) {
 		t.Fatalf("got %+v, want %+v", report.Mentions, want)

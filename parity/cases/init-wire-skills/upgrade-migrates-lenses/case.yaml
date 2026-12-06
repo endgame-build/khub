@@ -1,0 +1,24 @@
+# upgrade moves the lens verdicts `khub review --record` wrote to `verified`
+# before 0.38.0 to the end of `x-khub-lenses`, in their order (OKF 0.3 §5.3
+# reads every `verified` entry as a review of the whole concept). A
+# `verified` of verdicts alone is renamed, so its comment stays; beside a
+# review the verdict moves and the review stays. validate names the shape
+# first; the dry run lists `migrated` and leaves the tree; after the upgrade
+# validate is clean and check --require-lenses reads the moved verdicts (one
+# passes, one is stale against an old rev), and a second upgrade reports
+# `migrated: []`.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["add", "requirement", "--title", "Invoice totals", "--kind", "constraint"]
+- argv: ["add", "requirement", "--title", "Order cap", "--kind", "constraint"]
+- sh: |
+    perl -0pi -e 's/\n---\n/\nverified:\n- {by: human:noor, at: 2026-01-15T00:00:00Z}\n- {by: human:ana, at: 2026-01-15T00:00:00Z, rev: cf829f80c682, lens: single, verdict: pass, q: 651318ff2db7}\n---\n/' knowledge/requirements/req-invoice-totals.md
+    perl -0pi -e 's/\n---\n/\nverified:  # lens answers\n- {by: human:ana, at: 2026-01-15T00:00:00Z, rev: 0123456789ab, lens: single, verdict: pass, q: 651318ff2db7}\n---\n/' knowledge/requirements/req-order-cap.md
+- argv: ["validate", "--format", "json"]
+- argv: ["upgrade", "--dry-run", "--no-wire", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- argv: ["get", "req-invoice-totals", "--format", "raw"]
+- argv: ["get", "req-order-cap", "--format", "raw"]
+- argv: ["validate", "--format", "json"]
+- argv: ["check", "--require-lenses", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]

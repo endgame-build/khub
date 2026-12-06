@@ -284,24 +284,24 @@ func TestHistoryCyclicChainTerminates(t *testing.T) {
 
 // --- walk entries / _require_predicate ---------------------------------------
 
-// walk_history's default `supersedes` is absent on firm-ops — a located error,
-// not a silent one-node chain.
+// A predicate the schema does not declare is a located error, not a silent
+// one-node chain. (The default `supersedes` is a base relation, on every type.)
 func TestWalkHistoryUnknownPredicate(t *testing.T) {
 	ws := nws(t)
-	_, err := WalkHistory(ws, "initech", "supersedes", nil)
+	_, err := WalkHistory(ws, "initech", "succeeds", nil)
 	var located *errs.Located
 	ok := errors.As(err, &located)
 	if !ok || located.Code != "unknown_predicate" {
 		t.Fatalf("want unknown_predicate, got %#v", err)
 	}
-	if located.Relation != "supersedes" {
+	if located.Relation != "succeeds" {
 		t.Fatalf("want the predicate located, got %q", located.Relation)
 	}
-	if !strings.HasPrefix(located.Message, "No predicate 'supersedes' in the schema. Declared predicates: ") {
+	if !strings.HasPrefix(located.Message, "No predicate 'succeeds' in the schema. Declared predicates: ") {
 		t.Fatalf("message drift: %q", located.Message)
 	}
 	// The declared list is sorted, comma-space joined.
-	tail := strings.TrimPrefix(located.Message, "No predicate 'supersedes' in the schema. Declared predicates: ")
+	tail := strings.TrimPrefix(located.Message, "No predicate 'succeeds' in the schema. Declared predicates: ")
 	parts := strings.Split(tail, ", ")
 	if !sort.StringsAreSorted(parts) {
 		t.Fatalf("declared predicates must be sorted: %v", parts)

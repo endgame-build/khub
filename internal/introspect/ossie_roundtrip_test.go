@@ -3,6 +3,7 @@ package introspect
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/endgame-build/khub/internal/canon"
@@ -79,6 +80,9 @@ func TestOssieTranslationKeepsEverySchema(t *testing.T) {
 		t.Run(dir, func(t *testing.T) {
 			rest := layersBeside(dir)
 			want := schemaJSON(t, append([]string{ontology}, rest...))
+			if strings.HasPrefix(want, "error: ") {
+				t.Fatalf("the khub-vocabulary schema does not resolve: %s", want)
+			}
 
 			out, err := schema.OssieOntology(base, doc, "p")
 			if err != nil {

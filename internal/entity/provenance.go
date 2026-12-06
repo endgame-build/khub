@@ -13,12 +13,14 @@ import (
 	"github.com/endgame-build/khub/internal/schema"
 	"github.com/endgame-build/khub/internal/trust"
 	"github.com/endgame-build/khub/internal/values"
+	"github.com/endgame-build/khub/internal/version"
 )
 
 // Actor is who a write is stamped as, the first of: the explicit --by,
-// KHUB_ACTOR, `agent/claude-code` under Claude Code, and `khub`. It never
-// reads a human out of git identity: an agent running in someone's shell
-// would be stamped as them.
+// KHUB_ACTOR, `agent/claude-code` under Claude Code, and `khub/<version>`,
+// the `<producer>/<version>` form OKF §7 gives a tool. It never reads a human
+// out of git identity: an agent running in someone's shell would be stamped
+// as them.
 func Actor(explicit string) string {
 	if explicit != "" {
 		return explicit
@@ -29,7 +31,7 @@ func Actor(explicit string) string {
 	if os.Getenv("CLAUDECODE") != "" {
 		return "agent/claude-code"
 	}
-	return "khub"
+	return "khub/" + version.Version
 }
 
 // snapshot is an entity's whole state as one comparable string: its
@@ -63,17 +65,18 @@ func stamp(rtype *schema.ResolvedType, meta *omap.Map, actor string) {
 	meta.Set("generated", g)
 }
 
-// appendVerified appends one event to m's `verified` list. A bare mapping
-// becomes a list, and every key already on an event stays as written.
-func appendVerified(m *omap.Map, event *omap.Map) {
-	existing, _ := m.Get("verified")
+// appendEvent appends one event to m's list under key (`verified`, or
+// trust.LensKey). A bare mapping becomes a list, and every key already on an
+// event stays as written.
+func appendEvent(m *omap.Map, key string, event *omap.Map) {
+	existing, _ := m.Get(key)
 	switch v := existing.(type) {
 	case nil:
-		m.Set("verified", []any{event})
+		m.Set(key, []any{event})
 	case []any:
-		m.Set("verified", append(v, event))
+		m.Set(key, append(v, event))
 	default:
-		m.Set("verified", []any{v, event})
+		m.Set(key, []any{v, event})
 	}
 }
 
@@ -114,7 +117,7 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 		return nil, err
 	}
 	rtype, _ := resolved.Types.Get(node.Type)
-	attr, ok := rtype.Attributes.Get("verified")
+	attr, ok := rtype.Attributes.Get(trust.ReviewKey)
 	if !ok || attr.Items == nil || attr.Items.Fields == nil {
 		return nil, errs.NoReviewList(node.Type)
 	}
@@ -122,6 +125,9 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 		at = clock.Stamp()
 	} else if f, has := attr.Items.Fields.Get("at"); has && f.Pattern != nil && !f.MatchPattern(at) {
 		return nil, errs.PatternViolation(at, "verified.at", *f.Pattern)
+	} else if !values.IsOKFDateTime(at) {
+		// A read accepts a date alone; khub writes a review as a date-time.
+		return nil, errs.PatternViolation(at, "verified.at", values.DateTimePattern)
 	} else if !values.IsDateish(at) {
 		return nil, errs.DateViolation(at, "datetime", "verified.at")
 	}
@@ -130,7 +136,7 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 	event.Set("by", by)
 	event.Set("at", canon.DateTime{ISO: at})
 	event.Set("rev", rev)
-	record := func(m *omap.Map) { appendVerified(m, event) }
+	record := func(m *omap.Map) { appendEvent(m, trust.ReviewKey, event) }
 
 	path := entityPath(root, idx, node)
 	res := &VerifyResult{

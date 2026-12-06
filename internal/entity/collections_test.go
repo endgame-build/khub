@@ -33,10 +33,10 @@ func addRepoType(t *testing.T, ws, format, path string) {
 		}
 	}
 	concepts = append(concepts,
-		kv("concept", "RepoStatus", "type", "ValueType", "extends", []any{"String"},
-			"requires", []any{"RepoStatus IN ('active', 'archived')"}),
+		kv("concept", "RepoState", "type", "ValueType", "extends", []any{"String"},
+			"requires", []any{"RepoState IN ('active', 'archived')"}),
 		kv("concept", "repo", "type", "EntityType", "requires", []any{"repo.repo"},
-			"relationships", []any{ossieOne("repo", "String"), ossieOne("status", "RepoStatus"), ossieOne("project", "project")}))
+			"relationships", []any{ossieOne("repo", "String"), ossieOne("state", "RepoState"), ossieOne("project", "project")}))
 	ontDoc.Set("ontology", concepts)
 
 	text, err := canon.DumpWide(ontDoc)
@@ -93,7 +93,7 @@ func TestCollectionCreateEmitsLocator(t *testing.T) {
 	}
 
 	res, err := Create(ws, "repo", CreateOpts{
-		Fields:      fields("repo", "endgame-build/acme", "status", "active", "project", "demo"),
+		Fields:      fields("repo", "endgame-build/acme", "state", "active", "project", "demo"),
 		ID:          "acme",
 		Body:        "row prose",
 		UseTemplate: true})
@@ -160,7 +160,7 @@ func TestCollectionMintAndCollision(t *testing.T) {
 	requireNoError(t, err)
 
 	minted, err := Create(ws, "repo", CreateOpts{
-		Fields: fields("title", "X", "repo", "endgame-build/x", "status", "active"), UseTemplate: true})
+		Fields: fields("title", "X", "repo", "endgame-build/x", "state", "active"), UseTemplate: true})
 	requireNoError(t, err)
 	if minted.Slug != "x" {
 		t.Fatalf("minted slug = %q", minted.Slug)
@@ -187,15 +187,15 @@ func TestCollectionEditIsRowLocal(t *testing.T) {
 		kv("type", "project", "created", "2026-06-01", "updated", "2026-06-01"))
 	file := filepath.Join(ws, "repo.jsonl")
 	_, err := Create(ws, "repo", CreateOpts{
-		Fields: fields("repo", "endgame-build/acme", "status", "active"),
+		Fields: fields("repo", "endgame-build/acme", "state", "active"),
 		ID:     "acme", UseTemplate: true})
 	requireNoError(t, err)
 	_, err = Create(ws, "repo", CreateOpts{
-		Fields: fields("title", "X", "repo", "endgame-build/x", "status", "active"), UseTemplate: true})
+		Fields: fields("title", "X", "repo", "endgame-build/x", "state", "active"), UseTemplate: true})
 	requireNoError(t, err)
 
 	before := jsonlRows(t, file)
-	res, err := Update(ws, "acme", UpdateOpts{Fields: fields("status", "archived")})
+	res, err := Update(ws, "acme", UpdateOpts{Fields: fields("state", "archived")})
 	requireNoError(t, err)
 	if res.Locator != "repo.jsonl#acme" {
 		t.Fatalf("update locator = %q", res.Locator)

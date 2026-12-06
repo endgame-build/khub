@@ -7,7 +7,7 @@ generated:
   by: khub
   at: 2026-01-15T00:00:00Z
 kind: constraint
-verified:
+x-khub-lenses:
 - by: human:ana
   at: 2026-01-15T00:00:00Z
   rev: cf829f80c682
@@ -21,6 +21,7 @@ verified:
   verdict: fail
   q: 6ede492164ea
   note: Name what breaks.
+verified:
 - by: human:ana
   at: 2026-01-15T00:00:00Z
   rev: cf829f80c682

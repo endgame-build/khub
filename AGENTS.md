@@ -18,6 +18,8 @@ not stale references.
 
 Read before non-trivial work: `docs/design-memo.md` (rationale + invariants),
 `docs/cli.md` (full command surface + JSON contracts), `docs/collections-design.md`.
+Before touching a workflow or a gate: `docs/ci.md` (every job and what it
+proves) and `.claude/rules/ci.md` (the rules for changing them).
 
 Also read and follow every Markdown file in [.claude/rules/](.claude/rules/).
 More rules may be added later; discover files in that directory each time,
@@ -45,7 +47,32 @@ go build -o parity-run ./parity/runner
 ./parity-run -bin "$PWD/khub" -coverage parity/coverage.yaml -subset-of "$PWD/khub"
 ./parity-run -bin "$PWD/khub" -record -only <family>/<case>      # re-record one case
 bash smoke.sh                                                    # end-to-end, both build presets
+bash smoke-windows.sh                                            # all of smoke.sh, then the Windows-likely cases (every OS)
 bash parity/tools/gen_cli_reference.sh                           # regenerate docs/cli-reference.md
+bash parity/tools/coverage-floor.sh "$PWD/khub-cover" /tmp/cov    # parity with a `go build -cover` binary; internal/cli ≥ parity/coverage-floor.txt
+KHUB=$PWD/khub bash parity/scale/smoke.sh --scale 300            # a generated corpus against its own manifest, plus the footprint pin
+bash parity/compat/smoke.sh <old-khub> "$PWD/khub"               # a workspace an older binary wrote survives this one
+go run ./parity/scale/bench -bin ./khub -profile gate -format json > bench.json && go run ./parity/scale/gate -baseline parity/scale/baseline.json bench.json
+go run ./parity/tools/presetdocs                                 # regenerate docs/<preset>-preset.md tables (fresh build)
+```
+
+CI runs the first block on three OSes per PR (`ci.yml`), the race detector,
+shuffle, scale smoke and coverage floor beside it (`go-extras`), the compat self
+row on every PR and the published-version matrix when the upgrade surface
+changes (`compat.yml`), and the rest nightly (`nightly.yml`: scale at 550,
+bench and gate, benchstat against the last release, fuzzing, full coverage,
+govulncheck, a goreleaser snapshot through the npm assembler).
+
+The Claude Code plugin lives under `plugin/` (the two agent skills and the mod),
+listed by the marketplace manifest `.claude-plugin/marketplace.json`. The binary
+carries no skills. Its gates (CI runs these as the `plugin` job; see
+`.claude/rules/plugin.md`):
+
+```bash
+claude plugin validate --strict .          # the marketplace manifest
+claude plugin validate --strict plugin     # the plugin manifest and what the hooks call
+claude plugin test plugin                  # the plugin's tests
+bash plugin/tools/record-fixtures.sh       # re-record khub's output the tests read
 ```
 
 The npm channel has its own gates (CI runs these as the `npm-package` job):
@@ -59,7 +86,10 @@ npm/smoke.sh                   # assemble, pack, install and run the npm package
 `parity/cases/**/expected/` holds raw bytes — stdout, stderr, exit code, and a
 tree manifest per step. **Those bytes are the contract.** A change that moves
 them is a behaviour change: re-record deliberately, review the diff, and say why
-in the commit. Never re-record to make a red suite green.
+in the commit. Never re-record to make a red suite green. The same discipline
+holds for every recorded number: `parity/scale/footprint.json` (bytes per read),
+`parity/scale/baseline.json` (growth and ratios), `plugin/budget.json` (the
+skills' size), `parity/coverage-floor.txt`.
 
 ## Architecture
 
@@ -98,6 +128,12 @@ Adding or changing an entity type is a schema edit — **no surface code changes
 If you find yourself branching on a type name in `internal/cli/`, that's the bug;
 push it into the schema or the generic core path.
 
+The Claude Code plugin under `plugin/` sits outside the five layers. It carries
+the two agent skills and a small mod that draws a band above the prompt and
+compact rows for khub calls. The mod runs the `khub` binary and renders what
+comes back, with zero per-type code and no logic of its own. See
+`.claude/rules/plugin.md`.
+
 ### Choke-point rules (lint-enforced)
 
 - Only `internal/canon` may import a YAML library.
@@ -118,8 +154,9 @@ push it into the schema or the generic core path.
   (not `status: draft`) subgraph: required-completeness, orphans, dangling edges,
   strays, cycles. Don't collapse them.
 - **`status: draft` is a manual publish flag**, never derived from completeness.
-  An absent status reads as `stable` and is never written; read rows keep a
-  derived `draft` flag. No verb auto-promotes/demotes.
+  An absent status reads as `stable` and is never written; a value outside
+  `draft | stable | deprecated` reads as unpublished (OKF 0.3); read rows keep
+  a derived `draft` flag. No verb auto-promotes/demotes.
 - **Capture is never blocked.** Referential integrity hard-fails on write; a
   missing required field just leaves the entity incomplete for `check` to report.
 - **Writes are workspace-serialized and atomic.** One stable
@@ -141,7 +178,8 @@ resolution split. This is a property of **khub's file format**, not a leftover o
 the Python implementation: entities must stay diff-stable for git and readable by
 anything else that touches them. It deviates where ruamel would corrupt a value:
 a plain scalar never breaks after a run of spaces, a simple key never wraps,
-and a value holding NEL, LS or PS is double-quoted rather than single-quoted.
+a value holding NEL, LS or PS is double-quoted rather than single-quoted, and
+a string YAML 1.1 reads as another type (`yes`, `1:30`) is quoted.
 
 `parity/yamlgate` is the standing regression for it (`go run ./parity/yamlgate
 parity/corpus`), and `parity/tools/gen_*_cases.py` regenerate its corpora.
@@ -163,6 +201,5 @@ under `internal/`).
 The preset is the source of truth for its schema. The tables in
 `docs/<preset>-preset.md` between `GENERATED` markers are generated from
 `khub schema --format json` (`go run ./parity/tools/presetdocs`, which builds
-khub fresh from the checkout) and CI fails when they drift; the prose around
-them is hand-written. Every preset needs such a doc, and every type a
-generated section.
+khub fresh from the checkout) and CI fails when they drift; the prose around them is hand-written. Every
+preset needs such a doc, and every type a generated section.

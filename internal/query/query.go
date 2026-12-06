@@ -361,12 +361,12 @@ func passes(node index.Node, meta *omap.Map, g *graph.Graph, f Filters,
 		wanted, _ := wantedAny.(string)
 		got, _ := meta.Get(fname)
 		// An unwritten attribute reads as its schema default, as lenses read it:
-		// `--status stable` matches an entity that never wrote a status. The
-		// base status reads as the effective lifecycle, so a legacy
-		// `draft: true` matches `--status draft`.
+		// `--status stable` matches an entity that never wrote a status.
+		// Status reads as the effective lifecycle, so a legacy `draft: true`
+		// matches `--status draft`.
 		attr, isAttr := rtype.Attributes.Get(fname)
 		switch {
-		case isAttr && fname == "status" && !attr.OverriddenFromBase:
+		case isAttr && fname == "status":
 			got = rtype.EffectiveStatus(meta)
 		case isAttr && got == nil:
 			got = attr.Default

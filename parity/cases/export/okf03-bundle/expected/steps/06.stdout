@@ -1,0 +1,14 @@
+---
+type: fragment
+title: index.md
+---
+---
+# what this bundle is
+title: Initech engagement
+license: CC-BY-4.0
+okf_version: '0.3'
+x-khub-ontology: /ontology.yaml
+---
+# Subdirectories
+
+* [clients](clients/index.md)

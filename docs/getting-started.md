@@ -287,7 +287,7 @@ khub status
 └──────────────────────────────┴───────────┘
 ```
 
-OKF 0.2 asks every Markdown file in the tree for frontmatter with a `type`. The agent files `init` wired in are khub's own and do not count, but a `README.md` or a `docs/` page without a `type` would turn the flag to `no`, and `status` would print a `not OKF-conformant: <path>` line for each.
+OKF 0.3 asks that any frontmatter in a Markdown file of the tree parse as a YAML mapping, and that `index.md` and `log.md` keep their shapes. A `README.md`, a `docs/` page or the agent files `init` wired in carry no frontmatter, so they are simply not concepts. A file whose frontmatter does not parse would turn the flag to `no`, and `status` would print a `not OKF-conformant: <path>` line for each.
 
 ## Gate it
 

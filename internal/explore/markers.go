@@ -102,7 +102,7 @@ func (s *snapshot) superseded(node index.Node) bool {
 	rtype, _ := s.resolved.Types.Get(node.Type)
 	meta := s.idx.Meta[node]
 	newest := trust.NewestReview(meta)
-	return newest >= 0 && slices.Contains(trust.Superseded(rtype, meta, s.idx.Body[node]), newest)
+	return newest >= 0 && trust.SupersededAt(rtype, meta, s.idx.Body[node], newest)
 }
 
 // title is the listing title `khub query` prints.
@@ -131,9 +131,4 @@ func (m Markers) into(r *omap.Map) {
 // missing says what an incomplete entity lacks.
 func missing(i integrity.Incomplete) string {
 	return "Missing " + strings.Join(append(slices.Clone(i.MissingFields), i.MissingRelations...), ", ")
-}
-
-// isBase reports whether a predicate is one every type inherits.
-func isBase(resolved *schema.ResolvedSchema, predicate string) bool {
-	return resolved.BaseRelations != nil && resolved.BaseRelations.Has(predicate)
 }

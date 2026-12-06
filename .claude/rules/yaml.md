@@ -17,9 +17,14 @@ plain scalar after a run of two or more spaces (the read folds them to one)
 and never wraps a simple key (ruamel's two-line key does not parse),
 `writeDouble` keeps the `\` escape on a fold that does not replace a space
 (ruamel drops it after an escape such as `\\`, and the value gains a space),
-and `chooseStyle` never single-quotes a value holding NEL, LS or PS (written
+`chooseStyle` never single-quotes a value holding NEL, LS or PS (written
 raw, no reader gets it back), so the T3 gate excludes the 58 rows ruamel
-writes that way and counts the rest.
+writes that way and counts the rest, and `chooseStyle` quotes a string that
+YAML 1.1 reads as something else (`yes`, `no`, `on`, `off`, `1:30`, `017`):
+ruamel quotes by its 1.2 resolvers alone and writes it plain, and the scan
+altitude below would read it back as a bool or a number. OKF 0.3 §4 asks the
+same of a producer. `gen_emit_cases.py` gives ruamel a representer that
+requests those quotes, so T3 stays an exact ruamel differential.
 
 The reader departs from goccy once. `foldPlain` in `yamlload.go` folds a
 multi-line plain scalar from its source as the spec does: white space around
@@ -61,7 +66,19 @@ khub resolves scalars under **YAML 1.1** at the scan altitude (markdown
 frontmatter, matching python-frontmatter) and **YAML 1.2** at the edit altitude.
 `yes`/`no`/`on`/`off`, octals and sexagesimals resolve differently between them,
 and the split is load-bearing: it decides what `fts_body` indexes. See
-`canon.Mode11` / `canon.Mode12`.
+`canon.Mode11` / `canon.Mode12`. The emitter quotes every string either mode
+would read as another type, so what khub writes reads back the same at both
+altitudes; a hand-written plain `yes` still reads as a bool at the scan
+altitude.
+
+## Several documents in one file
+
+The loader reads a file's first YAML document only. A splice edits that one
+and keeps every later document byte for byte (`firstDocument` in
+`splice.go`); a change that would need the first document re-emitted refuses
+as `malformed_entity` (`errs.MultipleDocuments`), because every fallback
+re-emits the first document alone and would drop the rest.
+`canon.EditTokens` addresses the first document the same way.
 
 ## Merge keys
 

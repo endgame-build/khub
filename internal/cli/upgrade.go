@@ -110,6 +110,9 @@ func registerUpgrade(root *cobra.Command) {
 						for _, c := range result.Config {
 							fmt.Printf("%s %s\n", c.Action, c.Name)
 							switch {
+							case c.Action == workspace.ActionRenamed:
+								fmt.Printf("  status → %s on %s; the original is in %s\n",
+									workspace.StatusRename, strings.Join(c.Types, ", "), c.Backup)
 							case c.Backup == "":
 							case c.Action == workspace.ActionConverted:
 								fmt.Printf("  the original, in khub's vocabulary, is in %s\n", c.Backup)
@@ -214,6 +217,10 @@ func upgradePayload(
 		record.Set("name", c.Name)
 		record.Set("action", c.Action)
 		record.Set("backup", nullable(c.Backup))
+		// Only a rename names types, so every other record keeps its shape.
+		if c.Action == workspace.ActionRenamed {
+			record.Set("types", strList(c.Types))
+		}
 		config = append(config, record)
 	}
 	payload.Set("config", config)

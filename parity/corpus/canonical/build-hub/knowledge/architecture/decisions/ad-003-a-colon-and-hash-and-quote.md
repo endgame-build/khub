@@ -10,7 +10,7 @@ resource: "a: colon and # hash and 'quote'"
 tags:
 - alpha
 - beta
-status: rejected
+decision: rejected
 facet_id: "a: colon and # hash and 'quote'"
 x_note: 'word word word word word word word word word word word word word word word
   word word word word word word word word word word word word word word word '

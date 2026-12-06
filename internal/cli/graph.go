@@ -15,6 +15,7 @@ import (
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/graph"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/schema"
 )
 
 func registerNeighbors(root *cobra.Command) {
@@ -173,7 +174,7 @@ func registerHistory(root *cobra.Command) {
 			})
 		})
 	cmd.Args = clickArity(1)
-	cmd.Flags().StringVar(&predicate, "predicate", "supersedes", "The self-referential edge to follow.")
+	cmd.Flags().StringVar(&predicate, "predicate", schema.Supersedes, "The self-referential edge to follow.")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Cap to the N most recent links.")
 	cmd.Flags().StringVar(&format, "format", "text", "text (Rich table on a TTY) or json.")
 	root.AddCommand(cmd)

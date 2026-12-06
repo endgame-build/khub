@@ -358,17 +358,41 @@ func TestStaleAfterExpires(t *testing.T) {
 			t.Errorf("%s: AgeStale/IsStale disagree with the expiry", c.now)
 		}
 	}
+	// OKF §5.5: a value that does not parse is never fresh.
 	meta.Set("stale_after", "soon")
-	if Expired(meta, at("2030-01-01T00:00:00Z")) {
-		t.Error("an unparseable stale_after expired")
+	if !Expired(meta, at("2020-01-01T00:00:00Z")) || ExpiredReason(meta) != `its stale_after, "soon", does not parse` {
+		t.Error("an unparseable stale_after read as fresh")
+	}
+	// A date alone is midnight UTC that day, quoted or a YAML date.
+	for _, v := range []any{"2026-01-16", canon.Date{ISO: "2026-01-16"}} {
+		meta.Set("stale_after", v)
+		if Expired(meta, at("2026-01-15T23:59:59Z")) || !Expired(meta, at("2026-01-16T00:00:00Z")) {
+			t.Errorf("date-only %#v: wrong expiry", v)
+		}
+		if ExpiredReason(meta) != "its stale_after, 2026-01-16, has passed" {
+			t.Errorf("date-only %#v: reason %q", v, ExpiredReason(meta))
+		}
+	}
+	// A control character in a value that does not parse reaches no terminal.
+	meta.Set("stale_after", "x\x1b[2Jy")
+	if got := ExpiredReason(meta); got != `its stale_after, "x\x1b[2Jy", does not parse` {
+		t.Errorf("reason %q", got)
+	}
+	// OKF §11.2: null and empty are absent.
+	for _, v := range []any{nil, "", "  "} {
+		meta.Set("stale_after", v)
+		if Expired(meta, at("2030-01-01T00:00:00Z")) {
+			t.Errorf("%#v expired", v)
+		}
 	}
 }
 
-// OKF 0.2 §11 over the whole Markdown tree: every concept needs a `type`,
-// index.md follows §8 (frontmatter only at the root, only okf_version) and
-// log.md follows §9 (ISO date headings). Hidden directories, vendored trees and
-// .khub/ignore paths are outside the tree, and so are the root agent files
-// `khub wire` writes; the same names deeper down are concepts like any other.
+// OKF 0.3 §11.1 over the whole Markdown tree: frontmatter, where a file has
+// any, parses as a mapping and is closed; index.md follows §8 (frontmatter
+// only at the root, holding bundle metadata, §8.1) and log.md follows §9 (ISO
+// date headings). A file without frontmatter or without a `type` is no
+// concept (§3.2) and is fine. Hidden directories, vendored trees and
+// .khub/ignore paths are outside the tree.
 func TestOKFNonconformantNamesEveryFile(t *testing.T) {
 	ws := freshWS(t)
 	files := map[string]string{
@@ -378,7 +402,10 @@ func TestOKFNonconformantNamesEveryFile(t *testing.T) {
 		"docs/CLAUDE.md":          "# Not wire's\n",
 		"notes/typed.md":          "---\ntype: note\n---\nBody.\n",
 		"notes/blank-type.md":     "---\ntype: ''\n---\n",
-		"index.md":                "---\nokf_version: '0.2'\n---\n# client\n\n* [Acme](clients/acme.md) - a client\n  * related → [B](b.md)\n",
+		"index.md":                "---\nokf_version: '0.3'\ntitle: Acme\nlicense: CC-BY-4.0\nx-acme-owner: ana\n---\n# client\n\n* [Acme](clients/acme.md) - a client\n  * related → [B](b.md)\n",
+		"notes/scalar.md":         "---\njust a string\n---\n",
+		"notes/unclosed.md":       "---\ntype: note\n",
+		"notes/broken.md":         "---\ntype: [\n---\n",
 		"notes/index.md":          "* [Typed](typed.md)\n",
 		"notes/sub/index.md":      "---\nokf_version: '0.2'\n---\n",
 		"other/index.md":          "Some prose.\n",
@@ -395,7 +422,7 @@ func TestOKFNonconformantNamesEveryFile(t *testing.T) {
 	seedRaw(t, ws, ".khub/ignore", "examples/\n")
 	p := mustProject(t, ws, 90)
 	want := []string{
-		"README.md", "docs/CLAUDE.md", "extra/index.md", "notes/blank-type.md", "notes/log.md", "notes/sub/index.md", "other/index.md",
+		"extra/index.md", "notes/broken.md", "notes/log.md", "notes/scalar.md", "notes/sub/index.md", "notes/unclosed.md", "other/index.md",
 	}
 	if p.OKFConformant || !slices.Equal(p.OKFNonconformant, want) {
 		t.Fatalf("nonconformant = %v, want %v", p.OKFNonconformant, want)

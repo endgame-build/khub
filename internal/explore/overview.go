@@ -91,7 +91,7 @@ func Overview(root string, now time.Time) (*omap.Map, error) {
 			rel := omap.New()
 			rel.Set("from", name)
 			rel.Set("predicate", predicate)
-			rel.Set("base", isBase(s.resolved, predicate))
+			rel.Set("base", s.resolved.Inherited(name, predicate))
 			rel.Set("links", u.links)
 			rel.Set("have", u.have)
 			rel.Set("total", t.count)

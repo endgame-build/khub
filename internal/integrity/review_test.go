@@ -5,6 +5,7 @@ import (
 
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/template"
+	"github.com/endgame-build/khub/internal/trust"
 )
 
 func lensEvent(code, verdict, rev, q string) *omap.Map {
@@ -20,7 +21,8 @@ func lensEvent(code, verdict, rev, q string) *omap.Map {
 
 // Of the events whose rev and q match now, the last decides. A lens with
 // events but none matching is stale. An event whose verdict is neither pass
-// nor fail, or whose by or at is malformed, is no verdict.
+// nor fail, or whose by or at is malformed, is no verdict. A verdict left in
+// `verified` by a workspace not yet upgraded counts for nothing.
 func TestLensStates(t *testing.T) {
 	lenses := []template.LensView{
 		{Code: "a", Instruction: "Ask a."}, {Code: "b", Instruction: "Ask b."},
@@ -35,7 +37,8 @@ func TestLensStates(t *testing.T) {
 	noAt := lensEvent("g", "pass", "r1", qg)
 	noAt.Delete("at")
 	meta := omap.New()
-	meta.Set("verified", []any{
+	meta.Set("verified", []any{lensEvent("d", "pass", "r1", LensQ("Ask d."))})
+	meta.Set(trust.LensKey, []any{
 		lensEvent("a", "fail", "r1", qa), lensEvent("a", "pass", "r1", qa), // the last wins
 		lensEvent("b", "fail", "r1", qb),
 		lensEvent("c", "pass", "r0", qc),                                                // an earlier body

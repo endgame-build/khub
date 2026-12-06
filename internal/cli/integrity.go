@@ -292,7 +292,11 @@ func checkPayload(report *integrity.CheckReport) *omap.Map {
 	payload.Set("alias_conflicts", conflicts)
 	// Only under --stale, so a default check keeps its shape.
 	if report.StaleGate {
-		payload.Set("expired", strList(report.Expired))
+		ids := make([]any, 0, len(report.Expired))
+		for _, e := range report.Expired {
+			ids = append(ids, e.ID)
+		}
+		payload.Set("expired", ids)
 	}
 	// Only under --require-verified: active entities below the asked tier.
 	if report.TierGate != "" {
@@ -352,7 +356,8 @@ func checkPayload(report *integrity.CheckReport) *omap.Map {
 	// Last, after `strict`: the buckets that never affect `passed`. A body
 	// whose prose does not satisfy a section rule is that document, unfinished.
 	payload.Set("thin", findingRecords(report.Thin, false))
-	// Informational too: a review of a version that has since changed.
+	// Informational too: a review of a version that has since changed, by
+	// its recorded rev or by an `at` before generated.at.
 	superseded := make([]any, 0, len(report.Superseded))
 	for _, s := range report.Superseded {
 		record := omap.New()
@@ -361,7 +366,12 @@ func checkPayload(report *integrity.CheckReport) *omap.Map {
 		record.Set("slug", s.Slug)
 		record.Set("event", s.Event)
 		record.Set("by", s.By)
-		record.Set("rev", s.Rev)
+		if s.Rev == "" {
+			record.Set("rev", nil)
+		} else {
+			record.Set("rev", s.Rev)
+		}
+		record.Set("reason", s.Reason)
 		superseded = append(superseded, record)
 	}
 	payload.Set("superseded_verifications", superseded)
@@ -573,8 +583,8 @@ func checkHuman(report *integrity.CheckReport) {
 		}
 	}
 	if report.StaleGate {
-		for _, id := range report.Expired {
-			fmt.Printf("expired %s: its stale_after has passed\n", id)
+		for _, e := range report.Expired {
+			fmt.Printf("expired %s: %s\n", e.ID, e.Reason)
 		}
 	}
 	required := map[string]bool{}
@@ -621,6 +631,11 @@ func printRetention(report *integrity.CheckReport) {
 
 func printSuperseded(report *integrity.CheckReport, note string) {
 	for _, s := range report.Superseded {
+		if s.Reason == trust.ReasonGenerated {
+			fmt.Printf("superseded verification %s: verified[%d] by %s predates generated.at, so it no longer counts%s\n",
+				s.ID(), s.Event, s.By, note)
+			continue
+		}
 		fmt.Printf("superseded verification %s: verified[%d] by %s saw rev %s, and the content has changed since%s\n",
 			s.ID(), s.Event, s.By, s.Rev, note)
 	}

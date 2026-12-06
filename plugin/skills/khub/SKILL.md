@@ -142,9 +142,10 @@ lists in `inbound` the edges a `--force` would leave dangling. `import` brings a
   conflict. Mint a separate draft only when your evidence is a different kind of record.
 - **Verify only a review that happened.** `verify --by` names who reviewed:
   `human:<name>` for a person who confirmed the content, `process:<name>` for a check that
-  ran. Never verify as `human:` on your own say-so. A later content or status edit
-  supersedes the review; reads show it in `trust`, and `khub check --require-verified
-  [--tier human]` fails on active entities below the tier.
+  ran; any other `<scheme>:<id>` reads as machine. Never verify as `human:` on your own
+  say-so. A later content or status edit supersedes the review; reads show it in
+  `trust`, and `khub check --require-verified [--tier human]` fails on active entities
+  below the tier.
 - **Exit 0 or it did not happen.** Claim a write only on exit 0 with an `id` in the JSON.
   Exit 2 is a refusal: read `error.code` and correct the call. Nothing was written, with
   three exceptions: `write_durability_uncertain` means the write published, so do not run
