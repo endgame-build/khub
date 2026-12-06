@@ -4,12 +4,19 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.38.0] — 2026-12-06
+
 khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md),
-as producer and consumer. Entities khub wrote before are valid 0.3 and need no
-migration; a trust tier can only go down under the 0.3 reading. CI checks the
-bundles `khub export` writes with the OKF 0.3 reference checker
-(`validate.py --strict`) and cross-checks khub's trust against the reference
-parser.
+finalized on 18 November 2026, as producer and consumer. A review counts
+toward `trust` only while it is current, any `<scheme>:<id>` is an actor, a
+date alone is a timestamp, and an unknown `status` is not current. `reindex`
+keeps the bundle metadata on the root `index.md`, and `export --okf` carries
+it, the ontology, and OKF's `superseded_by` from a new base `supersedes` edge.
+Entities khub wrote before are valid 0.3, so nothing is rewritten. `khub
+upgrade` re-stamps the root `index.md` once; see Migration for the gates that
+can read existing content differently. CI checks the bundles `khub export`
+writes with the OKF 0.3 reference checker (`validate.py --strict`) and
+cross-checks khub's trust against the reference parser.
 
 ### Added
 
@@ -35,6 +42,8 @@ parser.
   Lens verdicts move from `verified` to `x-khub-lenses` in each concept, since
   another OKF 0.3 reader would count them as reviews (§5.3); the workspace
   keeps them in `verified`.
+- The plugin (0.1.14) ships the `khub` skill that says any `<scheme>:<id>`
+  verifier other than `human:` reads as machine.
 
 ### Changed
 
@@ -96,6 +105,33 @@ parser.
   `true` and `90`. They are now written `'yes'` and `'1:30'`, and the same holds
   for `no`, `on`, `off` and 1.1 octals like `017`. A plain value already on disk
   keeps its bytes until it is edited.
+
+### Migration
+
+1. Update the binary everywhere a workspace is written or gated, CI
+   included. A khub before 0.38.0 stamps `okf_version: '0.2'` back on
+   `reindex` and drops the root `index.md` metadata, and its
+   `reindex --check` reads a 0.38.0 index as stale.
+2. Run `khub upgrade --dry-run`, then `khub upgrade`. On a 0.37.0 workspace
+   the only file it rewrites is the root `index.md`, whose stamp becomes
+   `'0.3'` (`index: updated`); no entity file moves. An older workspace also
+   takes the migrations it always took.
+3. Run `khub check`, and the gates your CI runs. Four readings can differ
+   from 0.37.0:
+   - A `supersedes:` key an entity carried without its type declaring it is
+     now the base relation. A value that names no entity is a `validate`
+     error and a `dangling` finding, so `check` fails until it is fixed or
+     removed; a value that names one becomes an edge.
+   - `check --require-verified` can fail where a review another tool wrote,
+     with no `rev`, predates the last content change. Re-verify the entity.
+   - `check --stale` can fail on a `stale_after` that does not parse or on a
+     past date alone. Fix or extend the date.
+   - An entity whose `status` is outside `draft | stable | deprecated` reads
+     as unpublished and leaves `check`'s active set. Set `stable` to publish
+     it again.
+4. `validate` reports a gap for each entity that `supersedes` one not yet
+   `status: deprecated`, build-hub's adr included. Gaps never fail a gate;
+   deprecate the replaced entity when the replacement is current.
 
 ## [0.37.0] — 2026-12-03
 
