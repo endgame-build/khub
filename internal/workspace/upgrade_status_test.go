@@ -211,3 +211,55 @@ func TestUpgradeRefusesAMixedLensWhen(t *testing.T) {
 		t.Fatalf("want the hand-rename refusal, got %v", err)
 	}
 }
+
+// The rename edits a presence rule's member, never the subject: a concept
+// named `status-page` keeps its name, and a member spelled `Status` renames.
+// An anchored concept renames, and a verbalization naming `status-code`
+// stays, since that is another word.
+func TestUpgradeRenamesTheRuleMemberOnly(t *testing.T) {
+	ws := filepath.Join(t.TempDir(), "ws")
+	mustInit(t, "build-hub", ws, InitOptions{})
+	p := filepath.Join(ws, ".khub", "ontology.yaml")
+	text := readFile(t, p)
+	for old, next := range map[string]string{
+		"\nontology:\n": "\nontology:\n" +
+			"- { concept: PageStatus, type: ValueType, extends: [String], requires: [\"PageStatus IN ('up', 'down')\"] }\n" +
+			"- { concept: ApiStatus, type: ValueType, extends: [String], requires: [\"ApiStatus IN ('proposed', 'active')\"] }\n" +
+			"- concept: status-page\n  type: EntityType\n  requires:\n  - '\"status-page\".Status'\n  relationships:\n" +
+			"  - { name: status, roles: [{ concept: PageStatus }], multiplicity: ManyToOne, verbalizes: ['{status-page} reads {PageStatus}'] }\n",
+		"\n- concept: api\n  type: EntityType\n  requires:\n": "\n- &api_concept\n  concept: api\n  type: EntityType\n  requires:\n  - api.Status\n",
+	} {
+		if strings.Count(text, old) != 1 {
+			t.Fatalf("%q appears %d times", old, strings.Count(text, old))
+		}
+		text = strings.Replace(text, old, next, 1)
+	}
+	text = strings.Replace(text, "\n  relationships:\n  - name: title\n    roles:\n    - concept: String\n    multiplicity: ManyToOne\n    verbalizes:\n    - '{api}",
+		"\n  relationships:\n  - { name: status, roles: [{ concept: ApiStatus }], multiplicity: ManyToOne, verbalizes: ['{api} returns a status-code {ApiStatus}'] }\n  - name: title\n    roles:\n    - concept: String\n    multiplicity: ManyToOne\n    verbalizes:\n    - '{api}", 1)
+	writeFile(t, p, text)
+	res := mustUpgrade(t, ws, UpgradeOptions{NoSchema: true})
+	got := readFile(t, p)
+	for _, want := range []string{
+		`  - '"status-page".state'`,
+		"  - api.state\n",
+		"- &api_concept\n",
+		"verbalizes: ['{api} returns a status-code {ApiStatus}']",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("want %q in the ontology", want)
+		}
+	}
+	if !strings.Contains(got, "- { name: state, roles: [{ concept: ApiStatus }]") {
+		t.Errorf("api's status was not renamed (%+v)", res.Config)
+	}
+	resolved, err := introspect.LoadSchema(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tn := range []string{"status-page", "api"} {
+		rt, _ := resolved.Types.Get(tn)
+		if st, ok := rt.Attributes.Get(StatusRename); !ok || !st.Required {
+			t.Errorf("%s: state should be declared and required: %+v", tn, st)
+		}
+	}
+}

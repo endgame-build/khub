@@ -64,3 +64,18 @@ func TestSpliceKeepsLaterDocuments(t *testing.T) {
 		t.Fatalf("err %v\n%q", err, out)
 	}
 }
+
+// An anchored node and a tagged scalar are addressable, and their anchor and
+// tag keep their bytes; an explicit `? key` refuses, as the splice does.
+func TestEditTokensThroughAnchorsAndTags(t *testing.T) {
+	src := "ontology:\n- &api_concept\n  concept: api\n  relationships:\n  - name: !!str status\n"
+	want := "ontology:\n- &api_concept\n  concept: api\n  relationships:\n  - name: !!str state\n"
+	got, err := EditTokens(src, []TokenEdit{{Path: []string{"ontology", "0", "relationships", "0", "name"},
+		Old: "status", New: "state", Want: "state"}})
+	if err != nil || got != want {
+		t.Fatalf("err %v\n got: %q\nwant: %q", err, got, want)
+	}
+	if _, err := EditTokens("? a\n: status\n", []TokenEdit{{Path: []string{"a"}, Old: "status", New: "state", Want: "state"}}); !errors.Is(err, ErrNoSplice) {
+		t.Fatalf("an explicit key should refuse, got %v", err)
+	}
+}

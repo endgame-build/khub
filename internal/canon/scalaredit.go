@@ -33,6 +33,11 @@ func EditTokens(text string, edits []TokenEdit) (string, error) {
 	if reconcat(toks, text) != text && !restoreFoldSpaces(toks, text) {
 		return "", ErrNoSplice
 	}
+	for _, tk := range toks {
+		if tk.Type == token.MappingKeyType {
+			return "", ErrNoSplice // an explicit `? key`, as spliceable refuses
+		}
+	}
 	f, err := parser.ParseBytes([]byte(text), 0)
 	// khub reads the first document only, so the paths address it; a token
 	// edit leaves every other document's bytes as they are.
@@ -78,6 +83,13 @@ func EditTokens(text string, edits []TokenEdit) (string, error) {
 // locate walks n along path and returns the addressed scalar's token: the
 // key token of the last pair when key is set, else its value token.
 func locate(n ast.Node, path []string, key bool) *token.Token {
+	// An anchor or a tag wraps the node it names; its own bytes stay.
+	switch x := n.(type) {
+	case *ast.AnchorNode:
+		return locate(x.Value, path, key)
+	case *ast.TagNode:
+		return locate(x.Value, path, key)
+	}
 	if len(path) == 0 {
 		switch n.(type) {
 		case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.NullNode:

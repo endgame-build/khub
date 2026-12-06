@@ -27,8 +27,9 @@ const ActionRenamed = "renamed"
 // the renamed field, whose enum holds it.
 const StatusRename = "state"
 
-// statusWord finds `status` as a word in a verbalization.
-var statusWord = regexp.MustCompile(`\bstatus\b`)
+// statusWord finds `status` as a word in a verbalization. A hyphen or an
+// underscore joins it into another word (`status-code`), which is not it.
+var statusWord = regexp.MustCompile(`(^|[^\w-])status($|[^\w-])`)
 
 // renameStatus renames every `status` the resolver refuses as a type's own
 // (errs.IsStatusRedeclared) to StatusRename and reports each file it changed,
@@ -214,10 +215,12 @@ func conceptEdits(m *omap.Map, tn string, path []string) ([]canon.TokenEdit, err
 	if rules, isList := m.Value("requires").([]any); isList {
 		for i, v := range rules {
 			s, isStr := v.(string)
-			// The member is a presence rule's last segment, so the last
-			// `status` in the rule is it.
+			// The member is a presence rule's last segment, matched in any
+			// case when unquoted, so its own text is what changes and the
+			// subject keeps its spelling.
 			if cl := ossie.Classify(s); isStr && cl.Kind == ossie.Presence && cl.Subject.Is(tn) && cl.Member.Is("status") {
-				edits = append(edits, rename(at("requires", strconv.Itoa(i)), false, s))
+				edits = append(edits, canon.TokenEdit{Path: at("requires", strconv.Itoa(i)),
+					Old: cl.Member.Text, New: StatusRename, Want: lastReplaced(s, cl.Member.Text, StatusRename)})
 			}
 		}
 	}

@@ -181,7 +181,7 @@ func IsStatusRedeclared(err error) bool {
 func StatusRenameRefused(type_, file string) *Located {
 	return &Located{
 		Code: "schema_error",
-		Message: fmt.Sprintf("Upgrade cannot rename type '%s''s own status to state in %s without guessing. "+
+		Message: fmt.Sprintf("Upgrade cannot rename the own status of type '%s' to state in %s without guessing. "+
 			"Rename the type's own status attribute in the ontology and everywhere %s names it by hand, then run "+
 			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_, file, file),
 		Type: type_,
