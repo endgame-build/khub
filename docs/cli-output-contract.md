@@ -151,6 +151,7 @@ Which codes carry which keys:
 | `pattern_violation`, `number_violation`, `date_violation`, `bool_violation`, `value_shape`, `invalid_path_value` | the attribute | | |
 | `strict_unknown_field` | the undeclared key | the type's fields, attributes then relations, in declaration order | nearest field |
 | `draft_retired` | `draft` | | |
+| `schema_error`, for a type that redeclares `status` outside the lifecycle values | `status` | | |
 | `flag_shadowed` | the field the flag shadows | | |
 | `would_overwrite` | the key that already holds a value | | |
 | `id_prefix_undecided` | the deciding attribute | its members, in declaration order | |
