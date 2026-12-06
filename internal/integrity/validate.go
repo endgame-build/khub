@@ -350,12 +350,12 @@ func legacyAttrErrors(rtype *schema.ResolvedType, attr *schema.ResolvedAttribute
 // until its status says deprecated (§5.4), and khub never moves a status by
 // itself. A value that names nothing is validate's dangling error, not this.
 func supersedesGaps(rtype *schema.ResolvedType, node index.Node, idx *index.Index, resolved *schema.ResolvedSchema) []FieldError {
-	rel, ok := rtype.Relations.Get("supersedes")
+	rel, ok := rtype.Relations.Get(schema.Supersedes)
 	if !ok {
 		return nil
 	}
 	var out []FieldError
-	for _, v := range values.Items(metaGet(idx.Meta[node], "supersedes")) {
+	for _, v := range values.Items(metaGet(idx.Meta[node], schema.Supersedes)) {
 		if !values.Present(v) {
 			continue
 		}
@@ -368,7 +368,7 @@ func supersedesGaps(rtype *schema.ResolvedType, node index.Node, idx *index.Inde
 		for _, t := range ids {
 			ttype, _ := resolved.Types.Get(t.Type)
 			if ttype.EffectiveStatus(idx.Meta[t]) != values.StatusDeprecated {
-				out = append(out, FieldError{node.Type, node.Slug, "supersedes", fmt.Sprintf(
+				out = append(out, FieldError{node.Type, node.Slug, schema.Supersedes, fmt.Sprintf(
 					"supersedes '%s', which is not deprecated: OKF reads it as current until `khub edit %s status deprecated`",
 					t.ID(), t.ID())})
 			}

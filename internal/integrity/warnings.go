@@ -114,8 +114,8 @@ func (r *CheckReport) Findings() []Finding {
 		add(c.Alias, "alias_conflicts", "names more than one entity: "+strings.Join(c.Claimants, ", "))
 	}
 	if r.StaleGate {
-		for i, id := range r.Expired {
-			add(id, "expired", r.ExpiredReasons[i])
+		for _, e := range r.Expired {
+			add(e.ID, "expired", e.Reason)
 		}
 	}
 	for _, f := range r.BelowGate() {

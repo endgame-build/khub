@@ -529,3 +529,28 @@ func TestImportRefusesAQuarantineKeyItWouldOverwrite(t *testing.T) {
 		t.Fatalf("kept:\n%s", got)
 	}
 }
+
+// A deprecated concept's superseded_by becomes supersedes on the replacement
+// and leaves the concept, since khub derives it. On a concept that is not
+// deprecated it means nothing (OKF §5.4): it stays as written and links nothing.
+func TestImportLinksSupersessionOfDeprecatedConceptsOnly(t *testing.T) {
+	root := newWS(t)
+	bundle := t.TempDir()
+	write(t, bundle, "notes/old.md", "---\ntype: note\nstatus: deprecated\nsuperseded_by: /notes/new.md\n---\n")
+	write(t, bundle, "notes/new.md", "---\ntype: note\n---\n")
+	write(t, bundle, "notes/live.md", "---\ntype: note\nstatus: stable\nsuperseded_by: /notes/next.md\n---\n")
+	write(t, bundle, "notes/next.md", "---\ntype: note\n---\n")
+	run(t, root, bundle, okfimport.Options{})
+	if got := read(t, root, "notes/new.md"); !strings.Contains(got, "supersedes:\n- old\n") {
+		t.Fatalf("new should supersede old:\n%s", got)
+	}
+	if got := read(t, root, "notes/old.md"); strings.Contains(got, "superseded_by") {
+		t.Fatalf("old should drop the derived key:\n%s", got)
+	}
+	if got := read(t, root, "notes/live.md"); !strings.Contains(got, "superseded_by: /notes/next.md\n") {
+		t.Fatalf("live should keep its key as written:\n%s", got)
+	}
+	if got := read(t, root, "notes/next.md"); strings.Contains(got, "supersedes") {
+		t.Fatalf("next should supersede nothing:\n%s", got)
+	}
+}

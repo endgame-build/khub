@@ -228,10 +228,7 @@ func writeDoc(root, path string, out sink, meta *omap.Map, body string) (bool, e
 	if readErr != nil {
 		return false, readErr
 	}
-	text, err := canon.SpliceDoc(old, meta, body, fmtName, canon.Mode12)
-	if errors.Is(err, canon.ErrNoSplice) {
-		text, err = canon.Render(meta, body, fmtName)
-	}
+	text, err := canon.SpliceOrRender(old, meta, body, fmtName, canon.Mode12)
 	if err != nil {
 		return false, err
 	}

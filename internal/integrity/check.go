@@ -54,6 +54,13 @@ type Dangling struct {
 // ID is Dangling.id.
 func (d Dangling) ID() string { return d.Type + "/" + d.Slug }
 
+// Expiry is one expired entity: its qualified id and project.ExpiredReason.
+// The JSON `expired` bucket lists the ids alone.
+type Expiry struct {
+	ID     string
+	Reason string
+}
+
 // Misplaced is integrity.Misplaced: a file that CLAIMS to be an entity but sits
 // where no layout looks.
 //
@@ -154,12 +161,10 @@ type CheckReport struct {
 	// Aliases that name more than one entity. Fails the gate.
 	AliasConflicts []AliasConflict
 	// Active entities whose authored `stale_after` has passed, or does not
-	// parse (OKF §5.5: never fresh), as qualified ids. Computed always; a gate
-	// only under StaleGate (`check --stale`). ExpiredReasons holds, at the same
-	// index, project.ExpiredReason for each.
-	Expired        []string
-	ExpiredReasons []string
-	StaleGate      bool
+	// parse (OKF §5.5: never fresh). Computed always; a gate only under
+	// StaleGate (`check --stale`).
+	Expired   []Expiry
+	StaleGate bool
 	// Active entities and their review tier (trust.Tier), every one of them;
 	// TierGate ("machine" or "human", "" for off) turns those below it into a
 	// failing finding (`check --require-verified`).
@@ -441,7 +446,7 @@ func CheckWith(root string, opts CheckOptions, now time.Time) (*CheckReport, err
 	if opts.Mentions {
 		mentions = mentionSuggestions(resolved, valid, g, entityNodes, body.templates)
 	}
-	expired, expiredWhy := expiredEntities(resolved, valid, entityNodes, now)
+	expired := expiredEntities(resolved, valid, entityNodes, now)
 	report := &CheckReport{
 		Mentions:                mentions,
 		MentionsRun:             opts.Mentions,
@@ -464,7 +469,6 @@ func CheckWith(root string, opts CheckOptions, now time.Time) (*CheckReport, err
 		MissingTemplates:        missingTemplates,
 		AliasConflicts:          aliasConflicts(valid, entityNodes),
 		Expired:                 expired,
-		ExpiredReasons:          expiredWhy,
 		BelowTier:               tiers(resolved, valid, entityNodes),
 		Superseded:              supersededVerifications(resolved, valid, entityNodes),
 		Retention:               retentionHits(resolved, valid, g, entityNodes, now),
@@ -666,16 +670,15 @@ func tiers(resolved *schema.ResolvedSchema, idx *index.Index, nodes []index.Node
 
 // expiredEntities lists the active entities whose `stale_after` has passed:
 // an authored expiry, apart from the age staleness `khub stale` reports.
-func expiredEntities(resolved *schema.ResolvedSchema, idx *index.Index, nodes []index.Node, now time.Time) (ids, reasons []string) {
-	ids, reasons = []string{}, []string{}
+func expiredEntities(resolved *schema.ResolvedSchema, idx *index.Index, nodes []index.Node, now time.Time) []Expiry {
+	out := []Expiry{}
 	for _, n := range nodes {
 		rtype, _ := resolved.Types.Get(n.Type)
 		if !rtype.IsDraft(idx.Meta[n]) && project.Expired(idx.Meta[n], now) {
-			ids = append(ids, n.ID())
-			reasons = append(reasons, project.ExpiredReason(idx.Meta[n]))
+			out = append(out, Expiry{n.ID(), project.ExpiredReason(idx.Meta[n])})
 		}
 	}
-	return ids, reasons
+	return out
 }
 
 // aliasConflicts groups every declared alias case-insensitively, the way ID

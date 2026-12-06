@@ -128,6 +128,16 @@ func SpliceDoc(old string, meta *omap.Map, body, fmt_ string, mode ResolveMode, 
 	}
 }
 
+// SpliceOrRender writes the document through SpliceDoc, and through Render
+// when the change is not expressible as a splice.
+func SpliceOrRender(old string, meta *omap.Map, body, fmt_ string, mode ResolveMode, renames ...Rename) (string, error) {
+	out, err := SpliceDoc(old, meta, body, fmt_, mode, renames...)
+	if errors.Is(err, ErrNoSplice) {
+		return Render(meta, body, fmt_)
+	}
+	return out, err
+}
+
 // SpliceCollection is DumpCollection's comment-preserving twin. Only the yaml
 // shape carries comments; json and jsonl re-emit as before, and the re-emit
 // keeps a renamed field where rows put it.

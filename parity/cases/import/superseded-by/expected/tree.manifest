@@ -26,7 +26,7 @@ c60c8074374c44720397bcfcec717005c492fbdd794357027e7212a21df46ca9 - dst/.khub/tem
 62c14a0e18f183fef5fd32f7b753af13519467b16adb7e1fa1ab60d2869902ac - dst/index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - dst/knowledge/arc42.md
 72ba3f67707d6209fbfb31cc80f8f3d8315f6325c16a4b2879f572c7bc396fcb - dst/knowledge/components/cmp-ledger.md
-7936b56d14e73e11975cb5c101c1cb68932e2ed1298c773e09f0146d9f8b9fd6 - dst/knowledge/components/cmp-old-ledger.md
+af18ed204cbef048339ae44db6fdf966c9ec7d8e9cc0651edcf9a100a128485e - dst/knowledge/components/cmp-old-ledger.md
 c7a9217fc83642fa69382c15da7f4fa976f511b33b90e6c2bab49ff2a9aea547 - dst/knowledge/prd.md
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - dst2/.gitignore
 78e036f94c51ae6ba96deea46010b3c82f1370e2371d7311f124085aaab965b8 - dst2/.khub/config.yaml
@@ -47,7 +47,7 @@ c60c8074374c44720397bcfcec717005c492fbdd794357027e7212a21df46ca9 - dst2/.khub/te
 62c14a0e18f183fef5fd32f7b753af13519467b16adb7e1fa1ab60d2869902ac - dst2/index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - dst2/knowledge/arc42.md
 5078635dea6066a28f8085e60c0fdbd589aa5c4152e21a4d8164b09a2a5a7081 - dst2/knowledge/components/cmp-new-queue.md
-f1dd44a00f483869a28170fc213ed0d6aab24fdeaad59c329398b263f66c61e2 - dst2/knowledge/components/cmp-old-queue.md
+580ade68d5e5d02fbe5089fc157024c9c6f48ae731613a44737bae9866916b9d - dst2/knowledge/components/cmp-old-queue.md
 c7a9217fc83642fa69382c15da7f4fa976f511b33b90e6c2bab49ff2a9aea547 - dst2/knowledge/prd.md
 75d265f0caa5aa2288d7783a961a31f25d83ca0290162639d8b66e9ba018f0db - ext/components/new queue.md
 24c1c6a09c0c91a29e3865cbf6ff3c5fea541cb03bb5d5af83d193fa62823ccc - ext/components/old-queue.md

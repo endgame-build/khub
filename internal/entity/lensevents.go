@@ -4,8 +4,6 @@ package entity
 // `x-khub-lenses`, all or none, under one lock and one scan.
 
 import (
-	"errors"
-
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/fsio"
@@ -95,10 +93,7 @@ func AppendLensEvents(root string, dryRun bool,
 		texts := make([]string, len(files))
 		for i, f := range files {
 			format := canon.FmtOf(f.path)
-			text, err := canon.SpliceDoc(f.before, f.meta, f.body, format, canon.Mode12)
-			if errors.Is(err, canon.ErrNoSplice) {
-				text, err = canon.Render(f.meta, f.body, format)
-			}
+			text, err := canon.SpliceOrRender(f.before, f.meta, f.body, format, canon.Mode12)
 			if err != nil {
 				return nil, err
 			}

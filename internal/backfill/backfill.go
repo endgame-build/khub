@@ -14,7 +14,6 @@
 package backfill
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -416,10 +415,7 @@ func apply(root, path string, adds *additionSet) error {
 		// blank line above the new key.
 		text, err = canon.Render(meta, body, fmtName)
 	} else {
-		text, err = canon.SpliceDoc(text, meta, body, fmtName, readDocMode(fmtName))
-	}
-	if errors.Is(err, canon.ErrNoSplice) {
-		text, err = canon.Render(meta, body, fmtName)
+		text, err = canon.SpliceOrRender(text, meta, body, fmtName, readDocMode(fmtName))
 	}
 	if err != nil {
 		return err

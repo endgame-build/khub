@@ -205,8 +205,9 @@ func frontFor(root, path string) (string, error) {
 // RootFrontmatter is the frontmatter block of a regenerated root index.md:
 // the one existing holds, kept as written (OKF §8.1: a producer that
 // regenerates index.md keeps its bundle metadata), with okf_version set to
-// OKFVersion in place, or appended when absent. Text without a leading `---`
-// line has no frontmatter and gets freshFront. Frontmatter that does not
+// OKFVersion in place, or appended when absent; a block holding only comments
+// keeps them, with okf_version appended. Text without a leading `---` line,
+// or an empty block, gets freshFront. Frontmatter that does not
 // parse as a mapping, or is never closed, refuses as malformed_index.
 func RootFrontmatter(existing string) (string, error) {
 	text := strings.TrimPrefix(canon.NormalizeNewlines(existing), "\uFEFF")
@@ -225,16 +226,11 @@ func RootFrontmatter(existing string) (string, error) {
 	if nonMap != nil {
 		return "", errs.IndexFrontmatterMalformed("it is not a mapping")
 	}
-	if meta.Len() == 0 {
+	if strings.TrimSpace(yamlText) == "" {
 		return freshFront, nil
 	}
 	meta.Set("okf_version", OKFVersion)
-	block := canon.RenderMD(yamlText, "")
-	out, err := canon.SpliceDoc(block, meta, "", "md", canon.Mode12)
-	if errors.Is(err, canon.ErrNoSplice) {
-		out, err = canon.Render(meta, "", "md")
-	}
-	return out, err
+	return canon.SpliceOrRender(canon.RenderMD(yamlText, ""), meta, "", "md", canon.Mode12)
 }
 
 // BuildIndexDoc is reindex.build_index_doc: the rendered OKF index.md body and

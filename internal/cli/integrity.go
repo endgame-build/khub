@@ -292,7 +292,11 @@ func checkPayload(report *integrity.CheckReport) *omap.Map {
 	payload.Set("alias_conflicts", conflicts)
 	// Only under --stale, so a default check keeps its shape.
 	if report.StaleGate {
-		payload.Set("expired", strList(report.Expired))
+		ids := make([]any, 0, len(report.Expired))
+		for _, e := range report.Expired {
+			ids = append(ids, e.ID)
+		}
+		payload.Set("expired", ids)
 	}
 	// Only under --require-verified: active entities below the asked tier.
 	if report.TierGate != "" {
@@ -579,8 +583,8 @@ func checkHuman(report *integrity.CheckReport) {
 		}
 	}
 	if report.StaleGate {
-		for i, id := range report.Expired {
-			fmt.Printf("expired %s: %s\n", id, report.ExpiredReasons[i])
+		for _, e := range report.Expired {
+			fmt.Printf("expired %s: %s\n", e.ID, e.Reason)
 		}
 	}
 	required := map[string]bool{}

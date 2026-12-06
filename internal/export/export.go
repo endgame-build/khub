@@ -19,9 +19,11 @@
 //
 // Two things differ from the workspace copy, each spliced into an md
 // entity's frontmatter so its other bytes stay: a deprecated entity another
-// one `supersedes` gains OKF `superseded_by` (§5.4), and the lens verdicts a
-// workspace not yet upgraded keeps in `verified` move to `x-khub-lenses`,
-// since another OKF reader would count them as reviews of the concept (§5.3).
+// one `supersedes` gains OKF `superseded_by` (§5.4), over any value it held,
+// and the lens verdicts a workspace not yet upgraded keeps in `verified` move
+// to `x-khub-lenses`, since another OKF reader would count them as reviews of
+// the concept (§5.3). An md entity whose frontmatter only the scan's looser
+// split reads refuses the export as malformed_entity.
 //
 // The type's declared relations are appended as one `# Related` section of
 // bundle-absolute links (§6.1). A value that resolves to no concept is listed
@@ -43,6 +45,7 @@ package export
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -425,22 +428,26 @@ func planConcepts(root string, resolved *schema.ResolvedSchema, idx *index.Index
 }
 
 // superseders maps each exported entity to the exported entities whose
-// `supersedes` names it, in scan order: the derived inverse OKF writes on the
+// `supersedes` names it, each once, in scan order: the derived inverse OKF writes on the
 // replaced concept as `superseded_by` (§5.4).
 func superseders(resolved *schema.ResolvedSchema, idx *index.Index, paths map[index.Node]string) map[index.Node][]index.Node {
 	out := map[index.Node][]index.Node{}
 	for _, n := range idx.Order {
 		rtype, _ := resolved.Types.Get(n.Type)
-		rel, ok := rtype.Relations.Get("supersedes")
+		rel, ok := rtype.Relations.Get(schema.Supersedes)
 		if _, exported := paths[n]; !ok || !exported {
 			continue
 		}
-		for _, v := range values.Items(idx.Meta[n].Value("supersedes")) {
-			if !values.Truthy(v) {
+
+		// Two spellings of one target (`[x, adr/x]`) count n once.
+		seen := map[index.Node]bool{}
+		for _, v := range values.Items(idx.Meta[n].Value(schema.Supersedes)) {
+			if !values.Present(v) {
 				continue
 			}
 			for t := range idx.ResolveTarget(rel, values.Str(v)) {
-				if _, exported := paths[t]; exported && t != n {
+				if _, exported := paths[t]; exported && t != n && !seen[t] {
+					seen[t] = true
 					out[t] = append(out[t], n)
 				}
 			}
@@ -458,22 +465,24 @@ func superseders(resolved *schema.ResolvedSchema, idx *index.Index, paths map[in
 func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node index.Node,
 	front func(*omap.Map) bool) (string, error) {
 	if rtype.Storage.Fmt == "md" {
-		text, err := canon.ReadTextIn(root, filepath.Join(root, filepath.FromSlash(idx.Paths[node])))
+		rel := idx.Paths[node]
+		text, err := canon.ReadTextIn(root, filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			return text, err
 		}
+
+		// The scan's split is looser than the edit split (a `----` fence, or
+		// one with trailing spaces). A file only the scan reads cannot take the bundle's changes,
+		// and copied as written it would carry lens verdicts into the bundle.
 		meta, body, err := canon.ReadDoc(text, "md")
 		if err != nil {
-			return text, nil // a frontmatter the strict split refuses is copied as written
+			return "", errs.New("malformed_entity", fmt.Sprintf(
+				"Refusing to export %s: its frontmatter does not parse (%s)", rel, err.Error()))
 		}
 		if !front(meta) {
 			return text, nil
 		}
-		out, err := canon.SpliceDoc(text, meta, body, "md", canon.Mode12)
-		if errors.Is(err, canon.ErrNoSplice) {
-			out, err = canon.Render(meta, body, "md")
-		}
-		return out, err
+		return canon.SpliceOrRender(text, meta, body, "md", canon.Mode12)
 	}
 	meta := omap.New()
 	for _, k := range idx.Meta[node].Keys() {
@@ -496,18 +505,18 @@ func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node
 
 // bundleFront turns an entity's frontmatter into its concept's, and reports
 // whether it changed anything. supersededBy, when set, is written as
-// `superseded_by` unless the entity already holds that key. Lens verdicts a
+// `superseded_by` over any value the entity holds: the edge khub derives is
+// the current one, and a value written by hand or kept from an import may name
+// a concept that no longer replaces this one. Lens verdicts a
 // workspace not yet upgraded keeps in `verified` move to the end of
 // `x-khub-lenses`, in their order, and a `verified` left empty is dropped:
 // OKF §5.3 reads every `verified` entry as a review of the concept, which a
 // verdict on one review question is not.
 func bundleFront(meta *omap.Map, supersededBy string) bool {
 	changed := false
-	if supersededBy != "" {
-		if _, has := meta.Get("superseded_by"); !has {
-			meta.Set("superseded_by", supersededBy)
-			changed = true
-		}
+	if supersededBy != "" && meta.Value(schema.SupersededBy) != supersededBy {
+		meta.Set(schema.SupersededBy, supersededBy)
+		changed = true
 	}
 	keep, lenses := trust.SplitLegacyLenses(meta.Value("verified"))
 	if len(lenses) == 0 {
@@ -540,11 +549,7 @@ func bundleRootFront(root string) (string, error) {
 		return block, nil
 	}
 	meta.Set(ontologyKey, "/"+ontologyAsset)
-	out, err := canon.SpliceDoc(block, meta, body, "md", canon.Mode12)
-	if errors.Is(err, canon.ErrNoSplice) {
-		out, err = canon.Render(meta, body, "md")
-	}
-	return out, err
+	return canon.SpliceOrRender(block, meta, body, "md", canon.Mode12)
 }
 
 // related lists the entity's declared relations as `- <predicate>: <target>`,

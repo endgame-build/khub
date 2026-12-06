@@ -3,7 +3,8 @@
 # validate reports a gap: OKF would read it as current. Once it is deprecated,
 # export writes `superseded_by: /<path>.md` on it, spliced in so its other
 # frontmatter bytes stay, and import reads that back as a `supersedes` edge on
-# the replacement.
+# the replacement and drops the key from the deprecated concept, since khub
+# derives it.
 steps:
 - argv: ["init", "build-hub", "src", "--no-wire"]
 - sh: |
@@ -19,7 +20,7 @@ steps:
 - argv: ["-C", "dst", "get", "component/cmp-old-ledger", "--format", "raw"]
 # A foreign bundle states supersession only as `superseded_by` on the old
 # concept, as a percent-encoded bundle path; import writes the edge on the
-# replacement.
+# replacement and drops the key.
 - sh: |
     mkdir -p ext/components
     printf -- '---\nokf_version: "0.3"\n---\n' > ext/index.md

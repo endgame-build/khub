@@ -113,10 +113,11 @@ func TestReindexKeepsRootFrontmatter(t *testing.T) {
 			"---\n# bundle metadata\nokf_version: \"0.2\"   # bumped\ntitle: Acme\nlicense: CC-BY-4.0\nx-acme-owner: ana\n---\n# old\n",
 			"---\n# bundle metadata\nokf_version: '0.3'   # bumped\ntitle: Acme\nlicense: CC-BY-4.0\nx-acme-owner: ana\n---\n",
 		},
-		"append":       {"---\ntitle: Acme\n---\n", "---\ntitle: Acme\nokf_version: '0.3'\n---\n"},
-		"no fence":     {"# Index\n", "---\nokf_version: '0.3'\n---\n"},
-		"empty block":  {"---\n---\nbody\n", "---\nokf_version: '0.3'\n---\n"},
-		"crlf and bom": {"\ufeff---\r\ntitle: Acme\r\nokf_version: '0.3'\r\n---\r\n", "---\ntitle: Acme\nokf_version: '0.3'\n---\n"},
+		"append":        {"---\ntitle: Acme\n---\n", "---\ntitle: Acme\nokf_version: '0.3'\n---\n"},
+		"no fence":      {"# Index\n", "---\nokf_version: '0.3'\n---\n"},
+		"empty block":   {"---\n---\nbody\n", "---\nokf_version: '0.3'\n---\n"},
+		"comments only": {"---\n# owner: ana\n---\nbody\n", "---\n# owner: ana\nokf_version: '0.3'\n---\n"},
+		"crlf and bom":  {"\ufeff---\r\ntitle: Acme\r\nokf_version: '0.3'\r\n---\r\n", "---\ntitle: Acme\nokf_version: '0.3'\n---\n"},
 	} {
 		got, err := RootFrontmatter(tc.in)
 		if err != nil || got != tc.want {

@@ -30,17 +30,21 @@ cross-checks khub's trust against the reference parser.
   current until then; that covers a type's own `supersedes` too, so a
   build-hub adr that replaced one still stable gains a gap.
   `khub export --okf` writes `superseded_by: /<path>.md` on a deprecated
-  entity exactly one other supersedes, and
-  `khub import` turns a bundle's `superseded_by` into `supersedes` on the
-  replacement. Every type gains the relation in `schema`, so `schema` and
-  `viz` output count one more edge.
+  entity exactly one other supersedes, over any value the entity carries, and
+  `khub import` turns a deprecated concept's `superseded_by` into
+  `supersedes` on the replacement and drops the key, which khub derives.
+  Every type gains the relation in `schema`, so `schema` and `viz` output
+  count one more edge.
 - **`khub export --okf` carries bundle metadata and the ontology, and keeps
   lens verdicts out of `verified`.** The bundle's root `index.md` keeps the
   frontmatter of the workspace's own `index.md` (`title`, `license`, extension
   keys, comments), `okf_version` stamped, and gains `x-khub-ontology:
   /ontology.yaml`; the workspace's `.khub/ontology.yaml` is copied byte for
   byte to `ontology.yaml` at the bundle root and listed in the JSON's new
-  `assets`. Frontmatter there that does not parse refuses as `malformed_index`.
+  `assets`. Frontmatter there that does not parse refuses as `malformed_index`,
+  and an md entity whose frontmatter only the scan reads (a `----` fence, or
+  one with trailing spaces) refuses as `malformed_entity` rather than being
+  copied unconverted.
   `x-khub-lenses` is copied as written, and a lens verdict a workspace not yet
   upgraded keeps in `verified` moves after the ones there, since another OKF
   0.3 reader would count it as a review (§5.3).
@@ -150,8 +154,11 @@ cross-checks khub's trust against the reference parser.
      now the base relation. A value that names no entity is a `validate`
      error and a `dangling` finding, so `check` fails until it is fixed or
      removed; a value that names one becomes an edge.
-   - `check --require-verified` can fail where a review another tool wrote,
-     with no `rev`, predates the last content change. Re-verify the entity.
+   - `check --require-verified` can fail where a review no longer counts: one
+     another tool wrote, with no `rev`, that predates the last content change;
+     one whose `at` is earlier than `generated.at`, such as
+     `khub verify --at <past date>`; and every review of an entity whose
+     `generated.at` does not parse. Fix `generated.at`, or re-verify the entity.
    - `check --stale` can fail on a `stale_after` that does not parse or on a
      past date alone. Fix or extend the date.
    - An entity whose `status` is outside `draft | stable | deprecated` reads
@@ -160,6 +167,12 @@ cross-checks khub's trust against the reference parser.
 5. `validate` reports a gap for each entity that `supersedes` one not yet
    `status: deprecated`, build-hub's adr included. Gaps never fail a gate;
    deprecate the replaced entity when the replacement is current.
+
+### Known gaps
+
+- khub still reads entity frontmatter at YAML 1.1 for the scan, where OKF 0.3
+  §4 says 1.2, so a plain `yes` or `017` another producer wrote reads as a
+  boolean or a number.
 
 ## [0.37.0] — 2026-12-03
 

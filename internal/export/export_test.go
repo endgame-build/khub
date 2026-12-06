@@ -410,3 +410,35 @@ func TestExportCarriesBundleMetadataAndOntology(t *testing.T) {
 		t.Fatalf("malformed root frontmatter: %v", err)
 	}
 }
+
+// The replaced concept's superseded_by is the derived one: it replaces a value
+// the entity holds, and two spellings of one replacement count it once.
+func TestExportWritesTheDerivedSupersededBy(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/old.md", "---\ntype: note\ntitle: Old\nstatus: deprecated\n"+
+		"superseded_by: /notes/gone.md\n---\n")
+	write(t, root, "notes/new.md", "---\ntype: note\ntitle: New\nsupersedes: [old]\n---\n")
+	write(t, root, "notes/prior.md", "---\ntype: note\ntitle: Prior\nstatus: deprecated\n---\n")
+	write(t, root, "notes/next.md", "---\ntype: note\ntitle: Next\nsupersedes:\n- prior\n- note/prior\n---\n")
+	out := filepath.Join(t.TempDir(), "bundle")
+	run(t, root, out, export.Options{})
+	if got := read(t, out, "notes/old.md"); !strings.Contains(got, "superseded_by: /notes/new.md\n") ||
+		strings.Contains(got, "gone") {
+		t.Fatalf("want the derived superseded_by over the held one:\n%s", got)
+	}
+	if got := read(t, out, "notes/prior.md"); !strings.Contains(got, "superseded_by: /notes/next.md\n") {
+		t.Fatalf("two spellings of one replacement should count once:\n%s", got)
+	}
+}
+
+// Frontmatter only the scan's looser split reads refuses the export rather
+// than being copied unconverted.
+func TestExportRefusesFrontmatterOnlyTheScanReads(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/loose.md", "----\ntype: note\ntitle: Loose\nverified:\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: rule, verdict: holds}\n----\n")
+	_, err := export.Export(root, filepath.Join(t.TempDir(), "bundle"), export.Options{})
+	if code(t, err) != "malformed_entity" || !strings.Contains(err.Error(), "notes/loose.md") {
+		t.Fatalf("want malformed_entity naming the file, got %v", err)
+	}
+}

@@ -93,6 +93,7 @@ type Result struct {
 type concept struct {
 	id, okfType, statusWas string
 	quarantined            bool
+	deprecated             bool // its bundle status, before import made it a draft
 	raw                    entity.RawEntity
 	related                []relatedEntry
 	node                   index.Node
@@ -417,6 +418,7 @@ func parseConcept(id, file string, resolved *schema.ResolvedSchema, typeMap map[
 	}
 	// Everything imported is a draft: an external producer's `stable` is not
 	// this workspace's review.
+	c.deprecated = rtype.EffectiveStatus(meta) == values.StatusDeprecated
 	if s, _ := meta.Get("status"); s != values.StatusDraft {
 		if str, ok := s.(string); ok {
 			c.statusWas = str
@@ -605,15 +607,19 @@ func resolveLinks(c *concept, resolved *schema.ResolvedSchema, nodes map[string]
 }
 
 // linkSupersession reads OKF's `superseded_by` (§5.4, a path field) on the
-// replaced concept. khub stores that edge forward, as `supersedes` on the
-// replacement, whose inverse `superseded_by` is derived at read time; so a
-// value naming another imported concept becomes that concept's `supersedes`,
-// unless its type declares none or it already names one. The key stays on the
-// replaced concept as written, like every other key import does not own.
+// replaced concept, which gives it meaning only with `status: deprecated`.
+// khub stores that edge forward, as `supersedes` on the replacement, whose
+// inverse `superseded_by` is derived at read time; so on a deprecated concept
+// a value naming another imported concept becomes that concept's
+// `supersedes`, unless its type declares none or a single-valued one already
+// names another. Once the replacement holds the edge, the key is dropped from
+// the replaced concept, so a later export writes only the derived value. On
+// any other concept, or when the edge cannot be held, the key stays as
+// written, like every other key import does not own.
 func linkSupersession(c *concept, resolved *schema.ResolvedSchema, nodes map[string]index.Node,
 	byNode map[index.Node]*concept, spell func(index.Node) string, res *Result) {
-	v, isStr := c.raw.Meta.Value("superseded_by").(string)
-	if !isStr || strings.TrimSpace(v) == "" {
+	v, isStr := c.raw.Meta.Value(schema.SupersededBy).(string)
+	if !isStr || strings.TrimSpace(v) == "" || !c.deprecated {
 		return
 	}
 	target, kind := classify(c.id, v, nodes)
@@ -634,8 +640,16 @@ func linkSupersession(c *concept, resolved *schema.ResolvedSchema, nodes map[str
 		return
 	}
 	ttype, _ := resolved.Types.Get(t.raw.Type)
-	if rel, ok := ttype.Relations.Get("supersedes"); ok {
-		addEdge(t.raw.Meta, "supersedes", spell(c.node), rel.Many)
+	rel, ok := ttype.Relations.Get(schema.Supersedes)
+	if !ok {
+		return
+	}
+	addEdge(t.raw.Meta, schema.Supersedes, spell(c.node), rel.Many)
+	for _, have := range values.Items(t.raw.Meta.Value(schema.Supersedes)) {
+		if s := values.Str(have); s == spell(c.node) || s == c.node.ID() {
+			c.raw.Meta.Delete(schema.SupersededBy)
+			return
+		}
 	}
 }
 

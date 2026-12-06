@@ -52,7 +52,7 @@ func Columns(resolved *schema.ResolvedSchema, typeName string) []Column {
 			Direction:  DirOut,
 			Predicate:  predicate,
 			PeerTypes:  peerTargets(rel),
-			Base:       isBase(resolved, typeName, predicate),
+			Base:       resolved.Inherited(typeName, predicate),
 			sourceType: typeName,
 		}
 		if col.Base {
@@ -69,7 +69,7 @@ func Columns(resolved *schema.ResolvedSchema, typeName string) []Column {
 			if !targets(rel, typeName) {
 				continue
 			}
-			if isBase(resolved, source, predicate) {
+			if resolved.Inherited(source, predicate) {
 				if seenBaseIn[predicate] {
 					continue
 				}

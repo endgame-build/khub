@@ -13,7 +13,6 @@ import (
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/project"
 	"github.com/endgame-build/khub/internal/trust"
-	"github.com/endgame-build/khub/internal/values"
 )
 
 // Page is what one entity's view adds to the record `khub get --edges` prints
@@ -86,7 +85,7 @@ func PageView(root, id string, now time.Time) (*entity.EntityView, *omap.Map, er
 		if g.Out {
 			continue
 		}
-		key := columnKey(false, g.SourceType, g.Predicate, isBase(s.resolved, g.SourceType, g.Predicate))
+		key := columnKey(false, g.SourceType, g.Predicate, s.resolved.Inherited(g.SourceType, g.Predicate))
 		for _, n := range g.Nodes {
 			add(key, n.ID(), s.neighbour(n))
 		}
@@ -134,13 +133,8 @@ func (s *snapshot) reasons(node index.Node) *omap.Map {
 		out.Set("orphan", "No relation joins it to another entity")
 	}
 	if m.Expired {
-		raw, _ := meta.Get("stale_after")
-		if _, ok := values.OKFInstant(raw); !ok {
-			out.Set("expired", "Its stale_after, "+values.Str(raw)+", does not parse")
-		} else {
-			day, _, _ := strings.Cut(values.Str(raw), "T")
-			out.Set("expired", "Its stale_after, "+day+", has passed")
-		}
+		why := project.ExpiredReason(meta)
+		out.Set("expired", strings.ToUpper(why[:1])+why[1:])
 	}
 	if project.AgeStale(meta, s.now, s.staleDays, nil) {
 		date, source := project.EffectiveDate(meta, nil)

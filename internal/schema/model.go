@@ -94,6 +94,14 @@ func (a *ResolvedAttribute) HoldsObjects() bool {
 	return a.BaseType == "object" || (a.BaseType == "list" && a.Items != nil && a.Items.BaseType == "object")
 }
 
+// Supersedes is the base block's supersession predicate, stored on the
+// replacement. SupersededBy is OKF's field for the same edge (§5.4), written
+// on the replaced concept: khub derives it at read time and reads it on import.
+const (
+	Supersedes   = "supersedes"
+	SupersededBy = "superseded_by"
+)
+
 // ResolvedRelation is a typed / union / any edge. The predicate is the
 // authored field name.
 type ResolvedRelation struct {

@@ -405,11 +405,11 @@ func prepare(
 			continue
 		}
 		format := rtype.Storage.Fmt
-		text, err := "", canon.ErrNoSplice
+		var text string
+		var err error
 		if it.Source != "" && format == "md" {
-			text, err = canon.SpliceDoc(it.Source, meta, it.Body, format, canon.Mode12, it.Renames...)
-		}
-		if errors.Is(err, canon.ErrNoSplice) {
+			text, err = canon.SpliceOrRender(it.Source, meta, it.Body, format, canon.Mode12, it.Renames...)
+		} else {
 			text, err = canon.Render(meta, it.Body, format)
 		}
 		if err != nil {

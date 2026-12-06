@@ -132,9 +132,3 @@ func (m Markers) into(r *omap.Map) {
 func missing(i integrity.Incomplete) string {
 	return "Missing " + strings.Join(append(slices.Clone(i.MissingFields), i.MissingRelations...), ", ")
 }
-
-// isBase reports whether the source type's relation of that name is the one
-// every type inherits, not one the type declares itself.
-func isBase(resolved *schema.ResolvedSchema, sourceType, predicate string) bool {
-	return resolved.Inherited(sourceType, predicate)
-}
