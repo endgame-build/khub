@@ -235,9 +235,9 @@ ontology:
 `))
 	le := asLocatedErr(t, err)
 	want := "Type 'adr' redeclares status with 'proposed', 'rejected', outside the lifecycle values " +
-		"draft, stable, deprecated. Rename the type's own attribute in the ontology (for example to " +
-		"`decision`), then run `khub upgrade --no-schema`, which moves each value to the field whose enum holds it"
-	if le.Code != "schema_error" || le.Message != want || le.Type != "adr" {
+		"draft, stable, deprecated. Run `khub upgrade --no-schema`, which renames the type's attribute to " +
+		"`state` and moves each value there, or rename it in the ontology yourself first to choose the name"
+	if le.Code != "schema_error" || le.Message != want || le.Type != "adr" || le.Field != "status" {
 		t.Errorf("got %s %q (type %q)", le.Code, le.Message, le.Type)
 	}
 }
@@ -263,8 +263,8 @@ ontology:
 		_, err := ResolveWith(base, writeSchemaFiles(t, "\nontology:\n  entities:\n    adr:\n      attributes:\n        status: "+decl+"\n"))
 		le := asLocatedErr(t, err)
 		want := "Type 'adr' redeclares status " + change + ", but status holds one of the lifecycle values " +
-			"draft, stable, deprecated. Rename the type's own attribute in the ontology (for example to " +
-			"`decision`), then run `khub upgrade --no-schema`, which moves each value to the field whose enum holds it"
+			"draft, stable, deprecated. Run `khub upgrade --no-schema`, which renames the type's attribute to " +
+			"`state` and moves each value there, or rename it in the ontology yourself first to choose the name"
 		if le.Code != "schema_error" || le.Message != want {
 			t.Errorf("%s: got %s %q", decl, le.Code, le.Message)
 		}

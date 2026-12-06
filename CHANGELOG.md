@@ -96,10 +96,14 @@ cross-checks khub's trust against the reference parser.
   as another type, or with a default outside those values is refused by every
   command, `upgrade --no-schema` included, as a `schema_error` (exit 2). Its
   values used to read as stable. A type may still narrow the enum or make
-  `status` required. The error names the fix: rename the type's own attribute
-  in the ontology, then run `khub upgrade --no-schema`, which moves each value
-  to the field whose enum holds it. A lifecycle value a narrowed enum lacks
-  never moves to another field, so a `status: draft` stays a draft.
+  `status` required. The error names the fix: `khub upgrade --no-schema`
+  renames the type's own attribute to `state` in the ontology, reported as a
+  `renamed` change with the original as the `.bak`, and moves each value
+  there; renaming it by hand first picks another name, and a type that
+  already declares `state` must be renamed by hand. A workspace still in
+  khub's own vocabulary refuses as `schema_needs_upgrade` first. A lifecycle
+  value a narrowed enum lacks never moves to another field, so a
+  `status: draft` stays a draft.
 - **`status` judges OKF 0.3 conformance (§11.1).** A `.md` file without
   frontmatter or without a `type` is no concept and no longer breaks it, so a
   `README.md` or a `docs/` page leaves `okf_conformant` true. A file breaks it
@@ -140,17 +144,18 @@ cross-checks khub's trust against the reference parser.
    `reindex` and drops the root `index.md` metadata, and its
    `reindex --check` reads a 0.38.0 index as stale.
 2. If a type redeclares `status` with values of its own, every command
-   refuses the workspace. Rename that attribute in `.khub/ontology.yaml`
-   (for example to `decision`), then run the next step with `--no-schema`:
-   a plain `khub upgrade` replaces the ontology with the preset's and drops
-   the rename. The upgrade moves each value to the renamed field.
+   refuses the workspace. Run the next step with `--no-schema`: it renames
+   that attribute to `state` (or rename it in `.khub/ontology.yaml` first to
+   choose the name) and moves each value there. A plain `khub upgrade`
+   replaces the ontology with the preset's instead, rename included.
 3. Run `khub upgrade --dry-run`, then `khub upgrade` (with `--no-schema`
    after step 2). On a 0.37.0 workspace it rewrites the root `index.md`,
    whose stamp becomes `'0.3'` (`index: updated`), and moves the lens
    verdicts `khub review --record` wrote to `verified` to the end of
    `x-khub-lenses` (`migrated` lists each entity, `verified →
-   x-khub-lenses`; a `verified` left empty goes). Apart from those and the
-   status values step 2 moves, no entity file changes. Until it runs, `review` and `check --require-lenses`
+   x-khub-lenses`; a `verified` left empty goes). Apart from those, the
+   ontology step 2 renames and the status values it moves, no file
+   changes. Until it runs, `review` and `check --require-lenses`
    read those verdicts as missing. An older workspace also takes the
    migrations it always took.
 4. Run `khub check`, and the gates your CI runs. Four readings can differ

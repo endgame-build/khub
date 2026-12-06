@@ -43,7 +43,9 @@
 # A tree OLD wrote before 0.36.0 carries its ontology in khub's own
 # vocabulary. NEW refuses every raw read there with `schema_needs_upgrade`,
 # and the upgrade rewrites it as an Ossie ontology with the original as
-# `.khub/ontology.yaml.bak`, under `--no-schema` too.
+# `.khub/ontology.yaml.bak`, under `--no-schema` too, where a type's own
+# `status` (0.27.0 to 0.30.0 ship one on adr, api and repo) is reported as
+# renamed to `state` first.
 #
 # Env pinned exactly as parity/runner does: KHUB_PARITY_NOW, the git identity,
 # GIT_CONFIG_GLOBAL/SYSTEM, TTY_COMPATIBLE=0 (every call is a pipe). Needs
@@ -268,13 +270,22 @@ backward() {
   [ -z "$(git status --porcelain)" ] && pass "dry-run moved nothing (git status clean)" || fail "dry-run moved files" "$(git status --porcelain)"
   [ -z "$(ls -d .khub/generated/upgrade-* 2>/dev/null)" ] && pass "dry-run left no journal" || fail "dry-run left a journal"
   # An ontology in khub's vocabulary is converted to Ossie even here, where
-  # the workspace keeps its own types. That is the one change --no-schema plans.
+  # the workspace keeps its own types. A type whose own `status` holds values
+  # outside the OKF lifecycle (an older preset's adr or api) has it renamed to
+  # `state` first, with the original kept as the .bak; the conversion then
+  # keeps that .bak. Those are the only changes --no-schema plans.
+  local backup='".khub/ontology.yaml.bak"'
+  ok 0 "upgrade --no-schema --dry-run" "$NEW" upgrade --no-schema --dry-run --format json
+  if [ "$(printf '%s' "$OUT" | jq '[.config[]|select(.action=="renamed")]|length')" != 0 ]; then
+    jq_eq "--no-schema renames each type's own status to state, keeping the original" \
+      '[.config[]|select(.action=="renamed")|.name,.backup,(.types|length>0)]' '[".khub/ontology.yaml",".khub/ontology.yaml.bak",true]'
+    backup=null
+  fi
   local wants_conversion='[]'
   grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml &&
-    wants_conversion='[{"name":".khub/ontology.yaml","action":"converted","backup":".khub/ontology.yaml.bak"}]'
-  ok 0 "upgrade --no-schema --dry-run" "$NEW" upgrade --no-schema --dry-run --format json
+    wants_conversion='[{"name":".khub/ontology.yaml","action":"converted","backup":'"$backup"'}]'
   jq_eq "--no-schema reports no drift (same preset types)" '.schema_drift' '[]'
-  jq_eq "--no-schema converts the ontology's language and replaces no layer file" '.config' "$wants_conversion"
+  jq_eq "--no-schema converts the ontology's language and replaces no layer file" '[.config[]|select(.action!="renamed")]' "$wants_conversion"
 
   # ---- the upgrade
   ok 0 "upgrade" "$NEW" upgrade --format json

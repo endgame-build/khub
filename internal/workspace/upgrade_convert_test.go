@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -62,7 +63,7 @@ func TestUpgradeConvertsAKhubVocabularyOntology(t *testing.T) {
 
 	res := mustUpgrade(t, ws, UpgradeOptions{})
 	want := []ConfigChange{{Name: ".khub/ontology.yaml", Action: ActionConverted}}
-	if len(res.Config) != 1 || res.Config[0] != want[0] {
+	if !reflect.DeepEqual(res.Config, want) {
 		t.Fatalf("config = %+v, want %+v", res.Config, want)
 	}
 	if got := readFile(t, earlier); got != "edits an earlier upgrade set aside\n" {

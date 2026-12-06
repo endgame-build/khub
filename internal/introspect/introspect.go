@@ -71,14 +71,28 @@ func LayerFiles(root string) ([]string, error) {
 // schema no longer sees. A workspace with none of the three files gets the
 // ordinary schema_error naming ontology.yaml. The three files are the one
 // layout. The ontology in them is an Ossie document. One still in khub's own
-// vocabulary is refused (schema_needs_upgrade); only upgrade and init read it,
-// through LoadSchemaAnyVocabulary.
+// vocabulary is refused (schema_needs_upgrade), also when it redeclares
+// `status` outside the lifecycle rules, since upgrade renames that attribute;
+// only upgrade and init read it, through LoadSchemaAnyVocabulary.
 func LoadSchemaLayers(root string) (*schema.ResolvedSchema, []string, error) {
 	resolved, layers, err := loadSchemaLayers(root)
-	if err == nil && resolved.KhubVocabulary {
+	if (err == nil && resolved.KhubVocabulary) || (errs.IsStatusRedeclared(err) && inKhubVocabulary(root)) {
 		return nil, nil, errs.SchemaNeedsUpgrade(".khub/" + presets.OntologyFile)
 	}
 	return resolved, layers, err
+}
+
+// inKhubVocabulary reports whether the workspace ontology parses as a
+// document in khub's own vocabulary. A file that is missing or does not parse
+// is not.
+func inKhubVocabulary(root string) bool {
+	path := filepath.Join(root, ".khub", presets.OntologyFile)
+	raw, err := fsio.ReadFile(root, path)
+	if err != nil {
+		return false
+	}
+	doc, err := schema.ParseDoc(".khub/"+presets.OntologyFile, string(raw))
+	return err == nil && schema.InKhubVocabulary(doc)
 }
 
 // LoadSchemaAnyVocabulary is LoadSchema that also reads an ontology in khub's

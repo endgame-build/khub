@@ -4,6 +4,7 @@
 package errs
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -161,9 +162,29 @@ func AttributeIsRelation(type_, name string) *Located {
 }
 
 // statusFix is the way out of a `status` redeclaration. `--no-schema` keeps
-// the renamed ontology; a plain upgrade replaces it with the preset's.
-const statusFix = "Rename the type's own attribute in the ontology (for example to `decision`), then run " +
-	"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it"
+// the workspace's ontology, where the rename lands; a plain upgrade replaces
+// it with the preset's.
+const statusFix = "Run `khub upgrade --no-schema`, which renames the type's attribute to `state` and moves " +
+	"each value there, or rename it in the ontology yourself first to choose the name"
+
+// IsStatusRedeclared reports whether err is the refusal of a type's own
+// `status` (StatusVocabulary or StatusShape), which upgrade fixes by renaming.
+func IsStatusRedeclared(err error) bool {
+	var l *Located
+	return errors.As(err, &l) && l.Code == "schema_error" && l.Field == "status" && l.Type != ""
+}
+
+// StatusStateTaken is `schema_error`: upgrade would rename a type's own
+// `status` to `state`, and the type already declares `state`.
+func StatusStateTaken(type_ string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status and already declares state, so upgrade cannot "+
+			"rename status to state. Rename the type's own status attribute in the ontology by hand, then run "+
+			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_),
+		Type: type_,
+	}
+}
 
 // StatusVocabulary is `schema_error`: a type redeclares `status` with values
 // outside the OKF lifecycle, the only vocabulary `status` takes.
@@ -172,7 +193,8 @@ func StatusVocabulary(type_ string, foreign, lifecycle []string) *Located {
 		Code: "schema_error",
 		Message: fmt.Sprintf("Type '%s' redeclares status with %s, outside the lifecycle values %s. %s",
 			type_, strings.Join(quoteAll(foreign), ", "), strings.Join(lifecycle, ", "), statusFix),
-		Type: type_,
+		Type:  type_,
+		Field: "status",
 	}
 }
 
@@ -184,7 +206,8 @@ func StatusShape(type_, change string, lifecycle []string) *Located {
 		Code: "schema_error",
 		Message: fmt.Sprintf("Type '%s' redeclares status %s, but status holds one of the lifecycle values %s. %s",
 			type_, change, strings.Join(lifecycle, ", "), statusFix),
-		Type: type_,
+		Type:  type_,
+		Field: "status",
 	}
 }
 
