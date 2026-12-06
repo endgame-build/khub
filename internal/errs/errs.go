@@ -160,15 +160,30 @@ func AttributeIsRelation(type_, name string) *Located {
 	}
 }
 
+// statusFix is the way out of a `status` redeclaration. `--no-schema` keeps
+// the renamed ontology; a plain upgrade replaces it with the preset's.
+const statusFix = "Rename the type's own attribute in the ontology (for example to `decision`), then run " +
+	"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it"
+
 // StatusVocabulary is `schema_error`: a type redeclares `status` with values
 // outside the OKF lifecycle, the only vocabulary `status` takes.
 func StatusVocabulary(type_ string, foreign, lifecycle []string) *Located {
 	return &Located{
 		Code: "schema_error",
-		Message: fmt.Sprintf("Type '%s' redeclares status with %s, outside the lifecycle values %s. "+
-			"Rename the type's own attribute in the ontology (for example to `decision`), then run "+
-			"`khub upgrade`, which moves each value to the field whose enum holds it",
-			type_, strings.Join(quoteAll(foreign), ", "), strings.Join(lifecycle, ", ")),
+		Message: fmt.Sprintf("Type '%s' redeclares status with %s, outside the lifecycle values %s. %s",
+			type_, strings.Join(quoteAll(foreign), ", "), strings.Join(lifecycle, ", "), statusFix),
+		Type: type_,
+	}
+}
+
+// StatusShape is `schema_error`: a type redeclares `status` as another type,
+// a list or an object, or with a default outside the OKF lifecycle. A type
+// may only narrow the enum or make `status` required.
+func StatusShape(type_, change string, lifecycle []string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status %s, but status holds one of the lifecycle values %s. %s",
+			type_, change, strings.Join(lifecycle, ", "), statusFix),
 		Type: type_,
 	}
 }
@@ -493,6 +508,18 @@ func NoReviewList(type_ string) *Located {
 		Code:    "invalid_schema",
 		Message: fmt.Sprintf("Type '%s' does not declare verified as a list of objects, so it records no review", type_),
 		Type:    type_,
+	}
+}
+
+// NoLensRecord is `invalid_schema`: `review --record` on a collection type.
+// Lens verdicts live in an md entity's frontmatter, and a collection type
+// reads no lens template.
+func NoLensRecord(type_ string) *Located {
+	return &Located{
+		Code: "invalid_schema",
+		Message: fmt.Sprintf("Type '%s' is stored as a collection, so it records no lens verdict: "+
+			"verdicts are recorded on md entities, and a collection type reads no lens template", type_),
+		Type: type_,
 	}
 }
 

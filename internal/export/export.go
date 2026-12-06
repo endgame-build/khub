@@ -518,14 +518,14 @@ func bundleFront(meta *omap.Map, supersededBy string) bool {
 		meta.Set(schema.SupersededBy, supersededBy)
 		changed = true
 	}
-	keep, lenses := trust.SplitLegacyLenses(meta.Value("verified"))
+	keep, lenses := trust.SplitLegacyLenses(meta.Value(trust.ReviewKey))
 	if len(lenses) == 0 {
 		return changed
 	}
 	if len(keep) == 0 {
-		meta.Delete("verified")
+		meta.Delete(trust.ReviewKey)
 	} else {
-		meta.Set("verified", keep)
+		meta.Set(trust.ReviewKey, keep)
 	}
 	meta.Set(trust.LensKey, trust.AppendLenses(meta.Value(trust.LensKey), lenses))
 	return true

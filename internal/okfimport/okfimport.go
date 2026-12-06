@@ -42,6 +42,7 @@ import (
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/trust"
 	"github.com/endgame-build/khub/internal/values"
 )
 
@@ -183,11 +184,23 @@ func run(root, bundle string, opt Options) (*Result, error) {
 		resolveLinks(c, resolved, nodes, spell, res)
 	}
 	byNode := map[index.Node]*concept{}
+	answers := map[string]map[index.Node]bool{} // casefolded name -> the concepts it names
 	for _, c := range placed {
 		byNode[c.node] = c
+		names := []string{c.node.Slug, c.node.ID()}
+		for _, a := range index.AliasesOf(c.raw.Meta) {
+			names = append(names, a, c.node.Type+"/"+a)
+		}
+		for _, n := range names {
+			k := index.Casefold(n)
+			if answers[k] == nil {
+				answers[k] = map[index.Node]bool{}
+			}
+			answers[k][c.node] = true
+		}
 	}
 	for _, c := range placed {
-		linkSupersession(c, resolved, nodes, byNode, spell, res)
+		linkSupersession(c, resolved, nodes, byNode, answers, spell, res)
 	}
 
 	// Pass two plans again with the links added, and writes. The links name
@@ -399,12 +412,12 @@ func parseConcept(id, file string, resolved *schema.ResolvedSchema, typeMap map[
 	// A key import writes must not be in the concept already: writing it
 	// would overwrite what the producer put there.
 	var renames []canon.Rename
-	if _, has := meta.Get("verified"); has {
+	if _, has := meta.Get(trust.ReviewKey); has {
 		if _, taken := meta.Get("okf_verified"); taken {
 			return nil, quarantineTaken(id, "okf_verified", "its `verified`")
 		}
-		meta = renamed(meta, "verified", "okf_verified")
-		renames = append(renames, canon.Rename{Path: []string{"verified"}, To: "okf_verified"})
+		meta = renamed(meta, trust.ReviewKey, "okf_verified")
+		renames = append(renames, canon.Rename{Path: []string{trust.ReviewKey}, To: "okf_verified"})
 		c.quarantined = true
 	}
 	// The OKF type is kept when it differs, appended rather than placed after
@@ -617,7 +630,7 @@ func resolveLinks(c *concept, resolved *schema.ResolvedSchema, nodes map[string]
 // any other concept, or when the edge cannot be held, the key stays as
 // written, like every other key import does not own.
 func linkSupersession(c *concept, resolved *schema.ResolvedSchema, nodes map[string]index.Node,
-	byNode map[index.Node]*concept, spell func(index.Node) string, res *Result) {
+	byNode map[index.Node]*concept, answers map[string]map[index.Node]bool, spell func(index.Node) string, res *Result) {
 	v, isStr := c.raw.Meta.Value(schema.SupersededBy).(string)
 	if !isStr || strings.TrimSpace(v) == "" || !c.deprecated {
 		return
@@ -645,8 +658,9 @@ func linkSupersession(c *concept, resolved *schema.ResolvedSchema, nodes map[str
 		return
 	}
 	addEdge(t.raw.Meta, schema.Supersedes, spell(c.node), rel.Many)
+	// Any spelling that names c holds the edge: its slug, its id or an alias.
 	for _, have := range values.Items(t.raw.Meta.Value(schema.Supersedes)) {
-		if s := values.Str(have); s == spell(c.node) || s == c.node.ID() {
+		if answers[index.Casefold(values.Str(have))][c.node] {
 			c.raw.Meta.Delete(schema.SupersededBy)
 			return
 		}

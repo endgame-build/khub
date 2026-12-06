@@ -138,6 +138,16 @@ func SpliceOrRender(old string, meta *omap.Map, body, fmt_ string, mode ResolveM
 	return out, err
 }
 
+// SpliceOrDumpCollection writes the collection through SpliceCollection, and
+// through DumpCollection when the change is not expressible as a splice.
+func SpliceOrDumpCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename) (string, error) {
+	out, err := SpliceCollection(old, rows, fmt_, renames...)
+	if errors.Is(err, ErrNoSplice) {
+		return DumpCollection(rows, fmt_)
+	}
+	return out, err
+}
+
 // SpliceCollection is DumpCollection's comment-preserving twin. Only the yaml
 // shape carries comments; json and jsonl re-emit as before, and the re-emit
 // keeps a renamed field where rows put it.

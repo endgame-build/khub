@@ -14,6 +14,8 @@
 package project
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/endgame-build/khub/internal/canon"
@@ -226,15 +228,16 @@ func Expired(meta *omap.Map, now time.Time) bool {
 	return !ok || !now.Before(at)
 }
 
-// ExpiredReason says why an expired entity is expired: its `stale_after` has
-// passed, or it does not parse. Every surface that names an expired entity
-// prints it.
+// ExpiredReason says why an expired entity is expired: its `stale_after`
+// date has passed, or the value, quoted with its control characters escaped,
+// does not parse. Every surface that names an expired entity prints it.
 func ExpiredReason(meta *omap.Map) string {
 	raw, _ := meta.Get("stale_after")
 	if _, ok := values.OKFInstant(raw); !ok {
-		return "its stale_after does not parse"
+		return fmt.Sprintf("its stale_after, %q, does not parse", values.Str(raw))
 	}
-	return "its stale_after has passed"
+	day, _, _ := strings.Cut(values.Str(raw), "T")
+	return "its stale_after, " + day + ", has passed"
 }
 
 // Age is how many whole days old an entity is by its retention date: the first

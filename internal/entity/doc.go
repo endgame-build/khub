@@ -152,13 +152,10 @@ func mutateCollection(
 	}
 	// Comment-preserving write first: a hand-maintained yaml collection
 	// carries a header, inter-row and trailing comments that ruamel keeps
-	// across an edit (docs/collections-design.md). canon.ErrNoSplice means
-	// this particular change is not expressible in place — re-emit the whole
-	// file, which is byte-correct but drops the comments.
-	dumped, dumpErr := canon.SpliceCollection(text, rows, rtype.Storage.Fmt)
-	if errors.Is(dumpErr, canon.ErrNoSplice) {
-		dumped, dumpErr = canon.DumpCollection(rows, rtype.Storage.Fmt)
-	}
+	// across an edit (docs/collections-design.md). A change not expressible
+	// in place re-emits the whole file, which is byte-correct but drops the
+	// comments.
+	dumped, dumpErr := canon.SpliceOrDumpCollection(text, rows, rtype.Storage.Fmt)
 	if dumpErr != nil {
 		return false, dumpErr
 	}

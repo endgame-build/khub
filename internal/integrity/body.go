@@ -130,9 +130,8 @@ func lensFront(rtype *schema.ResolvedType, meta *omap.Map) *omap.Map {
 		v, _ := meta.Get(k)
 		out.Set(k, v)
 	}
-	// Status reads as the effective lifecycle, as query reads it.
-	if rtype.Attributes.Has("status") {
-		out.Set("status", rtype.EffectiveStatus(meta))
-	}
+	// Status reads as the effective lifecycle, as query reads it. The base
+	// block declares status on every type.
+	out.Set("status", rtype.EffectiveStatus(meta))
 	return out
 }

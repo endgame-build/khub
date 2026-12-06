@@ -85,11 +85,13 @@ var legacyStatus = map[string]string{
 // enum lacks. homes are the type's other fields whose enum holds the value
 // (one home: the value moves there; several: a conflict); to is the base value
 // it maps onto when no field holds it. Both are empty for a value upgrade
-// cannot migrate or a value already valid.
+// cannot migrate, a value already valid, and a lifecycle value
+// (draft | stable | deprecated) a narrowed enum lacks: moving `draft` to
+// another field would publish the entity.
 func LegacyStatus(rtype *schema.ResolvedType, value any) (homes []string, to string) {
 	attr, ok := rtype.Attributes.Get("status")
 	s, isStr := value.(string)
-	if !ok || attr.Enum == nil || !isStr || slices.Contains(attr.Enum, s) {
+	if !ok || attr.Enum == nil || !isStr || slices.Contains(attr.Enum, s) || values.IsLifecycle(s) {
 		return nil, ""
 	}
 	for _, name := range rtype.Attributes.Keys() {
@@ -440,7 +442,7 @@ func migrateSources(p *plan, rtype *schema.ResolvedType, prefix []string) {
 // §5.3 reads every `verified` entry as a review of the whole concept. The
 // reviews stay, and a `verified` left empty goes.
 func migrateLenses(p *plan, prefix []string) {
-	keep, lenses := trust.SplitLegacyLenses(p.meta.Value("verified"))
+	keep, lenses := trust.SplitLegacyLenses(p.meta.Value(trust.ReviewKey))
 	if len(lenses) == 0 {
 		return
 	}
@@ -448,15 +450,15 @@ func migrateLenses(p *plan, prefix []string) {
 	switch {
 	case len(keep) == 0 && !hasLenses:
 		// The whole field moves, so its key is renamed and keeps its comments.
-		p.meta = renamed(p.meta, "verified", trust.LensKey)
-		p.renames = append(p.renames, canon.Rename{Path: append(slices.Clone(prefix), "verified"), To: trust.LensKey})
+		p.meta = renamed(p.meta, trust.ReviewKey, trust.LensKey)
+		p.renames = append(p.renames, canon.Rename{Path: append(slices.Clone(prefix), trust.ReviewKey), To: trust.LensKey})
 	case len(keep) == 0:
-		p.meta.Delete("verified")
+		p.meta.Delete(trust.ReviewKey)
 	default:
-		p.meta.Set("verified", keep)
+		p.meta.Set(trust.ReviewKey, keep)
 	}
 	p.meta.Set(trust.LensKey, trust.AppendLenses(existing, lenses))
-	p.change(OpMoveEntries, "verified", lenses, trust.LensKey)
+	p.change(OpMoveEntries, trust.ReviewKey, lenses, trust.LensKey)
 }
 
 // renamed copies m with key from renamed to, in place; an empty from copies.

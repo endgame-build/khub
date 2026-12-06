@@ -26,6 +26,9 @@ ontology:
         cites: { to: any, many: true }
         lead: { to: note }
     case-study: {}
+    memo:
+      relations:
+        supersedes: { to: memo }
     vendor: {}
     decision:
       attributes:
@@ -39,6 +42,7 @@ const storage = `
 storage:
   note:       { layout: file, path: notes }
   case-study: { layout: file, path: studies }
+  memo:       { layout: file, path: memos }
   vendor:     { layout: collection, format: yaml, path: vendors.yaml }
   decision:   { layout: file, path: decisions, id_prefix: ad, id_date: true }
   part:       { layout: file, path: parts, id_prefix: { by: kind, map: { bolt: bl, nut: nt } } }
@@ -552,5 +556,22 @@ func TestImportLinksSupersessionOfDeprecatedConceptsOnly(t *testing.T) {
 	}
 	if got := read(t, root, "notes/next.md"); strings.Contains(got, "supersedes") {
 		t.Fatalf("next should supersede nothing:\n%s", got)
+	}
+}
+
+// A single-valued supersedes that already names the replaced concept by an
+// alias holds the edge, so the derived key still goes.
+func TestImportDropsSupersededByHeldUnderAnAlias(t *testing.T) {
+	root := newWS(t)
+	bundle := t.TempDir()
+	write(t, bundle, "memos/old.md", "---\ntype: memo\nstatus: deprecated\naliases: [legacy]\n"+
+		"superseded_by: /memos/new.md\n---\n")
+	write(t, bundle, "memos/new.md", "---\ntype: memo\nsupersedes: legacy\n---\n")
+	run(t, root, bundle, okfimport.Options{})
+	if got := read(t, root, "memos/old.md"); strings.Contains(got, "superseded_by") {
+		t.Fatalf("old should drop the derived key:\n%s", got)
+	}
+	if got := read(t, root, "memos/new.md"); !strings.Contains(got, "supersedes: old\n") {
+		t.Fatalf("new should still supersede old:\n%s", got)
 	}
 }

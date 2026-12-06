@@ -38,7 +38,7 @@ func Rank(tier string) int { return slices.Index(Tiers, tier) }
 // `generated`. `status` is content: a lifecycle change voids a review.
 var bookkeeping = map[string]bool{
 	"type": true, "author": true, "created": true, "updated": true,
-	"generated": true, "verified": true, "tags": true, "aliases": true, "stale_after": true,
+	"generated": true, ReviewKey: true, "tags": true, "aliases": true, "stale_after": true,
 }
 
 // Bookkeeping reports whether a declared field is not content (see
@@ -77,9 +77,12 @@ func Rev(rtype *schema.ResolvedType, meta *omap.Map, body string) string {
 // ignores it, so recording a verdict never voids a review.
 const LensKey = "x-khub-lenses"
 
+// ReviewKey is OKF's `verified` (§5.3): the reviews of the whole concept.
+const ReviewKey = "verified"
+
 // Events reads `verified` as a list of mappings: a bare mapping is one event
 // (OKF), and an entry that is not a mapping is no event.
-func Events(meta *omap.Map) []*omap.Map { return mappings(meta, "verified") }
+func Events(meta *omap.Map) []*omap.Map { return mappings(meta, ReviewKey) }
 
 // LensEvents reads LensKey as a list of mappings, as Events reads `verified`.
 func LensEvents(meta *omap.Map) []*omap.Map { return mappings(meta, LensKey) }

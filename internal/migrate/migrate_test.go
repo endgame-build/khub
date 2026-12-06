@@ -34,6 +34,10 @@ ontology:
     old:
       attributes:
         status: { enum: [stable, deprecated] }
+    staged:
+      attributes:
+        status: { enum: [stable, deprecated] }
+        stage: { enum: [draft, review] }
     flag:
       attributes:
         draft: { type: bool }
@@ -49,6 +53,7 @@ storage:
   svc:  { layout: file, path: svcs, format: yaml }
   keep: { layout: file, path: keeps }
   old:  { layout: file, path: olds }
+  staged: { layout: file, path: stageds }
   flag: { layout: file, path: flags }
   row:  { layout: collection, format: yaml, path: rows.yaml }
   jrow: { layout: collection, format: json, path: jrows.json }
@@ -377,5 +382,17 @@ func TestLensVerdictsMoveToTheExtensionKey(t *testing.T) {
 	}
 	if second := run(t, root); len(second.Migrated) != 0 || len(second.Conflicts) != 0 {
 		t.Fatalf("second run: %+v", second)
+	}
+}
+
+// A lifecycle value a narrowed status enum lacks never moves: `status: draft`
+// moved to a field whose enum holds `draft` would read as stable.
+func TestALifecycleStatusNeverMoves(t *testing.T) {
+	root := newWS(t)
+	src := "---\ntype: staged\nstatus: draft\n---\n"
+	write(t, root, "stageds/s.md", src)
+	run(t, root)
+	if got := read(t, root, "stageds/s.md"); got != src {
+		t.Fatalf("rewritten:\n%s", got)
 	}
 }

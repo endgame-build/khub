@@ -83,20 +83,23 @@ cross-checks khub's trust against the reference parser.
   writes a review as a date-time: `verify --at 2026-01-14` refuses as before.
   `khub upgrade` no longer rewrites a date-only `stale_after`.
 - **A `stale_after` that does not parse is never fresh (OKF 0.3 §5.5).** It
-  counts as expired in `status`, `stale`, `check --stale` and `serve`, which
-  say `its stale_after does not parse`; a null or empty one is no date. A
+  counts as expired in `status`, `stale`, `check --stale` and `serve`; the
+  last two name the value (`its stale_after, "soon", does not parse`), and
+  name the date of one that has passed. A null or empty one is no date. A
   past date-only `stale_after` now expires too.
 - **A `status` outside `draft | stable | deprecated` is not current (OKF 0.3
   §5.4).** It was read as `stable`. It is now kept as written and read as
   unpublished: `draft: true` in rows, outside `check`'s active set, and matched
   as written by `query --status`. validate still reports it.
 - **`status` takes the OKF lifecycle values only (OKF 0.3 §5.4).** A type
-  that redeclares `status` with a value outside `draft | stable | deprecated`
-  is refused by every command, `upgrade --no-schema` included, as a
-  `schema_error` (exit 2). Its values used to read as stable. A type may still
-  narrow the enum or make `status` required. The error names the fix: rename
-  the type's own attribute in the ontology, then run `khub upgrade`, which
-  moves each value to the field whose enum holds it.
+  that redeclares `status` with a value outside `draft | stable | deprecated`,
+  as another type, or with a default outside those values is refused by every
+  command, `upgrade --no-schema` included, as a `schema_error` (exit 2). Its
+  values used to read as stable. A type may still narrow the enum or make
+  `status` required. The error names the fix: rename the type's own attribute
+  in the ontology, then run `khub upgrade --no-schema`, which moves each value
+  to the field whose enum holds it. A lifecycle value a narrowed enum lacks
+  never moves to another field, so a `status: draft` stays a draft.
 - **`status` judges OKF 0.3 conformance (§11.1).** A `.md` file without
   frontmatter or without a `type` is no concept and no longer breaks it, so a
   `README.md` or a `docs/` page leaves `okf_conformant` true. A file breaks it
@@ -138,14 +141,16 @@ cross-checks khub's trust against the reference parser.
    `reindex --check` reads a 0.38.0 index as stale.
 2. If a type redeclares `status` with values of its own, every command
    refuses the workspace. Rename that attribute in `.khub/ontology.yaml`
-   (for example to `decision`); the upgrade in the next step moves each
-   value to it.
-3. Run `khub upgrade --dry-run`, then `khub upgrade`. On a 0.37.0 workspace
-   it rewrites the root `index.md`, whose stamp becomes `'0.3'`
-   (`index: updated`), and moves the lens verdicts `khub review --record`
-   wrote to `verified` to the end of `x-khub-lenses` (`migrated` lists each
-   entity, `verified → x-khub-lenses`; a `verified` left empty goes). No other
-   entity file moves. Until it runs, `review` and `check --require-lenses`
+   (for example to `decision`), then run the next step with `--no-schema`:
+   a plain `khub upgrade` replaces the ontology with the preset's and drops
+   the rename. The upgrade moves each value to the renamed field.
+3. Run `khub upgrade --dry-run`, then `khub upgrade` (with `--no-schema`
+   after step 2). On a 0.37.0 workspace it rewrites the root `index.md`,
+   whose stamp becomes `'0.3'` (`index: updated`), and moves the lens
+   verdicts `khub review --record` wrote to `verified` to the end of
+   `x-khub-lenses` (`migrated` lists each entity, `verified →
+   x-khub-lenses`; a `verified` left empty goes). Apart from those and the
+   status values step 2 moves, no entity file changes. Until it runs, `review` and `check --require-lenses`
    read those verdicts as missing. An older workspace also takes the
    migrations it always took.
 4. Run `khub check`, and the gates your CI runs. Four readings can differ

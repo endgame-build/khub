@@ -360,7 +360,7 @@ func TestStaleAfterExpires(t *testing.T) {
 	}
 	// OKF §5.5: a value that does not parse is never fresh.
 	meta.Set("stale_after", "soon")
-	if !Expired(meta, at("2020-01-01T00:00:00Z")) || ExpiredReason(meta) != "its stale_after does not parse" {
+	if !Expired(meta, at("2020-01-01T00:00:00Z")) || ExpiredReason(meta) != `its stale_after, "soon", does not parse` {
 		t.Error("an unparseable stale_after read as fresh")
 	}
 	// A date alone is midnight UTC that day, quoted or a YAML date.
@@ -369,9 +369,14 @@ func TestStaleAfterExpires(t *testing.T) {
 		if Expired(meta, at("2026-01-15T23:59:59Z")) || !Expired(meta, at("2026-01-16T00:00:00Z")) {
 			t.Errorf("date-only %#v: wrong expiry", v)
 		}
-		if ExpiredReason(meta) != "its stale_after has passed" {
+		if ExpiredReason(meta) != "its stale_after, 2026-01-16, has passed" {
 			t.Errorf("date-only %#v: reason %q", v, ExpiredReason(meta))
 		}
+	}
+	// A control character in a value that does not parse reaches no terminal.
+	meta.Set("stale_after", "x\x1b[2Jy")
+	if got := ExpiredReason(meta); got != `its stale_after, "x\x1b[2Jy", does not parse` {
+		t.Errorf("reason %q", got)
 	}
 	// OKF §11.2: null and empty are absent.
 	for _, v := range []any{nil, "", "  "} {

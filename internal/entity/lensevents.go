@@ -68,7 +68,7 @@ func AppendLensEvents(root string, dryRun bool,
 				rtype, _ := resolved.Types.Get(ev.Node.Type)
 				if rtype.Storage.Layout == schema.LayoutCollection {
 					// Lenses read md bodies of per-item and singleton types only.
-					return nil, errs.NoReviewList(ev.Node.Type)
+					return nil, errs.NoLensRecord(ev.Node.Type)
 				}
 				path := entityPath(root, idx, ev.Node)
 				original, err := fsio.ReadFile(root, path)

@@ -25,6 +25,7 @@ import (
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/ossie"
+	"github.com/endgame-build/khub/internal/values"
 )
 
 // schemaDoc is one authored document plus the file it came from. The name
@@ -615,7 +616,7 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 	for _, an := range decl.Attributes.Keys() {
 		ad, _ := decl.Attributes.Get(an)
 		if existing, ok := attributes.Get(an); ok {
-			if err := checkStatusEnum(name, an, existing, ad); err != nil {
+			if err := checkStatusOverride(name, an, existing, ad); err != nil {
 				return nil, err
 			}
 			attributes.Set(an, overrideAttr(an, existing, ad))
@@ -786,12 +787,26 @@ func resolveItems(name string, decl *AttrDecl) *ResolvedAttribute {
 	return resolveAttr(name, decl, false)
 }
 
-// checkStatusEnum refuses a type whose `status` enum holds a value the base
-// enum lacks (OKF §5.4). Narrowing to a subset and a required-only override
-// stay allowed.
-func checkStatusEnum(typeName, attrName string, baseAttr *ResolvedAttribute, ad *AttrDecl) error {
+// checkStatusOverride refuses a type whose `status` changes what status
+// holds (OKF §5.4): another type, a list or an object, a default outside the
+// lifecycle values, or an enum value the base enum lacks. Narrowing to a
+// subset and a required-only override stay allowed.
+func checkStatusOverride(typeName, attrName string, baseAttr *ResolvedAttribute, ad *AttrDecl) error {
 	if attrName != "status" {
 		return nil
+	}
+	switch {
+	case ad.Type != nil && *ad.Type != baseAttr.BaseType:
+		return errs.StatusShape(typeName, fmt.Sprintf("as type '%s'", *ad.Type), baseAttr.Enum)
+	case ad.Items != nil:
+		return errs.StatusShape(typeName, "as a list", baseAttr.Enum)
+	case ad.Fields != nil:
+		return errs.StatusShape(typeName, "as an object", baseAttr.Enum)
+	}
+	if ad.Default != nil {
+		if s, ok := ad.Default.(string); !ok || !values.IsLifecycle(s) {
+			return errs.StatusShape(typeName, fmt.Sprintf("with default '%s'", values.Str(ad.Default)), baseAttr.Enum)
+		}
 	}
 	var foreign []string
 	for _, v := range ad.Enum {

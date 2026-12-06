@@ -117,7 +117,7 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 		return nil, err
 	}
 	rtype, _ := resolved.Types.Get(node.Type)
-	attr, ok := rtype.Attributes.Get("verified")
+	attr, ok := rtype.Attributes.Get(trust.ReviewKey)
 	if !ok || attr.Items == nil || attr.Items.Fields == nil {
 		return nil, errs.NoReviewList(node.Type)
 	}
@@ -136,7 +136,7 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 	event.Set("by", by)
 	event.Set("at", canon.DateTime{ISO: at})
 	event.Set("rev", rev)
-	record := func(m *omap.Map) { appendEvent(m, "verified", event) }
+	record := func(m *omap.Map) { appendEvent(m, trust.ReviewKey, event) }
 
 	path := entityPath(root, idx, node)
 	res := &VerifyResult{

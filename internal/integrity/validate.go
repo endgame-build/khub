@@ -329,7 +329,7 @@ func legacyAttrErrors(rtype *schema.ResolvedType, attr *schema.ResolvedAttribute
 		}
 	}
 	reasons := attrErrors(attr, value)
-	if attr.Name == "verified" {
+	if attr.Name == trust.ReviewKey {
 		if _, lenses := trust.SplitLegacyLenses(value); len(lenses) > 0 {
 			reasons = append(reasons, fmt.Sprintf("verified holds lens verdicts (%d) — "+
 				"run `khub upgrade` to move them to %s", len(lenses), trust.LensKey))
@@ -393,14 +393,14 @@ func actorGaps(tname, slug string, meta *omap.Map) []FieldError {
 		by, _ := g.Get("by")
 		check("generated", "generated.by", by)
 	}
-	events, isList := metaGet(meta, "verified").([]any)
+	events, isList := metaGet(meta, trust.ReviewKey).([]any)
 	if !isList {
-		events = []any{metaGet(meta, "verified")}
+		events = []any{metaGet(meta, trust.ReviewKey)}
 	}
 	for i, e := range events {
 		if m, isMap := e.(*omap.Map); isMap {
 			by, _ := m.Get("by")
-			check("verified", fmt.Sprintf("verified[%d].by", i), by)
+			check(trust.ReviewKey, fmt.Sprintf("verified[%d].by", i), by)
 		}
 	}
 	return out

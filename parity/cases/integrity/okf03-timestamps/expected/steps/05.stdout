@@ -2,5 +2,5 @@ orphan requirement/req-future
 orphan requirement/req-garbage
 orphan requirement/req-null
 orphan requirement/req-past
-expired requirement/req-garbage: its stale_after does not parse
-expired requirement/req-past: its stale_after has passed
+expired requirement/req-garbage: its stale_after, "soon", does not parse
+expired requirement/req-past: its stale_after, 2026-01-10, has passed

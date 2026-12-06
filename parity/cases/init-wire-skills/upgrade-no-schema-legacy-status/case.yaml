@@ -1,6 +1,7 @@
 # A workspace whose api redeclares `status` with a vocabulary of its own
 # (proposed, active, deprecated) is refused by every command, `upgrade
-# --no-schema` included, with the fix: rename the attribute, then upgrade.
+# --no-schema` included, with the fix: rename the attribute, then upgrade
+# --no-schema.
 # Once the ontology calls it `lifecycle`, upgrade moves each value the base
 # status lacks to `lifecycle`, a `draft: true` becomes `status: draft`, a
 # false flag goes, bare `sources` move to `references`, and check passes.

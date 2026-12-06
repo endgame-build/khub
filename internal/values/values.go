@@ -247,6 +247,11 @@ const (
 	StatusDeprecated = "deprecated"
 )
 
+// IsLifecycle reports whether s is one of the base `status` values.
+func IsLifecycle(s string) bool {
+	return s == StatusDraft || s == StatusStable || s == StatusDeprecated
+}
+
 // EffectiveStatus is the one lifecycle reading of an entity. A truthy legacy
 // `draft` flag reads as draft whatever the status says, so a 0.30.0 draft
 // stays unpublished until `khub upgrade` migrates it and is never published by

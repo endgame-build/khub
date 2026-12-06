@@ -236,8 +236,37 @@ ontology:
 	le := asLocatedErr(t, err)
 	want := "Type 'adr' redeclares status with 'proposed', 'rejected', outside the lifecycle values " +
 		"draft, stable, deprecated. Rename the type's own attribute in the ontology (for example to " +
-		"`decision`), then run `khub upgrade`, which moves each value to the field whose enum holds it"
+		"`decision`), then run `khub upgrade --no-schema`, which moves each value to the field whose enum holds it"
 	if le.Code != "schema_error" || le.Message != want || le.Type != "adr" {
 		t.Errorf("got %s %q (type %q)", le.Code, le.Message, le.Type)
+	}
+}
+
+// A status redeclaration may not change what status holds: another type, a
+// list, an object, or a default outside the lifecycle values.
+func TestStatusKeepsItsShape(t *testing.T) {
+	base := corePresetDoc(t)
+	if _, err := ResolveWith(base, writeSchemaFiles(t, `
+ontology:
+  entities:
+    same:
+      attributes:
+        status: { type: text, default: draft }
+`)); err != nil {
+		t.Fatalf("a lifecycle default refused: %v", err)
+	}
+	for decl, change := range map[string]string{
+		"{ type: number }":      "as type 'number'",
+		"{ type: list }":        "as type 'list'",
+		"{ default: proposed }": "with default 'proposed'",
+	} {
+		_, err := ResolveWith(base, writeSchemaFiles(t, "\nontology:\n  entities:\n    adr:\n      attributes:\n        status: "+decl+"\n"))
+		le := asLocatedErr(t, err)
+		want := "Type 'adr' redeclares status " + change + ", but status holds one of the lifecycle values " +
+			"draft, stable, deprecated. Rename the type's own attribute in the ontology (for example to " +
+			"`decision`), then run `khub upgrade --no-schema`, which moves each value to the field whose enum holds it"
+		if le.Code != "schema_error" || le.Message != want {
+			t.Errorf("%s: got %s %q", decl, le.Code, le.Message)
+		}
 	}
 }
