@@ -69,7 +69,7 @@ func registerExport(root *cobra.Command) {
 	cmd.Args = clickArity(0)
 	cmd.Long = cmd.Short + "\n\nOne md concept per entity at a path mirroring the workspace; json, yaml and " +
 		"collection rows are materialized as md. Declared relations become a `# Related` section of " +
-		"bundle-absolute links. Lens verdicts move out of verified to x-khub-lenses. Every directory gets an " +
+		"bundle-absolute links. Lens verdicts still in verified move to x-khub-lenses. Every directory gets an " +
 		"index.md, and the root one carries the workspace index.md's frontmatter, okf_version stamped. The " +
 		"workspace's Ossie ontology is copied to ontology.yaml. " +
 		"Only entities are exported: .khub/, agent files and ignored paths stay out, and strays are listed. " +

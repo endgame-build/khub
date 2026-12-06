@@ -72,10 +72,20 @@ func Rev(rtype *schema.ResolvedType, meta *omap.Map, body string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
+// LensKey is the undeclared OKF extension key (§4.1) that holds an entity's
+// lens verdicts (`khub review --record`). Undeclared, it is no content: Rev
+// ignores it, so recording a verdict never voids a review.
+const LensKey = "x-khub-lenses"
+
 // Events reads `verified` as a list of mappings: a bare mapping is one event
 // (OKF), and an entry that is not a mapping is no event.
-func Events(meta *omap.Map) []*omap.Map {
-	raw, _ := meta.Get("verified")
+func Events(meta *omap.Map) []*omap.Map { return mappings(meta, "verified") }
+
+// LensEvents reads LensKey as a list of mappings, as Events reads `verified`.
+func LensEvents(meta *omap.Map) []*omap.Map { return mappings(meta, LensKey) }
+
+func mappings(meta *omap.Map, key string) []*omap.Map {
+	raw, _ := meta.Get(key)
 	list, isList := raw.([]any)
 	if !isList {
 		list = []any{raw}
@@ -89,13 +99,48 @@ func Events(meta *omap.Map) []*omap.Map {
 	return out
 }
 
-// IsLensEvent reports whether an event is a lens verdict (`khub review
-// --record`): it carries a `lens` key. A lens verdict answers one review
-// question about the body; it is not a review of the entity, so no tier,
-// supersession or trust gate ever counts it.
+// IsLensEvent reports whether an event is a lens verdict: it carries a `lens`
+// key. A lens verdict answers one review question about the body; it is not a
+// review of the entity, so no tier, supersession or trust gate ever counts
+// one. Verdicts live under LensKey; one still in `verified` was written
+// before 0.38.0, and `khub upgrade` moves it.
 func IsLensEvent(event *omap.Map) bool {
 	_, has := event.Get("lens")
 	return has
+}
+
+// AppendLenses is the LensKey value with lenses appended after the verdicts
+// it already holds. A bare mapping or scalar is a one-entry list.
+func AppendLenses(existing any, lenses []any) []any {
+	switch v := existing.(type) {
+	case nil:
+		return slices.Clone(lenses)
+	case []any:
+		return slices.Concat(v, lenses)
+	default:
+		return slices.Concat([]any{v}, lenses)
+	}
+}
+
+// SplitLegacyLenses splits a `verified` value into the entries that stay and
+// the lens verdicts written there before 0.38.0, both in their order. A bare
+// mapping is a one-entry list; any other value has no entries.
+func SplitLegacyLenses(verified any) (keep, lenses []any) {
+	var items []any
+	switch v := verified.(type) {
+	case []any:
+		items = v
+	case *omap.Map:
+		items = []any{v}
+	}
+	for _, item := range items {
+		if m, ok := item.(*omap.Map); ok && IsLensEvent(m) {
+			lenses = append(lenses, item)
+		} else {
+			keep = append(keep, item)
+		}
+	}
+	return keep, lenses
 }
 
 // NewestReview is the index in Events of the newest event that is not a lens

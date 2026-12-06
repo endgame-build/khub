@@ -13,9 +13,10 @@ date alone is a timestamp, an unknown `status` is not current, and a type can
 no longer give `status` values of its own. `reindex`
 keeps the bundle metadata on the root `index.md`, and `export --okf` carries
 it, the ontology, and OKF's `superseded_by` from a new base `supersedes` edge.
-Entities khub wrote before are valid 0.3, so nothing is rewritten. `khub
-upgrade` re-stamps the root `index.md` once; see Migration for the gates that
-can read existing content differently. CI checks the bundles `khub export`
+Lens verdicts move out of `verified` to `x-khub-lenses`, where no OKF reader
+counts them as reviews. `khub upgrade` re-stamps the root `index.md` once and
+moves recorded lens verdicts; see Migration for the gates that can read
+existing content differently. CI checks the bundles `khub export`
 writes with the OKF 0.3 reference checker (`validate.py --strict`) and
 cross-checks khub's trust against the reference parser.
 
@@ -40,14 +41,26 @@ cross-checks khub's trust against the reference parser.
   /ontology.yaml`; the workspace's `.khub/ontology.yaml` is copied byte for
   byte to `ontology.yaml` at the bundle root and listed in the JSON's new
   `assets`. Frontmatter there that does not parse refuses as `malformed_index`.
-  Lens verdicts move from `verified` to `x-khub-lenses` in each concept, since
-  another OKF 0.3 reader would count them as reviews (§5.3); the workspace
-  keeps them in `verified`.
+  `x-khub-lenses` is copied as written, and a lens verdict a workspace not yet
+  upgraded keeps in `verified` moves after the ones there, since another OKF
+  0.3 reader would count it as a review (§5.3).
 - The plugin (0.1.14) ships the `khub` skill that says any `<scheme>:<id>`
   verifier other than `human:` reads as machine.
 
 ### Changed
 
+- **Lens verdicts live in `x-khub-lenses`, not `verified` (OKF 0.3 §5.3).**
+  OKF reads every `verified` entry as a review of the whole concept, and
+  `reindex` stamps the workspace as an OKF 0.3 bundle, so another reader
+  counted each verdict as a review. `khub review --record` now appends to
+  `x-khub-lenses`, an undeclared OKF extension key (§4.1), so recording a
+  verdict still moves no `rev` and stamps no `generated`, and needs no
+  `verified` declared on the type. `review` and `check --require-lenses` read
+  verdicts from there only; one left in `verified` counts for nothing, and
+  `validate` names it with `run khub upgrade`, which moves it.
+  `superseded_verifications` indexes `verified`, which now holds reviews
+  only. `validate --strict` accepts every `x-` key, and `serve` no longer
+  lists `x-khub-lenses` as an attribute.
 - **Only a current review counts toward `trust` (OKF 0.3 §5.3).** A
   `verified` event counts only when its `at` is at or after the entity's
   `generated.at`, as well as matching its `rev` when it records one. An event
@@ -124,9 +137,13 @@ cross-checks khub's trust against the reference parser.
    (for example to `decision`); the upgrade in the next step moves each
    value to it.
 3. Run `khub upgrade --dry-run`, then `khub upgrade`. On a 0.37.0 workspace
-   the only file it rewrites is the root `index.md`, whose stamp becomes
-   `'0.3'` (`index: updated`); no entity file moves. An older workspace also
-   takes the migrations it always took.
+   it rewrites the root `index.md`, whose stamp becomes `'0.3'`
+   (`index: updated`), and moves the lens verdicts `khub review --record`
+   wrote to `verified` to the end of `x-khub-lenses` (`migrated` lists each
+   entity, `verified → x-khub-lenses`; a `verified` left empty goes). No other
+   entity file moves. Until it runs, `review` and `check --require-lenses`
+   read those verdicts as missing. An older workspace also takes the
+   migrations it always took.
 4. Run `khub check`, and the gates your CI runs. Four readings can differ
    from 0.37.0:
    - A `supersedes:` key an entity carried without its type declaring it is

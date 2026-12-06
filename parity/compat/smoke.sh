@@ -35,6 +35,11 @@
 # read from the schema OLD resolves (build-hub 0.7.0 records an adr's choice
 # in `decision`), never from `--version`.
 #
+# Where the binary has `review --record` (0.37.0 and later), the build-hub
+# set also records one lens verdict. One OLD wrote before 0.38.0 sits in
+# `verified`, so the tree migrates: validate names it before the upgrade,
+# the report moves it to `x-khub-lenses`, and NEW then reads it as a pass.
+#
 # A tree OLD wrote before 0.36.0 carries its ontology in khub's own
 # vocabulary. NEW refuses every raw read there with `schema_needs_upgrade`,
 # and the upgrade rewrites it as an Ossie ontology with the original as
@@ -141,6 +146,13 @@ author() {
       ok 0 "link affects"     "$bin" link ad-2026-01-15-use-stripe affects cmp-public-api
       ok 0 "link depends_on"  "$bin" link cmp-public-api depends_on cmp-stripe
       ok 0 "link supersedes"  "$bin" link ad-2026-01-15-drop-stripe supersedes ad-2026-01-15-use-stripe
+      if [ "$(printf '%s\n0.37.0\n' "$("$bin" --version)" | sort -V | head -1)" = "0.37.0" ]; then
+        ok 0 "get requirement path" "$bin" get req-pay-by-card --format json
+        local rpath; rpath=$(printf '%s' "$OUT" | jq -r .path)
+        ok 0 "review prompt" "$bin" review --changed "$rpath" --format json
+        printf '%s' "$OUT" | jq -c '.entities[0] as $e | {verdicts: [$e.lenses[0] | {id: $e.id, lens: .code, rev: $e.rev, q, verdict: "pass"}]}' > "$WORK/reply.json"
+        ok 0 "review --record a lens verdict" "$bin" review --record "$WORK/reply.json" --by human:ana --format json
+      fi
       AUTHORED=6 ANCHOR=cmp-public-api ANCHOR_EDGES=2 LINKED=req-pay-by-card STORAGE='^knowledge/' ;;
     firm-ops)
       ok 0 "add person"      "$bin" add person --name "Ada Lovelace" --role consultant
@@ -172,6 +184,12 @@ author() {
     | while read -r f; do if grep -qE '^[ -]*draft: |"draft": ' "$f"; then echo "$f"; fi; done)
   MIGRATES=0
   [ -n "$legacy" ] && MIGRATES=1
+  # A lens verdict under `verified` (written before 0.38.0) migrates too.
+  LENSED=0
+  # shellcheck disable=SC2016 # an awk program, not a shell expansion
+  find . -type f -name '*.md' ! -path './.git/*' ! -path './.khub/*' -print0 |
+    xargs -0 awk 'FNR == 1 { key = "" } /^[^ -]/ { key = $1 } key == "verified:" && /^  lens: / { found = 1 } END { exit !found }' 2>/dev/null &&
+    LENSED=1 MIGRATES=1
   return 0
 }
 
@@ -215,9 +233,15 @@ backward() {
     done
   else
     # Only a tree in khub's own vocabulary carries legacy entity shapes, so
-    # this tree's reads pass as written.
-    ok 0 "raw tree: validate" "$NEW" validate --format json
-    jq_eq "raw tree: no errors" '.errors' '[]'
+    # this tree's reads pass as written, but for a lens verdict in
+    # `verified`, which validate names until the upgrade moves it.
+    if [ "$LENSED" = 1 ]; then
+      ok 1 "raw tree: validate names the lens verdict" "$NEW" validate --format json
+      jq_eq "raw tree: every error is a lens verdict upgrade moves" '[.errors[]|.field=="verified" and (.reason|test("khub upgrade"))]|unique' '[true]'
+    else
+      ok 0 "raw tree: validate" "$NEW" validate --format json
+      jq_eq "raw tree: no errors" '.errors' '[]'
+    fi
     ok 0 "raw tree: check" "$NEW" check --format json
     jq_eq "raw tree: check passed" '.passed' 'true'
     ok 0 "raw tree: query" "$NEW" query --format json
@@ -274,6 +298,12 @@ backward() {
     jq_eq "no migration conflicts" '.migration_conflicts' '[]'
   else
     [ -z "$migrated" ] && pass "nothing to migrate" || fail "migrated a current tree" "$migrated"
+  fi
+  if [ "$LENSED" = 1 ]; then
+    jq_eq "upgrade moves the lens verdict to x-khub-lenses" '[.migrated[].changes[]|select(.op=="move_entries" and .field=="verified")|.to]' '["x-khub-lenses"]'
+    local lpath; lpath=$(printf '%s' "$report" | jq -r '[.migrated[]|select(any(.changes[]; .field=="verified"))|.path][0]')
+    ok 0 "NEW reads the moved verdict" "$NEW" review --changed "$lpath" --format json
+    jq_eq "the moved verdict passes" '[.entities[0].lenses[]|select(.state=="pass")]|length' '1'
   fi
   # git status within what the report names
   local allowed='^(\.khub/(ontology|policy|storage)\.yaml(\.bak)?|\.khub/templates/.*|\.khub/config\.yaml|index\.md|CLAUDE\.md|AGENTS\.md)$'

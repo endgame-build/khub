@@ -10,6 +10,7 @@ verified:
 - by: human:noor
   at: 2026-01-16T00:00:00Z
 x-khub-lenses:
+- {by: human:ana, at: 2026-01-16T00:00:00Z, lens: violation, verdict: pass, rev: 15dfd18b9df0, q: 6ede492164ea}
 - by: human:ana
   at: 2026-01-16T00:00:00Z
   lens: single

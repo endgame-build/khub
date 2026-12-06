@@ -1,5 +1,5 @@
 // The lens review: the state of every applicable lens of an entity, read from
-// the lens verdicts `khub review --record` appends to its `verified` list.
+// the lens verdicts `khub review --record` appends to its `x-khub-lenses` list.
 //
 // khub never answers a lens. It computes which lenses apply (exactly as
 // `validate <type/slug>` lists them), what the current content and question
@@ -122,14 +122,16 @@ func lensTemplates(root string, resolved *schema.ResolvedSchema) map[string]*tem
 	return out
 }
 
-// lensStates reads each lens's state from the entity's lens events. Of the
+// lensStates reads each lens's state from the entity's lens events (under
+// trust.LensKey; a verdict still in `verified` counts for nothing until
+// `khub upgrade` moves it). Of the
 // events for a lens whose `rev` and `q` both match now, the last in the list
 // decides: pass or fail. With none matching, stale when the lens has any
 // event, unreviewed when it has none. An event whose verdict is neither pass
 // nor fail, or that is not WellFormed (a bad `by` or `at`), is no verdict.
 func lensStates(lenses []template.LensView, meta *omap.Map, rev string) []LensState {
 	byLens := map[string][]*omap.Map{}
-	for _, e := range trust.Events(meta) {
+	for _, e := range trust.LensEvents(meta) {
 		code, isStr := e.Value("lens").(string)
 		verdict, _ := e.Value("verdict").(string)
 		if isStr && (verdict == VerdictPass || verdict == VerdictFail) && trust.WellFormed(e) {

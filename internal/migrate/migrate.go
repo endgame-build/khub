@@ -6,8 +6,9 @@
 // crashed upgrade re-runs cleanly; no ledger records what already ran. The ops
 // read the candidate's resolved schema: under --no-schema the old layer files
 // still declare a type-level status, and the status ops find nothing to move.
-// LegacyStatus and LegacySources are the detection validate shares, so the
-// gate names `khub upgrade` only for what upgrade migrates.
+// LegacyStatus, LegacySources and trust.SplitLegacyLenses are the detection
+// validate shares, so the gate names `khub upgrade` only for what upgrade
+// migrates.
 //
 // The package reads through index and writes through canon. It never imports
 // entity, which imports workspace, and it takes no lock: the caller owns the
@@ -26,6 +27,7 @@ import (
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/trust"
 	"github.com/endgame-build/khub/internal/values"
 )
 
@@ -327,6 +329,9 @@ func planEntity(rtype *schema.ResolvedType, meta, scan *omap.Map, prefix []strin
 	if p.conflict == nil {
 		migrateSources(p, rtype, prefix)
 	}
+	if p.conflict == nil {
+		migrateLenses(p, prefix)
+	}
 	return p
 }
 
@@ -428,6 +433,30 @@ func migrateSources(p *plan, rtype *schema.ResolvedType, prefix []string) {
 	}
 	p.meta.Set("references", merged)
 	p.change(OpMoveEntries, "sources", bare, "references")
+}
+
+// migrateLenses moves the lens verdicts `khub review --record` wrote to
+// `verified` before 0.38.0 to the end of trust.LensKey, in their order: OKF
+// §5.3 reads every `verified` entry as a review of the whole concept. The
+// reviews stay, and a `verified` left empty goes.
+func migrateLenses(p *plan, prefix []string) {
+	keep, lenses := trust.SplitLegacyLenses(p.meta.Value("verified"))
+	if len(lenses) == 0 {
+		return
+	}
+	existing, hasLenses := p.meta.Get(trust.LensKey)
+	switch {
+	case len(keep) == 0 && !hasLenses:
+		// The whole field moves, so its key is renamed and keeps its comments.
+		p.meta = renamed(p.meta, "verified", trust.LensKey)
+		p.renames = append(p.renames, canon.Rename{Path: append(slices.Clone(prefix), "verified"), To: trust.LensKey})
+	case len(keep) == 0:
+		p.meta.Delete("verified")
+	default:
+		p.meta.Set("verified", keep)
+	}
+	p.meta.Set(trust.LensKey, trust.AppendLenses(existing, lenses))
+	p.change(OpMoveEntries, "verified", lenses, trust.LensKey)
 }
 
 // renamed copies m with key from renamed to, in place; an empty from copies.

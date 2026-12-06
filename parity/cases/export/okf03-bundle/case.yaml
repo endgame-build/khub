@@ -1,7 +1,9 @@
 # What an OKF 0.3 bundle carries beyond the workspace copy. The client holds a
-# review and a lens verdict in `verified`; the bundle keeps the review there
-# and moves the verdict to `x-khub-lenses` (§5.3: every `verified` entry is a
-# review of the concept), spliced so the frontmatter comment stays. The
+# review and a lens verdict in `x-khub-lenses`, plus a legacy verdict an
+# un-upgraded workspace left in `verified`; the bundle keeps the review in
+# `verified` and moves the legacy verdict after the one in `x-khub-lenses`
+# (§5.3: every `verified` entry is a review of the concept), spliced so the
+# frontmatter comment stays. The
 # workspace's root index.md carries bundle metadata (`title`, `license`, a
 # comment); the bundle's root index.md keeps it, stamps okf_version and adds
 # `x-khub-ontology` naming `ontology.yaml`, the workspace's Ossie ontology
@@ -10,7 +12,7 @@
 steps:
 - argv: ["init", "firm-ops", "hub", "--no-wire"]
 - sh: |
-    printf -- '---\ntype: client\nname: Initech  # the client\ncreated: 2026-01-15\nverified:\n- {by: human:noor, at: 2026-01-16T00:00:00Z}\n- {by: human:ana, at: 2026-01-16T00:00:00Z, lens: single, verdict: pass, rev: 15dfd18b9df0, q: 651318ff2db7}\n---\nWe met Initech through a referral.\n' > hub/clients/initech.md
+    printf -- '---\ntype: client\nname: Initech  # the client\ncreated: 2026-01-15\nverified:\n- {by: human:noor, at: 2026-01-16T00:00:00Z}\n- {by: human:ana, at: 2026-01-16T00:00:00Z, lens: single, verdict: pass, rev: 15dfd18b9df0, q: 651318ff2db7}\nx-khub-lenses:\n- {by: human:ana, at: 2026-01-16T00:00:00Z, lens: violation, verdict: pass, rev: 15dfd18b9df0, q: 6ede492164ea}\n---\nWe met Initech through a referral.\n' > hub/clients/initech.md
     printf -- '---\n# what this bundle is\ntitle: Initech engagement\nlicense: CC-BY-4.0\nokf_version: '"'"'0.3'"'"'\n---\n' > hub/index.md
 - argv: ["-C", "hub", "reindex", "--format", "json"]
 - argv: ["-C", "hub", "export", "--okf", "bundle", "--format", "json"]

@@ -340,7 +340,8 @@ func TestExportReportsAnOldBundleItCouldNotRemove(t *testing.T) {
 
 // Lens verdicts leave `verified` for `x-khub-lenses`, through the splice, so
 // a comment and the reviews stay; a `verified` holding only verdicts is
-// dropped; an entity without verdicts is copied byte for byte.
+// dropped; verdicts left in `verified` beside `x-khub-lenses` follow the ones
+// there; an entity without verdicts is copied byte for byte.
 func TestExportMovesLensVerdicts(t *testing.T) {
 	root := newWS(t)
 	mixed := "---\ntype: note\ntitle: Mixed  # kept\nverified:\n" +
@@ -349,6 +350,9 @@ func TestExportMovesLensVerdicts(t *testing.T) {
 	write(t, root, "notes/mixed.md", mixed)
 	write(t, root, "notes/lens.md", "---\ntype: note\ntitle: Lens\nverified:\n"+
 		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: rule, verdict: holds}\n---\n")
+	write(t, root, "notes/half.md", "---\ntype: note\ntitle: Half\nverified:\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: old, verdict: holds}\n"+
+		"x-khub-lenses:\n- {by: agent/x, at: 2026-01-03T00:00:00Z, lens: new, verdict: holds}\n---\n")
 	plain := "---\ntype: note\ntitle: Plain   # spacing kept\nverified:\n- {by: human:a, at: 2026-01-01T00:00:00Z}\n---\n"
 	write(t, root, "notes/plain.md", plain)
 	out := filepath.Join(t.TempDir(), "bundle")
@@ -366,6 +370,10 @@ func TestExportMovesLensVerdicts(t *testing.T) {
 	lens := read(t, out, "notes/lens.md")
 	if strings.Contains(lens, "verified:") || !strings.Contains(lens, "x-khub-lenses:") {
 		t.Fatalf("lens-only verified should be dropped:\n%s", lens)
+	}
+	half := read(t, out, "notes/half.md")
+	if strings.Contains(half, "verified:") || strings.Index(half, "lens: new") > strings.Index(half, "lens: old") {
+		t.Fatalf("a legacy verdict should follow the moved ones:\n%s", half)
 	}
 	if got := read(t, out, "notes/plain.md"); got != plain {
 		t.Fatalf("plain changed\n got: %q\nwant: %q", got, plain)

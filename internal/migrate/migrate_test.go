@@ -341,3 +341,41 @@ func TestDateOnlyStaleAfterIsLeftAlone(t *testing.T) {
 		t.Fatal("a date-only stale_after was rewritten")
 	}
 }
+
+// Lens verdicts in `verified` move to the end of `x-khub-lenses` in their
+// order. A `verified` of verdicts alone is renamed, so its comments stay; the
+// reviews stay where they are; a second run changes nothing.
+func TestLensVerdictsMoveToTheExtensionKey(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/only.md", "---\ntype: note\nverified:   # verdicts\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: a, verdict: pass}\n---\nBody.\n")
+	write(t, root, "notes/mixed.md", "---\ntype: note\nverified:\n"+
+		"- {by: human:a, at: 2026-01-01T00:00:00Z}\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: a, verdict: pass}\n"+
+		"x-khub-lenses:\n- {by: agent/x, at: 2026-01-03T00:00:00Z, lens: b, verdict: fail}\n---\n")
+	write(t, root, "rows.yaml", "r1:\n  type: row\n  verified:\n  - {by: agent/x, lens: a}\n")
+	res := run(t, root)
+
+	if got, want := read(t, root, "notes/only.md"), "---\ntype: note\nx-khub-lenses:   # verdicts\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: a, verdict: pass}\n---\nBody.\n"; got != want {
+		t.Fatalf("only\n got: %q\nwant: %q", got, want)
+	}
+	mixed := read(t, root, "notes/mixed.md")
+	v, l := strings.Index(mixed, "verified:"), strings.Index(mixed, "x-khub-lenses:")
+	if v < 0 || l < v || strings.Contains(mixed[v:l], "lens:") || !strings.Contains(mixed[v:l], "human:a") ||
+		strings.Index(mixed, "lens: b") > strings.Index(mixed, "lens: a") {
+		t.Fatalf("mixed: reviews stay, verdicts follow the existing ones:\n%s", mixed)
+	}
+	for _, id := range []string{"note/only", "note/mixed", "row/r1"} {
+		c := entity(t, res, id).Changes
+		if len(c) != 1 || c[0].Op != migrate.OpMoveEntries || c[0].Field != "verified" || c[0].To != "x-khub-lenses" {
+			t.Fatalf("%s changes = %+v", id, c)
+		}
+	}
+	if got := read(t, root, "rows.yaml"); strings.Contains(got, "verified") || !strings.Contains(got, "x-khub-lenses") {
+		t.Fatalf("row:\n%s", got)
+	}
+	if second := run(t, root); len(second.Migrated) != 0 || len(second.Conflicts) != 0 {
+		t.Fatalf("second run: %+v", second)
+	}
+}

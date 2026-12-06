@@ -19,9 +19,9 @@
 //
 // Two things differ from the workspace copy, each spliced into an md
 // entity's frontmatter so its other bytes stay: a deprecated entity another
-// one `supersedes` gains OKF `superseded_by` (§5.4), and the lens verdicts
-// `khub review --record` keeps in `verified` move to `x-khub-lenses`, since
-// another OKF reader would count them as reviews of the concept (§5.3).
+// one `supersedes` gains OKF `superseded_by` (§5.4), and the lens verdicts a
+// workspace not yet upgraded keeps in `verified` move to `x-khub-lenses`,
+// since another OKF reader would count them as reviews of the concept (§5.3).
 //
 // The type's declared relations are appended as one `# Related` section of
 // bundle-absolute links (§6.1). A value that resolves to no concept is listed
@@ -76,10 +76,6 @@ const (
 	ontologyAsset = presets.OntologyFile
 	ontologyKey   = "x-khub-ontology"
 )
-
-// lensKey is where a concept carries the lens verdicts its workspace copy
-// keeps in `verified`.
-const lensKey = "x-khub-lenses"
 
 // Options controls one export. Force replaces a non-empty target that holds
 // a previous export and nothing else. DryRun plans the bundle and writes
@@ -500,11 +496,11 @@ func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node
 
 // bundleFront turns an entity's frontmatter into its concept's, and reports
 // whether it changed anything. supersededBy, when set, is written as
-// `superseded_by` unless the entity already holds that key. Lens verdicts
-// leave `verified` for `x-khub-lenses`, in their order, and a `verified`
-// left empty is dropped: OKF §5.3 reads every `verified` entry as a review
-// of the concept, which a verdict on one review question is not. An entity
-// that already holds `x-khub-lenses` keeps its verdicts where they are.
+// `superseded_by` unless the entity already holds that key. Lens verdicts a
+// workspace not yet upgraded keeps in `verified` move to the end of
+// `x-khub-lenses`, in their order, and a `verified` left empty is dropped:
+// OKF §5.3 reads every `verified` entry as a review of the concept, which a
+// verdict on one review question is not.
 func bundleFront(meta *omap.Map, supersededBy string) bool {
 	changed := false
 	if supersededBy != "" {
@@ -513,26 +509,7 @@ func bundleFront(meta *omap.Map, supersededBy string) bool {
 			changed = true
 		}
 	}
-	if _, taken := meta.Get(lensKey); taken {
-		return changed
-	}
-	var items []any
-	switch v := meta.Value("verified").(type) {
-	case []any:
-		items = v
-	case *omap.Map:
-		items = []any{v}
-	default:
-		return changed
-	}
-	keep, lenses := []any{}, []any{}
-	for _, item := range items {
-		if m, ok := item.(*omap.Map); ok && trust.IsLensEvent(m) {
-			lenses = append(lenses, item)
-		} else {
-			keep = append(keep, item)
-		}
-	}
+	keep, lenses := trust.SplitLegacyLenses(meta.Value("verified"))
 	if len(lenses) == 0 {
 		return changed
 	}
@@ -541,7 +518,7 @@ func bundleFront(meta *omap.Map, supersededBy string) bool {
 	} else {
 		meta.Set("verified", keep)
 	}
-	meta.Set(lensKey, lenses)
+	meta.Set(trust.LensKey, trust.AppendLenses(meta.Value(trust.LensKey), lenses))
 	return true
 }
 

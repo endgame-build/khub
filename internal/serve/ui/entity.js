@@ -200,7 +200,7 @@ export function parts(e, ctx, compact) {
   if (lede) head.lastChild.appendChild(changed);
 
   var since = el('section', { class: 'since', hidden: true });
-  if (compact && Array.isArray(fm.verified) && fm.verified.length) {
+  if (compact && reviews(fm).length) {
     api.getHistory(e.id).then(function (h) { drawSince(since, h.since_review, 0, changed); }, function () {});
   }
 
@@ -223,11 +223,7 @@ function review(e) {
   var box = el('div', { class: 'review' });
   var line = el('div', { class: 'rline' });
   if (m) line.appendChild(trustTag(m.trust));
-  // One review may be written as a mapping of its own. A lens verdict
-  // (`khub review --record`, an event with a `lens` key) is not a review.
-  var events = (Array.isArray(fm.verified) ? fm.verified : [fm.verified]).filter(function (ev) {
-    return ev && typeof ev === 'object' && !Object.prototype.hasOwnProperty.call(ev, 'lens');
-  });
+  var events = reviews(fm);
   var last = events[events.length - 1];
   line.appendChild(said(last ? (m && m.superseded ? 'last reviewed by' : 'reviewed by') : 'No review yet', last && last.by, last && last.at));
   var made = fm.generated || {};
@@ -268,6 +264,16 @@ function review(e) {
   return box;
 }
 
+// reviews are the review events in `verified`. One review may be written as a
+// mapping of its own. A lens verdict (an event with a `lens` key) is not a
+// review: it belongs in `x-khub-lenses`, and one left in `verified` by a
+// workspace not yet upgraded is skipped.
+function reviews(fm) {
+  return (Array.isArray(fm.verified) ? fm.verified : [fm.verified]).filter(function (ev) {
+    return ev && typeof ev === 'object' && !Object.prototype.hasOwnProperty.call(ev, 'lens');
+  });
+}
+
 // civil is the day of an instant on the reader's own calendar, as khub writes
 // its dates.
 function civil(at) {
@@ -298,13 +304,13 @@ function display(v) {
 
 // attributes are the frontmatter keys in file order, without what the rest of
 // the page says: the title, the description, the reviews, the writer, and the
-// relations when they are listed as links.
+// relations when they are listed as links. Lens verdicts are `khub review`'s.
 function attributes(e, t, lede, H) {
   var fm = e.frontmatter || {};
   var linked = Object.create(null); // a predicate may be named like an Object method
   (e.edges || []).forEach(function (edge) { if (!edge.derived && !e.stray) linked[edge.predicate] = true; });
   var keys = Object.keys(fm).filter(function (k) {
-    if (['type', 'verified', 'generated'].indexOf(k) !== -1 || linked[k]) return false;
+    if (['type', 'verified', 'generated', 'x-khub-lenses'].indexOf(k) !== -1 || linked[k]) return false;
     if ((k === 'title' || k === 'name') && fm[k] === t) return false;
     return !(k === 'description' && lede);
   });

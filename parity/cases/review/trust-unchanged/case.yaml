@@ -1,9 +1,10 @@
-# Lens verdicts never count toward trust. With lens events beside a human
-# verify the tier is human; after a body edit the lens events are stale and
-# the verify is superseded, the tier is unverified, check --require-verified
-# lists it, and superseded_verifications names only the verify, at its index
-# in the whole list. The lens keys survive the edit and an upgrade that
-# rewrites the file (it migrates a legacy `draft` key).
+# Lens verdicts never count toward trust. With lens events in x-khub-lenses
+# beside a human verify the tier is human; after a body edit the lens events
+# are stale and the verify is superseded, the tier is unverified, check
+# --require-verified lists it, and superseded_verifications names the verify
+# at its index in verified, which holds reviews only. x-khub-lenses survives
+# the edit and an upgrade that rewrites the file (it migrates a legacy
+# `draft` key).
 steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
 - argv: ["add", "requirement", "--title", "Invoice totals", "--kind", "constraint"]

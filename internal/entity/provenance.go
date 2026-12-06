@@ -65,17 +65,18 @@ func stamp(rtype *schema.ResolvedType, meta *omap.Map, actor string) {
 	meta.Set("generated", g)
 }
 
-// appendVerified appends one event to m's `verified` list. A bare mapping
-// becomes a list, and every key already on an event stays as written.
-func appendVerified(m *omap.Map, event *omap.Map) {
-	existing, _ := m.Get("verified")
+// appendEvent appends one event to m's list under key (`verified`, or
+// trust.LensKey). A bare mapping becomes a list, and every key already on an
+// event stays as written.
+func appendEvent(m *omap.Map, key string, event *omap.Map) {
+	existing, _ := m.Get(key)
 	switch v := existing.(type) {
 	case nil:
-		m.Set("verified", []any{event})
+		m.Set(key, []any{event})
 	case []any:
-		m.Set("verified", append(v, event))
+		m.Set(key, append(v, event))
 	default:
-		m.Set("verified", []any{v, event})
+		m.Set(key, []any{v, event})
 	}
 }
 
@@ -135,7 +136,7 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 	event.Set("by", by)
 	event.Set("at", canon.DateTime{ISO: at})
 	event.Set("rev", rev)
-	record := func(m *omap.Map) { appendVerified(m, event) }
+	record := func(m *omap.Map) { appendEvent(m, "verified", event) }
 
 	path := entityPath(root, idx, node)
 	res := &VerifyResult{

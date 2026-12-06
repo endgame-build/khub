@@ -1,7 +1,7 @@
 package entity
 
-// Appending lens verdicts (`khub review --record`): one batch of `verified`
-// events, all or none, under one lock and one scan.
+// Appending lens verdicts (`khub review --record`): one batch of events under
+// `x-khub-lenses`, all or none, under one lock and one scan.
 
 import (
 	"errors"
@@ -13,9 +13,10 @@ import (
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/trust"
 )
 
-// LensEvent is one event to append to one entity's `verified` list.
+// LensEvent is one event to append to one entity's `x-khub-lenses` list.
 type LensEvent struct {
 	Node  index.Node
 	Event *omap.Map
@@ -36,7 +37,8 @@ type AppendedEvent struct {
 // its error.
 //
 // An event is not a write of content: like `verify`, this bumps no `updated`
-// and stamps no `generated`, and every other byte of the file is kept.
+// and stamps no `generated`, and every other byte of the file is kept. The
+// key is undeclared, so trust.Rev never reads it and no review is voided.
 func AppendLensEvents(root string, dryRun bool,
 	plan func(*schema.ResolvedSchema, *index.Index) ([]LensEvent, error)) ([]AppendedEvent, error) {
 	out := sink{dry: dryRun}
@@ -66,9 +68,6 @@ func AppendLensEvents(root string, dryRun bool,
 			f := byNode[ev.Node]
 			if f == nil {
 				rtype, _ := resolved.Types.Get(ev.Node.Type)
-				if attr, ok := rtype.Attributes.Get("verified"); !ok || attr.Items == nil || attr.Items.Fields == nil {
-					return nil, errs.NoReviewList(ev.Node.Type)
-				}
 				if rtype.Storage.Layout == schema.LayoutCollection {
 					// Lenses read md bodies of per-item and singleton types only.
 					return nil, errs.NoReviewList(ev.Node.Type)
@@ -90,7 +89,7 @@ func AppendLensEvents(root string, dryRun bool,
 				byNode[ev.Node] = f
 				files = append(files, f)
 			}
-			appendVerified(f.meta, ev.Event)
+			appendEvent(f.meta, trust.LensKey, ev.Event)
 			result = append(result, AppendedEvent{LensEvent: ev, Path: f.path})
 		}
 		texts := make([]string, len(files))

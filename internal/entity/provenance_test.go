@@ -122,7 +122,8 @@ func TestVerifyRestoresTheFileWhenPublishFails(t *testing.T) {
 
 // Keys an event carries beyond {by, at, rev} — the lens verdict keys among
 // them — survive every write that rewrites the file: edit, link, verify and
-// AppendLensEvents keep each existing event byte for byte.
+// AppendLensEvents keep each existing event byte for byte. A verdict lands
+// under x-khub-lenses, never in verified.
 func TestVerifiedEventExtraKeysSurviveWrites(t *testing.T) {
 	ws := newWSFrom(t, "nav", writePreset(t, "nav", navigationPreset, nil))
 	_, err := Create(ws, "note", CreateOpts{ID: "b", Fields: fields("title", "B"), UseTemplate: true})
@@ -158,6 +159,9 @@ func TestVerifiedEventExtraKeysSurviveWrites(t *testing.T) {
 	})
 	requireNoError(t, err)
 	contains("a lens append")
+	if text := readFile(t, path); !strings.HasSuffix(strings.Split(text, "\n---\n")[0], "x-khub-lenses:\n- by: human:ana\n  lens: x") {
+		t.Fatalf("the verdict should land under x-khub-lenses:\n%s", text)
+	}
 }
 
 // A refused plan writes nothing, and a dry run writes nothing either.

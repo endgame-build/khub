@@ -295,19 +295,21 @@ func validateEntity(
 		} else if key == "draft" {
 			errors = append(errors, FieldError{tname, slug, key,
 				"'draft' is retired; status carries the publish state — run `khub upgrade` to migrate it"})
-		} else if strict {
+		} else if strict && !strings.HasPrefix(key, "x-") {
 			errors = append(errors, FieldError{
 				tname, slug, key, "undeclared key rejected under --strict",
 			})
 		}
-		// else: an undeclared key is an allowed extension — left unchecked.
+		// else: an undeclared key is an allowed extension — left unchecked. An
+		// `x-` key is an OKF extension key (§4.1), which --strict allows too.
 	}
 	return errors
 }
 
 // legacyAttrErrors is attrErrors with the pre-OKF shapes `khub upgrade`
 // migrates named as such: a bare string entry in the base `sources` (once a
-// relation, now a list of OKF source objects), and a `status` outside the
+// relation, now a list of OKF source objects), a lens verdict left in
+// `verified` (it belongs under trust.LensKey), and a `status` outside the
 // base enum that upgrade can place. The detection is migrate's own, so the
 // hint appears only for what upgrade migrates; a typo gets the plain error.
 func legacyAttrErrors(rtype *schema.ResolvedType, attr *schema.ResolvedAttribute, value any) []string {
@@ -327,6 +329,12 @@ func legacyAttrErrors(rtype *schema.ResolvedType, attr *schema.ResolvedAttribute
 		}
 	}
 	reasons := attrErrors(attr, value)
+	if attr.Name == "verified" {
+		if _, lenses := trust.SplitLegacyLenses(value); len(lenses) > 0 {
+			reasons = append(reasons, fmt.Sprintf("verified holds lens verdicts (%d) — "+
+				"run `khub upgrade` to move them to %s", len(lenses), trust.LensKey))
+		}
+	}
 	if attr.Name == "status" && len(reasons) > 0 {
 		// LegacyStatus places only a non-empty string the enum lacks, so the
 		// one reason here is the enum error.
