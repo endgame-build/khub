@@ -72,6 +72,7 @@ import (
 	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -169,7 +170,56 @@ func SpliceCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename
 // ErrNoSplice when the change is not expressible (see the package-level
 // fallback policy).
 func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rename) ([]byte, error) {
-	text := string(src)
+	first, rest, err := firstDocument(string(src))
+	if err != nil {
+		return nil, err
+	}
+	if rest != "" {
+		out, err := spliceMapping(first, want, mode, renames)
+		if errors.Is(err, ErrNoSplice) {
+			// Every fallback re-emits the first document alone, which would
+			// drop the rest.
+			return nil, errs.MultipleDocuments()
+		}
+		if err != nil {
+			return nil, err
+		}
+		return append(out, rest...), nil
+	}
+	return spliceMapping(first, want, mode, renames)
+}
+
+// firstDocument splits text where its first YAML document ends: at a `---`
+// or `...` that follows content. khub reads the first document only
+// (LoadDocMode), so a splice edits that one and keeps the rest byte for byte.
+// rest is "" for a single document. A text whose bytes the lexer cannot
+// rebuild, and that holds more than one document, refuses.
+func firstDocument(text string) (first, rest string, err error) {
+	toks := lexer.Tokenize(text)
+	if reconcat(toks, text) != text && !restoreFoldSpaces(toks, text) {
+		if f, perr := parser.ParseBytes([]byte(text), 0); perr == nil && len(f.Docs) > 1 {
+			return "", "", errs.MultipleDocuments()
+		}
+		return text, "", nil
+	}
+	starts := tokenStarts(toks)
+	content := false
+	for i, tk := range toks {
+		switch tk.Type {
+		case token.DocumentHeaderType, token.DocumentEndType:
+			if content {
+				cut := starts[i] + leadLen(tk.Origin)
+				return text[:cut], text[cut:], nil
+			}
+		case token.CommentType:
+		default:
+			content = true
+		}
+	}
+	return text, "", nil
+}
+
+func spliceMapping(text string, want *omap.Map, mode ResolveMode, renames []Rename) ([]byte, error) {
 	toks, have, err := spliceable(text, mode)
 	if err != nil {
 		return nil, err

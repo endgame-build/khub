@@ -560,6 +560,14 @@ func NoLensRecord(type_ string) *Located {
 	}
 }
 
+// MultipleDocuments is `malformed_entity`: a write would have to re-emit a
+// YAML file that holds more than one document. khub reads the first document
+// only, and a re-emit would drop the others.
+func MultipleDocuments() *Located {
+	return New("malformed_entity", "The file holds more than one YAML document; khub reads the first one only, "+
+		"and this change would rewrite it without the rest, so nothing was written. Keep one document per file")
+}
+
 // IndexFrontmatterMalformed is `malformed_index`: the root index.md has
 // frontmatter reindex cannot read. OKF keeps that frontmatter (bundle metadata,
 // §8.1) across a regeneration, so reindex refuses rather than drop it.

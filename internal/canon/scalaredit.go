@@ -34,7 +34,9 @@ func EditTokens(text string, edits []TokenEdit) (string, error) {
 		return "", ErrNoSplice
 	}
 	f, err := parser.ParseBytes([]byte(text), 0)
-	if err != nil || len(f.Docs) != 1 || f.Docs[0].Body == nil {
+	// khub reads the first document only, so the paths address it; a token
+	// edit leaves every other document's bytes as they are.
+	if err != nil || len(f.Docs) == 0 || f.Docs[0].Body == nil {
 		return "", ErrNoSplice
 	}
 	at := tokenIndex(toks)
@@ -57,7 +59,7 @@ func EditTokens(text string, edits []TokenEdit) (string, error) {
 	out := reconcat(toks, text)
 	// Re-read the result: every edited token must read as Want.
 	g, err := parser.ParseBytes([]byte(out), 0)
-	if err != nil || len(g.Docs) != 1 || g.Docs[0].Body == nil {
+	if err != nil || len(g.Docs) != len(f.Docs) || g.Docs[0].Body == nil {
 		return "", ErrNoSplice
 	}
 	for _, e := range edits {

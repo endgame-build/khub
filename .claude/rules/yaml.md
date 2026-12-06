@@ -71,6 +71,15 @@ would read as another type, so what khub writes reads back the same at both
 altitudes; a hand-written plain `yes` still reads as a bool at the scan
 altitude.
 
+## Several documents in one file
+
+The loader reads a file's first YAML document only. A splice edits that one
+and keeps every later document byte for byte (`firstDocument` in
+`splice.go`); a change that would need the first document re-emitted refuses
+as `malformed_entity` (`errs.MultipleDocuments`), because every fallback
+re-emits the first document alone and would drop the rest.
+`canon.EditTokens` addresses the first document the same way.
+
 ## Merge keys
 
 A plain `<<` key merges a mapping, or a list of them, into its own mapping,
