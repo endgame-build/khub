@@ -4,7 +4,8 @@ This walkthrough builds a tiny firm-ops hub from nothing (one client, one person
 
 ## Install
 
-khub is a single static binary for macOS and Linux (amd64, arm64),
+khub is a single static binary for macOS, Linux and Windows (amd64, arm64;
+Windows is experimental),
 distributed through npm as `@endgame-build/khub` — one package carrying a
 prebuilt binary per platform, with a launcher that picks the matching one.
 Install it as a pinned dev dependency of the repo you are working in, so

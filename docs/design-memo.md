@@ -2,15 +2,17 @@
 
 ## What It Is
 
-khub is **structured, schema-bound context management for analytical and operational work**, a semantic, ontology-aligned context hub for agents. It gives an AI agent typed, validated, queryable context (structured memory it navigates and writes back to) instead of unstructured documents stuffed into a context window.
+khub is **an Open Knowledge Format (OKF) implementation that adds an ontology, a knowledge graph and an integrity gate to plain files in git**. It manages context for analytical and operational work. It gives an AI agent typed, validated, queryable context (structured memory it navigates and writes back to) instead of unstructured documents stuffed into a context window.
 
-One generic engine: every entity is a Markdown file with YAML frontmatter, a `.json`/`.yaml` document, or a row in a single-file collection, held in git. A khub schema defines the entity types, their attributes, and legal relations, and is resolved in memory for validation. A Go core provides schema-validated CRUD and graph queries. A generic CLI (`khub`) and an agent skill are thin, schema-driven surfaces over that core. khub is an Open Knowledge Format (OKF) implementation and extension: its Markdown entities are OKF concepts, and khub adds a typed schema, a graph, and the serialization formats and collections OKF lacks on top of its Markdown-only model. Any workspace projects to a conformant OKF bundle.
+khub's Markdown entities are OKF concepts. OKF leaves links untyped and has no type registry. khub adds an ontology (typed entities and legal relations), a knowledge graph derived from the files with no database behind it, referential integrity on write, the graph-wide `check` gate, and the serialization formats and collections OKF's Markdown-only model lacks. Any workspace projects to a conformant OKF bundle. [OKF](#okf) below covers how khub reads and writes the format.
+
+One generic engine: every entity is a Markdown file with YAML frontmatter, a `.json`/`.yaml` document, or a row in a single-file collection, held in git. A khub schema defines the entity types, their attributes, and legal relations, and is resolved in memory for validation. A Go core provides schema-validated CRUD and graph queries. A generic CLI (`khub`) and an agent skill are thin, schema-driven surfaces over that core.
 
 **The schema is the operational setup.** It configures what a given hub is *for*. The engine knows nothing about engineering, consulting, or research; the schema does. Swap the schema, and the same engine becomes a different operational hub.
 
 The product is two things at once:
 
-1. A library of **canonical ontology presets** (the operational setup): `firm-ops`, `build-hub`, and the smaller `build-lite`. Each preset encodes a judgment about how to model one kind of work.
+1. A library of **canonical ontology presets** (the operational setup): `firm-ops` and `build-hub`. Each preset encodes a judgment about how to model one kind of work.
 2. A **per-engagement workspace**: each engagement gets its own repo seeded from a preset, where agents and humans author entities and extend the schema as the work demands.
 
 ## Who It Serves

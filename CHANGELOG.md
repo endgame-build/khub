@@ -4,6 +4,14 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Changed
+
+- The README, the design memo and the npm package describe khub as an OKF
+  implementation that adds an ontology, a knowledge graph and an integrity gate
+  to plain files in git. Apache Ossie is still the format of `ontology.yaml`,
+  and the README covers it under Schema. The npm package gains the `okf`,
+  `open-knowledge-format` and `ontology` keywords.
+
 ## [0.38.0] — 2026-12-06
 
 khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md),
