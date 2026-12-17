@@ -11,6 +11,9 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   to plain files in git. Apache Ossie is still the format of `ontology.yaml`,
   and the README covers it under Schema. The npm package gains the `okf`,
   `open-knowledge-format` and `ontology` keywords.
+- The tagline `khub --help` prints is now "OKF plus an ontology, a knowledge
+  graph and an integrity gate, in git." It was "schema-bound context
+  management."
 
 ## [0.38.0] — 2026-12-06
 
