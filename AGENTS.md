@@ -4,11 +4,13 @@ This file provides guidance to Codex and any other agent that reads AGENTS.md wh
 
 ## What khub is
 
-Schema-bound, agent-facing context management. Entities live in git as Markdown
-(YAML frontmatter + body), as `.json`/`.yaml` documents, or as rows of a
-single-file collection. A khub schema (an Apache Ossie ontology plus khub's own policy and storage files) is the
-contract; the core packages do schema-validated CRUD and graph queries; the CLI
-is a thin adapter over them.
+An Open Knowledge Format (OKF) implementation that adds an ontology, a knowledge
+graph and an integrity gate to plain files in git. Its primary user is an AI
+agent. Entities live in git as Markdown (YAML frontmatter + body), as
+`.json`/`.yaml` documents, or as rows of a single-file collection.
+A khub schema (an Apache Ossie ontology plus khub's own policy and storage
+files) is the contract; the core packages do schema-validated CRUD and graph
+queries; the CLI is a thin adapter over them.
 
 khub is a single static Go binary. It was a Python package through 0.18.0; that
 implementation was retired at the Go cutover and is recoverable from git history.

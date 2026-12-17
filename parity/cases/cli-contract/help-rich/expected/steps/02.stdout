@@ -1,7 +1,7 @@
                                                                                 
  Usage: khub [OPTIONS] COMMAND [ARGS]...                                        
                                                                                 
- khub — schema-bound context management.                                        
+ khub — OKF plus an ontology, a knowledge graph and an integrity gate, in git.  
                                                                                 
 ╭─ Options ────────────────────────────────────────────────────────────────────╮
 │ --workspace  -C      <path>  Operate on this workspace instead of the        │
