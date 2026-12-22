@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/endgame-build/khub/internal/clock"
+	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/query"
@@ -264,7 +265,7 @@ func parseCounts(cmd *cobra.Command, counts, inCounts, outCounts []string) (
 // filters a field in_count; `count` has no second spelling. Best effort: with
 // no workspace or schema to read there is nothing to name.
 func shadowedField(cmd *cobra.Command, flag string) string {
-	field := fieldKey(flag)
+	field := entity.FieldKey(flag)
 	ws, err := resolveRoot()
 	if err != nil || !query.DeclaresField(ws, field) {
 		return ""

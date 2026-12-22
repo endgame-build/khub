@@ -309,3 +309,26 @@ func TestReadsAtACommit(t *testing.T) {
 		}
 	}
 }
+
+// The envelope conform scores is a file of today, and the workspace it is
+// scored against is the commit's.
+func TestConformScoresAgainstTheCommit(t *testing.T) {
+	self, ws := atWorkspace(t)
+	envelope := `{"entities": [{"type": "requirement", "fields": {"title": "second", "kind": "functional"}, "body": "The ledger balances."}]}`
+	if err := os.WriteFile(filepath.Join(ws, "envelope.json"), []byte(envelope), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := runCLI(t, self, ws, false, "schema", "conform", "envelope.json")
+	if now.code != 1 || !strings.Contains(now.stdout, "req-second") {
+		t.Errorf("the id is taken today:\n%s", now)
+	}
+	then := runCLI(t, self, ws, false, "--at", "2025-06-02", "schema", "conform", "envelope.json")
+	if then.code != 0 || !strings.Contains(then.stdout, `"conformant": 1`) {
+		t.Errorf("the id was free at the commit:\n%s", then)
+	}
+	for _, args := range [][]string{{"--at", "HEAD", "schema", "scaffold"}, {"--as-of", "2025-06-02", "schema", "scaffold"}} {
+		if r := runCLI(t, self, ws, false, args...); r.code != 0 || !strings.Contains(r.stdout, `"requirement"`) {
+			t.Errorf("khub %v:\n%s", args, r)
+		}
+	}
+}
