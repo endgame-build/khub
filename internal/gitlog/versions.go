@@ -33,29 +33,37 @@ type Version struct {
 	After   Blob
 }
 
-// FileVersions is the last limit commits that changed relpath, newest first,
-// and whether git may hold older ones, as it does when it cannot read them all. Outside a git repository, or for a file
+// FileHistory is the newest commits that changed a file, newest first.
+type FileHistory struct {
+	Versions []Version
+	More     bool // git may hold older ones
+	Unread   bool // git could not read them all, or a file as one left it
+}
+
+// FileVersions is the last limit commits that changed relpath. Outside a git repository, or for a file
 // git has never held, there are none. A rename starts a file's history anew, as
 // it does for the dates this package derives.
 //
 // The path is a path, never a pattern, whatever it holds; a config that follows
 // renames is overruled; and nothing is fetched, so an object a partial clone
 // left behind is unknown rather than a request to its remote.
-func FileVersions(root, relpath string, limit int) (versions []Version, more bool, err error) {
+func FileVersions(root, relpath string, limit int) (FileHistory, error) {
+	var versions []Version
 	ok, err := HasGitHistory(root)
 	if err != nil || !ok {
-		return nil, false, err
+		return FileHistory{}, err
 	}
 	out, code, err := run(root, "-c", "core.quotePath=true",
 		"log", "-n", strconv.Itoa(limit+1), "--raw", "--no-abbrev", "--no-renames", "--diff-merges=first-parent",
 		"--format=%x00%h%x00%P%x00%cd%x00%an%x00%s", "--date=short", "--", relpath)
 	if err != nil {
-		return nil, false, err
+		return FileHistory{}, err
 	}
-	more = code != 0
+	unread := code != 0
+	more := unread
 	shallow, _, err := run(root, "rev-parse", "--is-shallow-repository")
 	if err != nil {
-		return nil, false, err
+		return FileHistory{}, err
 	}
 	cut := strings.TrimSpace(shallow) == "true"
 
@@ -99,12 +107,16 @@ func FileVersions(root, relpath string, limit int) (versions []Version, more boo
 	}
 	held, err := blobs(root, want)
 	if err != nil {
-		return nil, false, err
+		return FileHistory{}, err
 	}
 	for i, o := range objects {
 		versions[i].Before, versions[i].After = held[o.before], held[o.after]
+		for _, id := range []string{o.before, o.after} {
+			// "" and "?" name no object, so git was not asked for one.
+			unread = unread || strings.Trim(id, "?") != "" && held[id].State == BlobUnknown
+		}
 	}
-	return versions, more, nil
+	return FileHistory{Versions: versions, More: more, Unread: unread}, nil
 }
 
 // blobs reads the objects ids name, in one git process. An all-zero id is a

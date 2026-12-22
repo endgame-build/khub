@@ -57,10 +57,11 @@ func History(root, id string, now time.Time) (*omap.Map, error) {
 		out.Set("malformed", strList(s.malformed))
 		return out, nil
 	}
-	versions, more, err := gitlog.FileVersions(root, s.idx.Paths[node], historyLimit)
+	history, err := gitlog.FileVersions(root, s.idx.Paths[node], historyLimit)
 	if err != nil {
 		return nil, err
 	}
+	versions, more := history.Versions, history.More
 	parse := func(b gitlog.Blob) *content {
 		if b.State != gitlog.BlobHeld {
 			return nil
@@ -104,15 +105,15 @@ func History(root, id string, now time.Time) (*omap.Map, error) {
 		commits = append(commits, commit(v, kind, fields))
 	}
 	note := ""
-	if len(versions) == 0 {
+	switch ok, err := gitlog.HasGitHistory(root); {
+	case err != nil:
+		return nil, err
+	case !ok:
+		note = "This workspace has no git history"
+	case history.Unread:
+		note = "Git could not read all of this file's history, as in a partial clone; khub fetches nothing"
+	case len(versions) == 0:
 		note = "Git holds no version of this file yet"
-		if ok, err := gitlog.HasGitHistory(root); err != nil {
-			return nil, err
-		} else if !ok {
-			note = "This workspace has no git history"
-		} else if more {
-			note = "Git could not read the history of this file, as in a partial clone; khub fetches nothing"
-		}
 	}
 	out.Set("commits", commits)
 	out.Set("more", more)
@@ -205,7 +206,7 @@ func clean(body string) string { return strings.TrimRight(canon.NormalizeNewline
 
 // sinceReview compares the entity now with the version its newest review saw.
 // nil when that review still holds, or there is none. note is why git shows no
-// version at all, "" when it shows some.
+// version, or not all, "" when it shows them.
 func (s *snapshot) sinceReview(node index.Node, rtype *schema.ResolvedType, current *content,
 	versions []gitlog.Version, parsed []*content, more bool, note string) any {
 	newest := trust.NewestReview(current.meta)

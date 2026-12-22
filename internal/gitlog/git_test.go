@@ -3,11 +3,15 @@ package gitlog
 import (
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -132,7 +136,7 @@ func readEverything(t *testing.T, root string) map[string]Dates {
 	if _, _, err := FirstCommitDate(root, "a.md"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := FileVersions(root, "a.md", 10); err != nil {
+	if _, err := FileVersions(root, "a.md", 10); err != nil {
 		t.Fatal(err)
 	}
 	return dates
@@ -160,8 +164,8 @@ func TestReadsRunNoConfiguredProgram(t *testing.T) {
 			t.Errorf("%s = %v, want %v", path, got[path], dates)
 		}
 	}
-	if versions, _, err := FileVersions(root, "a.md", 10); err != nil || len(versions) != 2 {
-		t.Errorf("FileVersions = %d versions, %v; want 2", len(versions), err)
+	if h, err := FileVersions(root, "a.md", 10); err != nil || len(h.Versions) != 2 || h.Unread {
+		t.Errorf("FileVersions = %+v, %v; want 2 versions", h, err)
 	}
 }
 
@@ -236,8 +240,8 @@ func TestReadsFetchNothing(t *testing.T) {
 	if !dates["a.md"].Unread || !dates["b.md"].Unread {
 		t.Errorf("dates = %v, want both unread", dates)
 	}
-	if _, more, err := FileVersions(root, "a.md", 10); !more || err != nil {
-		t.Errorf("FileVersions says it read the whole history: more %v, %v", more, err)
+	if h, err := FileVersions(root, "a.md", 10); !h.More || !h.Unread || err != nil {
+		t.Errorf("FileVersions says it read the whole history: %+v, %v", h, err)
 	}
 }
 
@@ -310,22 +314,16 @@ func TestUnreadHistoryIsNoDate(t *testing.T) {
 
 // git.go is the only file that starts git, so its settings hold for every call.
 func TestGitStartsInOnePlace(t *testing.T) {
-	launch := regexp.MustCompile(`exec\.(Command|CommandContext|LookPath)\([^)\n]*"git(\.exe)?"`)
 	found := 0
 	for _, dir := range []string{"../../internal", "../../cmd"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return err
 			}
-			text, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			if n := len(launch.FindAll(text, -1)); n > 0 {
-				found += n
-				if filepath.Base(path) != "git.go" {
-					t.Errorf("%s starts git; go through internal/gitlog/git.go", path)
-				}
+			n := gitLaunches(t, path, nil)
+			found += n
+			if n > 0 && filepath.ToSlash(path) != "../../internal/gitlog/git.go" {
+				t.Errorf("%s starts git; go through internal/gitlog/git.go", path)
 			}
 			return nil
 		})
@@ -336,6 +334,66 @@ func TestGitStartsInOnePlace(t *testing.T) {
 	if found != 1 {
 		t.Errorf("git is started in %d places, want 1", found)
 	}
+	for _, launch := range []string{
+		`exec.Command("git", "log")`,
+		"exec.Command(\n\"git\",\n\"log\")",
+		`exec.CommandContext(context.Background(), "git", args...)`,
+		`exec.LookPath("git.exe")`,
+		`&exec.Cmd{Path: "/usr/bin/git"}`,
+		"exec.Command(`git`)",
+	} {
+		if gitLaunches(t, "launch.go", "package p\nvar _ = "+launch) != 1 {
+			t.Errorf("the check misses %s", launch)
+		}
+	}
+}
+
+// gitLaunches counts the uses of os/exec that name git. src is as for
+// parser.ParseFile.
+func gitLaunches(t *testing.T, path string, src any) int {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromExec := func(e ast.Expr) bool {
+		sel, ok := e.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		pkg, ok := sel.X.(*ast.Ident)
+		return ok && pkg.Name == "exec"
+	}
+	namesGit := func(e ast.Expr) bool {
+		if pair, ok := e.(*ast.KeyValueExpr); ok {
+			e = pair.Value
+		}
+		lit, ok := e.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return false
+		}
+		text, _ := strconv.Unquote(lit.Value)
+		return strings.TrimSuffix(text[strings.LastIndexAny(text, `/\`)+1:], ".exe") == "git"
+	}
+	n := 0
+	ast.Inspect(file, func(node ast.Node) bool {
+		var parts []ast.Expr
+		switch x := node.(type) {
+		case *ast.CallExpr:
+			if fromExec(x.Fun) {
+				parts = x.Args
+			}
+		case *ast.CompositeLit:
+			if fromExec(x.Type) {
+				parts = x.Elts
+			}
+		}
+		if slices.ContainsFunc(parts, namesGit) {
+			n++
+		}
+		return true
+	})
+	return n
 }
 
 // `verify --commit` starts no file system monitor. The monitor is no rule about

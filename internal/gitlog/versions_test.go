@@ -36,11 +36,11 @@ func TestFileVersionsTakesThePathAsAName(t *testing.T) {
 
 	subjects := func(name string) (out []string) {
 		t.Helper()
-		versions, more, err := FileVersions(root, name, 10)
-		if err != nil || more {
-			t.Fatalf("%s: %v, more %v", name, err, more)
+		h, err := FileVersions(root, name, 10)
+		if err != nil || h.More || h.Unread {
+			t.Fatalf("%s: %v, more %v, unread %v", name, err, h.More, h.Unread)
 		}
-		for _, v := range versions {
+		for _, v := range h.Versions {
 			out = append(out, v.Subject)
 		}
 		return out
@@ -50,7 +50,8 @@ func TestFileVersionsTakesThePathAsAName(t *testing.T) {
 			t.Errorf("%s = %q, want only %q", name, got, want)
 		}
 	}
-	versions, _, err := FileVersions(root, "cap-one.md", 10)
+	h, err := FileVersions(root, "cap-one.md", 10)
+	versions := h.Versions
 	if err != nil || len(versions) != 2 {
 		t.Fatalf("%d versions, %v", len(versions), err)
 	}
@@ -60,10 +61,10 @@ func TestFileVersionsTakesThePathAsAName(t *testing.T) {
 	if versions[1].Before.State != BlobAbsent || versions[1].After.Text != "one\n" {
 		t.Errorf("the creation left %+v", versions[1])
 	}
-	if _, more, _ := FileVersions(root, "cap-one.md", 1); !more {
+	if h, _ := FileVersions(root, "cap-one.md", 1); !h.More {
 		t.Error("a cut history says it is whole")
 	}
-	if v, more, err := FileVersions(t.TempDir(), "x.md", 1); len(v) != 0 || more || err != nil {
-		t.Errorf("outside git: %v %v %v", v, more, err)
+	if h, err := FileVersions(t.TempDir(), "x.md", 1); len(h.Versions) != 0 || h.More || err != nil {
+		t.Errorf("outside git: %v %v", h, err)
 	}
 }

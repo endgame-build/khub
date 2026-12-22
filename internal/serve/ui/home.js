@@ -294,6 +294,7 @@ function recent(mine, ctx) {
     marks.settle(found.rows);
     marks.changed();
     var nodes = [head()];
+    if (found.unread) nodes.push(el('p', { class: 'hint' }, 'Git could not read the whole history, as in a partial clone. What only git can date is not shown.'));
     if (!found.rows.length) nodes.push(el('p', { class: 'empty' }, 'Nothing was written in this window.'));
     else {
       var ul = el('ul', { class: 'feed' });
