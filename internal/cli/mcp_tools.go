@@ -293,6 +293,9 @@ func (t mcpTool) argv(args *omap.Map) ([]string, *errs.Located) {
 				return nil, errs.InvalidArgument(t.name, a.name, "takes one value")
 			case a.kind == mcpFlag:
 				flags = append(flags, "--"+a.flag.Name+"="+text)
+			case slices.Contains(rest, text):
+				// khub builds the whole answer in memory, one copy per mention.
+				return nil, errs.InvalidArgument(t.name, a.name, "names '"+text+"' twice")
 			default:
 				rest = append(rest, text)
 			}

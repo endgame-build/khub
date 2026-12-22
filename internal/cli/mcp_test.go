@@ -113,6 +113,7 @@ func TestMcpArgv(t *testing.T) {
 		{"khub_query", `{"fields":{"a":[1]}}`, `invalid_argument fields.a`},
 		{"khub_get", `{"id":[["a"]]}`, `invalid_argument id`},
 		{"khub_get", `{"id":["a\u0000"]}`, `invalid_argument id`},
+		{"khub_get", `{"id":["a","b","a"]}`, `invalid_argument id`},
 	} {
 		v, err := canon.DecodeOrderedJSONStrict([]byte(c.args))
 		if err != nil {

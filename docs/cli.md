@@ -681,9 +681,9 @@ the answer is what the command prints.
 | exit 2 | `isError: true`, with the [error envelope](#failures) as text, or a usage error's message on its own |
 
 An argument the tool does not take refuses as `unknown_argument`. One that is
-missing, has the wrong shape, holds a NUL character or is too long for a command
-line refuses as `invalid_argument`. khub does not run for either. A name
-that is no tool is JSON-RPC error -32602.
+missing, has the wrong shape, names an entity twice, holds a NUL character or is
+too long for a command line refuses as `invalid_argument`. khub does not run for
+either. A name that is no tool is JSON-RPC error -32602.
 
 Each tool declares an `outputSchema`. The records' `frontmatter` names the fields
 the schema declares and leaves their values open, because khub returns a value
