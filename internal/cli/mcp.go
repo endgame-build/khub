@@ -48,9 +48,9 @@ func registerMcp(root *cobra.Command) {
 }
 
 func mcpRun(root *cobra.Command) error {
-	// The real terminal, not IsTTY: a host that sets FORCE_COLOR still speaks
-	// the protocol over a pipe.
-	if isTerminal(os.Stdout) {
+	// No one types protocol messages, so a terminal on stdin would only hang.
+	// Stdout may be one, for a request piped in by hand.
+	if isTerminal(os.Stdin) {
 		return errs.McpNeedsPipe()
 	}
 	ws, err := resolveRoot()

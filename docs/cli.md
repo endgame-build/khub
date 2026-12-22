@@ -699,9 +699,9 @@ that prints a list answers with text only, and a tool whose result can be a list
 has no `outputSchema`.
 
 **Lifetime.** The server answers every request it has read, then exits 0 when
-stdin closes. It opens no socket. It refuses at a terminal, and outside a
-workspace, with the reason on stderr and exit 2; stdout carries protocol messages
-alone. Input that is not JSON-RPC ends it the same way.
+stdin closes. It opens no socket. It refuses when stdin is a terminal, and
+outside a workspace, with the reason on stderr and exit 2; stdout carries
+protocol messages alone. Input that is not JSON-RPC ends it the same way.
 
 ## Shell completion
 

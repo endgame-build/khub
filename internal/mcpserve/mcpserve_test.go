@@ -94,6 +94,59 @@ func TestEndOfInputWaitsForAnswers(t *testing.T) {
 
 const cancelSeven = `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7,` + modernMeta + `}}`
 
+// writerFunc is a writer that runs a function.
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// A client may send its next call under the same ID while the write that
+// carried the first answer has yet to return.
+func TestReusedIDIsAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testServer(func(ctx context.Context) {
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Minute):
+			}
+		})
+		in, client := io.Pipe()
+		var out strings.Builder
+		first := true
+		err := make(chan error)
+		go func() {
+			err <- s.Serve(t.Context(), in, writerFunc(func(p []byte) (int, error) {
+				out.Write(p)
+				if first {
+					first = false
+					fmt.Fprintln(client, call(7, "tools/call", `"name":"list",`+modernMeta))
+					client.Close()
+					time.Sleep(time.Second)
+				}
+				return len(p), nil
+			}))
+		}()
+		fmt.Fprintln(client, call(7, "tools/call", `"name":"object",`+modernMeta))
+		if err := <-err; err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(out.String(), `"structuredContent"`); got != 2 {
+			t.Errorf("%d of 2 calls were answered: %s", got, out.String())
+		}
+	})
+}
+
+// A second call under an ID still in use is refused, and the server ends.
+func TestDuplicateIDDoesNotHoldTheServerOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		slow := testServer(func(context.Context) { time.Sleep(time.Minute) })
+		line := call(7, "tools/call", `"name":"list",`+modernMeta)
+		answers, err := serve(t, slow, line, line)
+		if err != nil || result(answers["7"])["structuredContent"] == nil {
+			t.Errorf("the first call has no answer: %v, %v", answers, err)
+		}
+	})
+}
+
 // A cancelled call stops, gets no answer, and does not hold the server open.
 func TestCancelledCallGetsNoAnswer(t *testing.T) {
 	started, stopped := make(chan struct{}), make(chan struct{})

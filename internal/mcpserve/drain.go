@@ -39,6 +39,7 @@ type drainConn struct {
 
 	mu      sync.Mutex
 	pending map[jsonrpc.ID]bool
+	writing int // answers taken off pending and not yet written
 	dropped map[jsonrpc.ID]bool
 
 	// initialized marks a session on a version before 2026-07-28. Its calls may
@@ -76,10 +77,15 @@ func (c *drainConn) Write(ctx context.Context, msg jsonrpc.Message) error {
 	if !ok {
 		return c.Connection.Write(ctx, msg)
 	}
-	defer c.settle(res.ID)
+	// The client may use the ID again once it has the answer, so the call is
+	// forgotten before the answer goes out.
 	c.mu.Lock()
 	dropped := c.dropped[res.ID]
+	delete(c.pending, res.ID)
+	delete(c.dropped, res.ID)
+	c.writing++
 	c.mu.Unlock()
+	defer c.written()
 	if dropped {
 		return nil
 	}
@@ -105,13 +111,12 @@ func (c *drainConn) Close() error {
 func (c *drainConn) waiting() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.pending) > 0
+	return len(c.pending) > 0 || c.writing > 0
 }
 
-func (c *drainConn) settle(id jsonrpc.ID) {
+func (c *drainConn) written() {
 	c.mu.Lock()
-	delete(c.pending, id)
-	delete(c.dropped, id)
+	c.writing--
 	c.mu.Unlock()
 	select {
 	case c.idle <- struct{}{}:

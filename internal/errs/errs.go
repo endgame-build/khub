@@ -824,13 +824,13 @@ func ServeNeedsTTY() *Located {
 	}
 }
 
-// McpNeedsPipe refuses `khub mcp` on a terminal. The server reads protocol
+// McpNeedsPipe refuses `khub mcp` with a terminal on stdin. The server reads protocol
 // messages from stdin until it ends, so at a prompt it would only hang.
 func McpNeedsPipe() *Located {
 	return &Located{
 		Code: "mcp_needs_pipe",
 		Message: "khub mcp speaks JSON-RPC over a pipe and an MCP host starts it; " +
-			"stdout is a terminal. Add `khub -C <path> mcp` to the host's configuration",
+			"stdin is a terminal. Add `khub -C <path> mcp` to the host's configuration",
 	}
 }
 
