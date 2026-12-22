@@ -27,6 +27,9 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   `git fetch --refetch --no-filter` gets the rest.
 - **A `*`, `?` or `[` in a file's name is part of the name when khub reads its
   dates**, so a file no longer takes the date of others it would match.
+- **`khub verify --commit` commits the one file it verified** when the file's
+  name holds a `*`, `?` or `[`. The name was a pattern, so the signed commit also
+  took a new file it matched, such as `acme.md` for `ac[m]e.md`.
 
 ### Changed
 

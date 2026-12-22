@@ -1,6 +1,7 @@
 package gitlog
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -26,7 +27,7 @@ func CommitPreflight(root, relpath string, collection bool) error {
 	if !inside(strings.TrimSpace(top), filepath.Join(root, relpath)) {
 		return errs.CommitRefused(relpath + " is outside the git work tree")
 	}
-	status, _, err := runCommit(root, "status", "--porcelain", "--", relpath)
+	status, _, err := runCommit(root, "status", "--porcelain", "--", literal(relpath))
 	if err != nil {
 		return err
 	}
@@ -53,23 +54,36 @@ func CommitPreflight(root, relpath string, collection bool) error {
 // returns the new commit's hash. A failure unstages the file again, so the
 // caller can restore it and leave the work tree as it found it.
 func CommitSigned(root, relpath, message string) (string, error) {
-	if out, code, err := runCommit(root, "add", "--", relpath); err != nil {
+	if out, code, err := runCommit(root, "add", "--", literal(relpath)); err != nil {
 		return "", err
 	} else if code != 0 {
 		return "", errs.CommitRefused("git add failed: " + strings.TrimSpace(out))
 	}
-	out, code, err := runCommit(root, "commit", "-S", "-q", "-m", message, "--", relpath)
+	out, code, err := runCommit(root, "commit", "-S", "-q", "-m", message, "--", literal(relpath))
 	if err == nil && code == 0 {
 		sha, _, err := runCommit(root, "rev-parse", "HEAD")
 		return strings.TrimSpace(sha), err
 	}
-	if _, _, rerr := runCommit(root, "reset", "-q", "--", relpath); rerr != nil {
+	if _, _, rerr := runCommit(root, "reset", "-q", "--", literal(relpath)); rerr != nil {
 		return "", rerr
 	}
 	if err != nil {
 		return "", err
 	}
 	return "", errs.CommitRefused("git commit failed: " + strings.TrimSpace(out))
+}
+
+// literal is path as a pathspec that matches that one file, whatever characters
+// its name holds. The option --literal-pathspecs would do the same, but git
+// hands it to the hooks, where it changes what their `git add '*.md'` means.
+// A user who sets it in the environment has turned the prefix off, and then the
+// bare path is literal already.
+func literal(path string) string {
+	switch strings.ToLower(os.Getenv("GIT_LITERAL_PATHSPECS")) {
+	case "", "0", "false", "no", "off":
+		return ":(literal)" + path
+	}
+	return path
 }
 
 // inside reports whether path lies under top, both resolved through symlinks.
