@@ -123,14 +123,6 @@ func (c mcpCalls) wait() {
 // run runs the tool's command in the workspace root and maps its exit code:
 // 0 and 1 are answers, since a failed gate is data, and 2 is a refusal.
 func (c mcpCalls) run(ctx context.Context, t mcpTool, raw []byte) mcpserve.Result {
-	args, refused := t.arguments(raw)
-	if refused != nil {
-		return mcpRefusal(refused)
-	}
-	argv, refused := t.argv(args)
-	if refused != nil {
-		return mcpRefusal(refused)
-	}
 	select {
 	case c.slots <- struct{}{}:
 		defer func() { <-c.slots }()
@@ -138,6 +130,14 @@ func (c mcpCalls) run(ctx context.Context, t mcpTool, raw []byte) mcpserve.Resul
 	}
 	if ctx.Err() != nil {
 		return mcpFailure("The call was cancelled")
+	}
+	args, refused := t.arguments(raw)
+	if refused != nil {
+		return mcpRefusal(refused)
+	}
+	argv, refused := t.argv(args)
+	if refused != nil {
+		return mcpRefusal(refused)
 	}
 
 	ctx, cancel := context.WithCancel(ctx)

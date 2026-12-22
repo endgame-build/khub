@@ -74,6 +74,12 @@ func decode(data []byte, strict bool) (any, error) {
 	return v, nil
 }
 
+// CheckJSON says what is wrong when data is not exactly one JSON value.
+func CheckJSON(data []byte) error {
+	var value json.RawMessage
+	return json.Unmarshal(data, &value)
+}
+
 // DecodeOrderedJSONStrict rejects duplicate mapping keys ("duplicate key 'k'"),
 // the formats.py object_pairs_hook contract.
 func DecodeOrderedJSONStrict(data []byte) (any, error) { return decode(data, true) }

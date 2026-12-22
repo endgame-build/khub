@@ -837,6 +837,7 @@ func McpNeedsPipe() *Located {
 // UnknownArgument is `unknown_argument`: an MCP call named an argument its tool
 // does not take. accepted is the tool's arguments in the order it lists them.
 func UnknownArgument(tool, name string, accepted []string) *Located {
+	name = shown(name)
 	message := fmt.Sprintf("%s takes no argument '%s'; it takes %s", tool, name, strings.Join(accepted, ", "))
 	if len(accepted) == 0 {
 		message = fmt.Sprintf("%s takes no arguments, and got '%s'", tool, name)
@@ -850,11 +851,21 @@ func UnknownArgument(tool, name string, accepted []string) *Located {
 // InvalidArgument is `invalid_argument`: an MCP argument that is missing or has
 // a shape no command line can spell. problem completes "Argument 'x' of <tool>".
 func InvalidArgument(tool, name, problem string) *Located {
+	name, problem = shown(name), shown(problem)
 	return &Located{
 		Code:    "invalid_argument",
 		Message: fmt.Sprintf("Argument '%s' of %s %s", name, tool, problem),
 		Target:  name, Field: name,
 	}
+}
+
+// shown is as much of a caller's text as a refusal repeats.
+func shown(text string) string {
+	const most = 200
+	if r := []rune(text); len(r) > most {
+		return string(r[:most]) + "..."
+	}
+	return text
 }
 
 // AnswerTooLarge is `answer_too_large`: an MCP call whose answer passes the

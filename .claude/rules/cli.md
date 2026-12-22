@@ -87,12 +87,16 @@ stays the surface for an agent that has one, and costs less context.
   and positionals after `--`, so no value can become an option.
 - **It is bounded.** `mcpserve.MaxMessage` caps the bytes of one message, and
   `lineReader` checks it before anything parses the line, so no argument needs a
-  limit of its own. `mcpMaxCalls` caps the calls that run at once and
-  `mcpMaxAnswer` the bytes of one answer. `Emit` prints a document as it encodes
+  limit of its own. It hands the SDK whole lines alone, because the SDK reads a
+  value across lines and so past the check. `maxWaiting` caps the requests read and
+  not yet answered, `maxBatchCalls` the calls whose answers the SDK holds for a
+  batch, `mcpMaxCalls` the calls that run at once and `mcpMaxAnswer` the bytes of
+  one answer. A refusal repeats at most 200 characters of the client's text. `Emit` prints a document as it encodes
   it, so a command whose answer is too large stops early and never holds it whole.
-  `docs/cli.md` states the three, and the instructions state the last. A call
+  `docs/cli.md` states the limits, and the instructions state the last. A call
   runs through `runGroup`, so stopping it stops the git it started, and the
-  server waits for that before it exits.
+  server waits for that before it exits. A write to a client that does not read
+  never returns, so a stopped server gives up on it after `lastWrites`.
 - **Every request read is answered**, save one the client cancels on 2026-07-28.
   `lineReader` refuses a batch before the SDK sees it, on each version that has
   none. A request is on 2026-07-28 only when its own `_meta` says so, whatever

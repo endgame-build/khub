@@ -3,6 +3,7 @@ package mcpserve
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,10 @@ var batching = map[string]bool{"2024-11-05": true, "2025-03-26": true}
 
 const batchRefusal = "A batch is not part of this protocol version; send each message on its own line"
 
+// maxBatchCalls caps the calls in the batches not yet answered. The SDK holds
+// every answer of a batch until the last one is there.
+const maxBatchCalls = 16
+
 // MaxMessage caps the bytes of one message, and with them everything a client
 // can put in a call. It is the longest argument Linux passes to a program.
 const MaxMessage = 128 << 10
@@ -29,10 +34,12 @@ const MaxMessage = 128 << 10
 // lineReader hands the SDK one line at a time. It refuses a message past
 // MaxMessage before anything parses it, and a batch the session's version does
 // not have. The SDK would end the connection on such a batch, or run it and leave
-// a call unanswered.
+// a call unanswered. Each line it hands over is one whole JSON value, since the
+// SDK would read a value across lines and so past both checks.
 type lineReader struct {
-	in  *bufio.Reader
-	out io.Writer
+	in   *bufio.Reader
+	out  io.Writer
+	open *openBatches
 
 	opened  bool   // the client sent initialize
 	batches bool   // and the version it asked for has batches
@@ -49,8 +56,14 @@ func (r *lineReader) Read(p []byte) (int, error) {
 		var refusal []byte
 		if len(r.rest) > MaxMessage {
 			refusal, r.rest = refuseLong(r.rest), nil
-		} else if refusal = r.judge(r.rest); refusal != nil {
-			r.rest = nil
+		} else {
+			var err error
+			if refusal, err = r.judge(r.rest); err != nil {
+				r.err = err
+			}
+			if refusal != nil || err != nil {
+				r.rest = nil
+			}
 		}
 		if refusal != nil {
 			if _, err := r.out.Write(refusal); err != nil {
@@ -80,17 +93,21 @@ func (r *lineReader) line() ([]byte, error) {
 	}
 }
 
-// judge returns the answer that refuses line, or nil to let the SDK have it.
-// Input that does not parse is the SDK's to report.
-func (r *lineReader) judge(line []byte) []byte {
-	if !bytes.HasPrefix(bytes.TrimSpace(line), []byte("[")) && r.opened {
-		return nil
+// judge returns the answer that refuses line, or nil to let the SDK have it. It
+// fails on a line that is not one JSON value, which ends the session. Of a key
+// given twice it reads the last, as the SDK does.
+func (r *lineReader) judge(line []byte) ([]byte, error) {
+	if len(bytes.TrimSpace(line)) == 0 {
+		return nil, nil
 	}
-	v, err := canon.DecodeOrderedJSONStrict(line)
+	if err := canon.CheckJSON(line); err != nil {
+		return nil, err
+	}
+	v, err := canon.DecodeOrderedJSON(line)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	if request, ok := v.(*omap.Map); ok && request.Value("method") == "initialize" {
+	if request, ok := v.(*omap.Map); ok && !r.opened && request.Value("method") == "initialize" {
 		r.opened = true
 		if params, ok := request.Value("params").(*omap.Map); ok {
 			version, _ := params.Value("protocolVersion").(string)
@@ -98,19 +115,60 @@ func (r *lineReader) judge(line []byte) []byte {
 		}
 	}
 	messages, ok := v.([]any)
-	if !ok || r.batches && !slices.ContainsFunc(messages, statesVersion) {
-		return nil
+	if !ok {
+		return nil, nil
 	}
-	var answers []byte
+	var ids []any
 	for _, message := range messages {
 		if call, ok := message.(*omap.Map); ok && call.Value("method") != nil && call.Value("id") != nil {
-			answers = append(answers, refuse(call.Value("id"), batchRefusal)...)
+			ids = append(ids, call.Value("id"))
 		}
 	}
-	if answers == nil {
-		return refuse(nil, batchRefusal)
+	problem := batchRefusal
+	if r.batches && !slices.ContainsFunc(messages, statesVersion) {
+		if r.open.take(len(ids)) {
+			return nil, nil
+		}
+		problem = fmt.Sprintf("Batches hold at most %d calls until they are answered", maxBatchCalls)
 	}
-	return answers
+	if ids == nil {
+		return refuse(nil, problem), nil
+	}
+	var answers []byte
+	for _, id := range ids {
+		answers = append(answers, refuse(id, problem)...)
+	}
+	return answers, nil
+}
+
+// openBatches counts the batches the SDK has and has not answered.
+type openBatches struct {
+	mu             sync.Mutex
+	batches, calls int
+}
+
+// take lets a batch of n calls in, or reports that it is one too many.
+func (o *openBatches) take(n int) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.calls+n > maxBatchCalls {
+		return false
+	}
+	if n > 0 { // the SDK answers no other
+		o.batches++
+		o.calls += n
+	}
+	return true
+}
+
+// answered forgets the calls once no batch is open. Which one was answered is
+// not known here, so until then they all count.
+func (o *openBatches) answered() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.batches--; o.batches <= 0 {
+		o.batches, o.calls = 0, 0
+	}
 }
 
 // statesVersion reports whether message names a protocol version of its own, as
@@ -135,9 +193,12 @@ func versionIn(params any) string {
 	return version
 }
 
+// maxEchoedID caps the ID a refusal of a long message repeats.
+const maxEchoedID = 1 << 10
+
 // refuseLong answers a message past MaxMessage. A notification takes no answer.
 // What cannot be read as one message, a batch included, gets one answer with a
-// null ID.
+// null ID, and so does a message whose ID is long itself.
 func refuseLong(line []byte) []byte {
 	problem := fmt.Sprintf("A message holds at most %d bytes, and this one has %d", MaxMessage, len(line))
 	msg, err := jsonrpc.DecodeMessage(line)
@@ -148,7 +209,11 @@ func refuseLong(line []byte) []byte {
 	if !ok || !request.ID.IsValid() {
 		return nil
 	}
-	return refuse(request.ID.Raw(), problem)
+	id := request.ID.Raw()
+	if text, ok := id.(string); ok && len(text) > maxEchoedID {
+		id = nil
+	}
+	return refuse(id, problem)
 }
 
 func refuse(id any, message string) []byte {
@@ -161,17 +226,48 @@ func refuse(id any, message string) []byte {
 	return append([]byte(mustEncode(answer)), '\n')
 }
 
-// lineWriter keeps the lines of the SDK and of lineReader apart.
+// lineWriter keeps the lines of the SDK and of lineReader apart. A write to a
+// pipe nobody reads never returns, so stop gives up on it.
 type lineWriter struct {
-	mu  sync.Mutex
-	out io.Writer
+	out     io.Writer
+	open    *openBatches
+	turn    chan struct{} // holds a token while a line is written
+	stopped chan struct{}
+}
+
+func newLineWriter(out io.Writer, open *openBatches) *lineWriter {
+	return &lineWriter{out: out, open: open, turn: make(chan struct{}, 1), stopped: make(chan struct{})}
 }
 
 func (w *lineWriter) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.out.Write(p)
+	select {
+	case w.turn <- struct{}{}:
+	case <-w.stopped:
+		return 0, context.Canceled
+	}
+	// The client may send the next batch once it has the answer to this one, so
+	// the room is made before the answer goes out.
+	if bytes.HasPrefix(p, []byte("[")) {
+		w.open.answered()
+	}
+	var n int
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		n, err = w.out.Write(p)
+		<-w.turn
+	}()
+	select {
+	case <-done:
+	case <-w.stopped:
+		return 0, context.Canceled
+	}
+	return n, err
 }
+
+// stop fails the write under way and each later one. Call it once.
+func (w *lineWriter) stop() { close(w.stopped) }
 
 // Close leaves the stream to its owner.
 func (w *lineWriter) Close() error { return nil }

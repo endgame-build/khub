@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -420,12 +421,12 @@ func TestStoppingTheServerStopsItsCalls(t *testing.T) {
 	})
 }
 
-// A subscription is answered only when the connection ends, so the end of
-// input must not wait for it.
+// The server offers no notifications, so a subscription ends at once and the end
+// of input does not wait for it.
 func TestSubscriptionDoesNotHoldTheServerOpen(t *testing.T) {
 	done := make(chan error)
 	go func() {
-		_, err := serve(t, testServer(none), call(1, "subscriptions/listen", `"notifications":{},`+modernMeta))
+		_, err := serve(t, testServer(none), call(1, "subscriptions/listen", `"notifications":{"toolsListChanged":true,"resourceSubscriptions":["file:///a"]},`+modernMeta))
 		done <- err
 	}()
 	select {
@@ -517,4 +518,121 @@ func TestToolsListIsFresh(t *testing.T) {
 	if got := listed[0].(map[string]any)["description"]; got != "read 2" {
 		t.Errorf("tools/list answered with the description %v", got)
 	}
+}
+
+const oldSession = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},` +
+	`"clientInfo":{"name":"t","version":"0"}}}` + "\n" + `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+
+// A value spread over lines would pass both checks of a line, so it ends the
+// session, as does a second value on one line.
+func TestMessageStaysOnItsLine(t *testing.T) {
+	message := call(7, "tools/call", `"name":"list",`+modernMeta)
+	for name, line := range map[string]string{
+		"a request over two lines": strings.Replace(message, ",", ",\n", 1),
+		"a batch over three lines": "[\n" + message + "\n]",
+		"two requests on one line": message + "\r" + message,
+	} {
+		if _, err := serve(t, testServer(func(context.Context) { t.Errorf("%s: the call ran", name) }), line); err == nil {
+			t.Errorf("%s: the session went on", name)
+		}
+	}
+}
+
+// The SDK takes the last of a key given twice, so the check of a batch does too.
+func TestBatchWithARepeatedKeyIsRefused(t *testing.T) {
+	twice := func(params string) string {
+		return strings.Replace(call(7, "tools/call", params), `"id":7`, `"id":6,"id":7`, 1)
+	}
+	for name, lines := range map[string][]string{
+		"no session":  {"[" + twice(`"name":"list"`) + "]"},
+		"old session": {oldSession, "[" + twice(`"name":"list",`+modernMeta) + "]"},
+	} {
+		answers, err := serve(t, testServer(func(context.Context) { t.Errorf("%s: the call ran", name) }), lines...)
+		if problem, _ := answers["7"]["error"].(map[string]any); err != nil || problem["code"] != -32600.0 {
+			t.Errorf("%s: %v, %v", name, answers["7"], err)
+		}
+	}
+}
+
+// The SDK holds a batch's answers until the last, so the calls in open batches
+// are counted, and an answered batch makes room again.
+func TestBatchesHoldALimitedNumberOfCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		in, client := io.Pipe()
+		back, out := io.Pipe()
+		done := make(chan error)
+		go func() {
+			done <- testServer(func(context.Context) { <-release }).Serve(t.Context(), in, out)
+			out.Close()
+		}()
+		lines := bufio.NewScanner(back)
+		read := func() string {
+			lines.Scan()
+			return lines.Text()
+		}
+		batch := func(from, n int) string {
+			calls := make([]string, n)
+			for i := range calls {
+				calls[i] = call(from+i, "tools/call", `"name":"list"`)
+			}
+			return "[" + strings.Join(calls, ",") + "]"
+		}
+		fmt.Fprintln(client, oldSession)
+		read()
+		fmt.Fprintln(client, batch(100, maxBatchCalls))
+		fmt.Fprintln(client, batch(200, 1))
+		if got := read(); !strings.Contains(got, `"id": 200`) || !strings.Contains(got, "-32600") {
+			t.Errorf("a batch past the limit is answered with %.200s", got)
+		}
+		close(release)
+		if got := read(); strings.Count(got, `"result"`) != maxBatchCalls {
+			t.Errorf("the full batch is answered with %.200s", got)
+		}
+		fmt.Fprintln(client, batch(300, 1))
+		if got := read(); !strings.HasPrefix(got, "[") || !strings.Contains(got, `"result"`) {
+			t.Errorf("the batch after it is answered with %.200s", got)
+		}
+		client.Close()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// The refusal of a long message does not repeat a long ID.
+func TestLongIDIsNotRepeated(t *testing.T) {
+	id := strings.Repeat("\x7f", MaxMessage)
+	got := refuseLong([]byte(`{"jsonrpc":"2.0","id":"` + id + `","method":"x"}`))
+	if len(got) > 1000 || !strings.Contains(string(got), `"id": null`) {
+		t.Errorf("refused with %d bytes: %.200s", len(got), got)
+	}
+}
+
+// A server whose client stops reading takes in a limited number of calls, and
+// stops when it is told to.
+func TestClientThatDoesNotRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ran atomic.Int32
+		in, client := io.Pipe()
+		back, out := io.Pipe() // never read
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan error)
+		go func() { done <- testServer(func(context.Context) { ran.Add(1) }).Serve(ctx, in, out) }()
+		go func() {
+			for i := range 3 * maxWaiting {
+				fmt.Fprintln(client, call(i, "tools/call", `"name":"list",`+modernMeta))
+			}
+		}()
+		synctest.Wait()
+		if n := ran.Load(); n != maxWaiting {
+			t.Errorf("%d calls ran, want %d", n, maxWaiting)
+		}
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		back.Close()
+		in.Close()
+	})
 }

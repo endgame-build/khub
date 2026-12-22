@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/mcpserve"
 	"github.com/endgame-build/khub/internal/omap"
@@ -631,7 +632,7 @@ func TestMcpManySpellingsOfOneEntity(t *testing.T) {
 		t.Errorf("many spellings of a large entity: refused %v, %.300s", got.IsError, got.Content)
 	}
 
-	cmd := exec.Command(self, append([]string{"get", "--path", "--format", "json"}, spellings...)...)
+	cmd := exec.Command(self, append([]string{"get", "--path", "--edges", "--format", "json"}, spellings...)...)
 	cmd.Dir, cmd.Env = ws, cliEnv(false)
 	if err := cmd.Run(); err != nil { // the output is dropped
 		t.Fatal(err)
@@ -645,6 +646,15 @@ func TestMcpManySpellingsOfOneEntity(t *testing.T) {
 	}
 	if peak > 150<<20 {
 		t.Errorf("150 mentions of a 2 MB entity took %d MB", peak>>20)
+	}
+}
+
+// The record of an entity named again, its edges included, is the same record.
+func TestGetSharesARepeatedRecord(t *testing.T) {
+	one, other := &entity.EntityView{Edges: []entity.Edge{{Predicate: "uses"}}}, &entity.EntityView{}
+	records := getRecords("", []*entity.EntityView{one, other, one})
+	if records[0] != records[2] || records[0] == records[1] {
+		t.Error("a repeated entity has a record of its own")
 	}
 }
 
@@ -684,29 +694,39 @@ func TestMcpRefusesWhatNoCommandLineHolds(t *testing.T) {
 	}
 }
 
-// A refusal echoes the name it refuses, and the longest one a message can hold
-// still fits an answer.
-func TestMcpRefusalFitsAnAnswer(t *testing.T) {
-	name := strings.Repeat("\U0001F600", mcpserve.MaxMessage/4)
-	args := omap.New()
-	args.Set(name, "x")
-	fields := omap.New()
-	fields.Set("fields", omap.New())
-	fields.Value("fields").(*omap.Map).Set(name, []any{})
-	for _, tool := range mcpTools(newRoot()) {
-		for _, a := range []*omap.Map{args, fields} {
-			_, refused := tool.argv(a)
+// A refusal repeats the name it refuses, but not a long one whole. A control
+// character takes six bytes in the envelope.
+func TestMcpRefusalIsShort(t *testing.T) {
+	name := strings.Repeat("\x7f", mcpserve.MaxMessage)
+	for _, args := range []string{
+		`{"` + name + `":1}`,
+		`{"` + name + `":1,"` + name + `":1}`,
+		`{"fields":{"` + name + `":[]}}`,
+	} {
+		for _, tool := range mcpTools(newRoot()) {
+			parsed, refused := tool.arguments([]byte(args))
+			if refused == nil {
+				_, refused = tool.argv(parsed)
+			}
 			if refused == nil {
 				t.Fatalf("%s took an unknown argument", tool.name)
 			}
-			text, err := json.Marshal(mcpRefusal(refused).JSON)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(text) > mcpMaxAnswer {
-				t.Errorf("%s refuses with %d bytes, more than an answer holds", tool.name, len(text))
+			if text := mcpRefusal(refused).JSON; len(text) > 8000 {
+				t.Errorf("%s refuses with %d bytes", tool.name, len(text))
 			}
 		}
+	}
+}
+
+// A call that only refuses waits for a slot too, since reading its arguments
+// takes memory.
+func TestMcpRefusalTakesASlot(t *testing.T) {
+	calls := mcpCalls{slots: make(chan struct{}, 1)}
+	calls.slots <- struct{}{}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := calls.run(ctx, mcpTools(newRoot())[0], []byte(`{"nothing":1}`)); !strings.Contains(strings.Join(got.Notes, ""), "cancelled") {
+		t.Errorf("a call without a slot is answered with %+v", got)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -19,6 +20,10 @@ import (
 // anyOutputSince is the first protocol version whose outputSchema and
 // structuredContent may be any JSON value. Earlier versions take objects only.
 const anyOutputSince = "2026-07-28"
+
+// lastWrites is how long a stopped server keeps writing to a client that does
+// not read.
+const lastWrites = 2 * time.Second
 
 // Tool is one tool as tools/list describes it. Every tool is read-only.
 type Tool struct {
@@ -72,9 +77,11 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	// The first one is outermost: it trims the list the second refreshed.
 	server.AddReceivingMiddleware(objectsOnlyBefore(anyOutputSince), s.refreshList)
 
-	lines := &lineWriter{out: out}
+	open := &openBatches{}
+	lines := newLineWriter(out, open)
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(lastWrites, lines.stop) })()
 	err := server.Run(ctx, drainTransport{&mcp.IOTransport{
-		Reader: io.NopCloser(&lineReader{in: bufio.NewReader(in), out: lines}),
+		Reader: io.NopCloser(&lineReader{in: bufio.NewReader(in), out: lines, open: open}),
 		Writer: lines,
 	}})
 	if errors.Is(err, context.Canceled) {
