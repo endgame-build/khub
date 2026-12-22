@@ -2,7 +2,7 @@
 
 **The operating graph of a consulting and delivery firm.** `firm-ops` models a firm as it runs: pipeline deals become delivery engagements, engagements generate meetings and transcripts, delivery yields case studies; and behind all of it sit the people, clients, and partnerships that carry the work.
 
-`khub init firm-ops ./my-hub` seeds a workspace from it; add `--sample` for a populated one, fourteen entities seeded with one `check` finding in each bucket (see [See every finding at once](getting-started.md#see-every-finding-at-once)). For a hands-on first run, start with [`getting-started.md`](getting-started.md); to author or extend the types yourself, see [`schema.md`](schema.md).
+`khub init firm-ops ./my-hub` seeds a workspace from it; add `--sample` for a populated one, fourteen entities with five graph findings planted for `check` (see [See what check catches](getting-started.md#see-what-check-catches)). For a hands-on first run, start with [`getting-started.md`](getting-started.md); to author or extend the types yourself, see [`schema.md`](schema.md).
 
 The tables between `GENERATED` markers on this page are generated from `khub schema --format json` against a workspace seeded from the preset; regenerate them with `go run ./parity/tools/presetdocs` (it builds khub fresh from the checkout), and CI fails when they drift from `presets/firm-ops/`. The prose around them is written by hand.
 

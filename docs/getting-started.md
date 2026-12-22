@@ -308,7 +308,7 @@ Graph check passed
 
 That is the division of labor. `validate` judges one entity's well-formedness; `check` judges the whole graph: relations resolve, required fields are filled across the active set, no strays, no cycles. Run `validate` as you write and `check` before you commit.
 
-## See every finding at once
+## See what check catches
 
 A young workspace rarely has problems, so `check` can look like it does nothing. The `firm-ops` preset ships a sample to show what it catches: fourteen entities around Acme, Globex and Initech, each finding planted on purpose.
 
@@ -326,9 +326,9 @@ stray file meetings/agenda-draft.md
 cycle project/acme-data-pipeline -> project/acme-platform
 ```
 
-One finding per bucket: a published deal nobody owns, a team member whose person file is gone, a new hire on no engagement, a scratch file among the meetings, and two projects that each wait on the other. The body of each file involved says why it is there. The clean entities around them give `khub query`, `khub neighbors acme-platform` and `khub impact acme-data-pipeline` something to read. Fix the findings one at a time and watch `check` pass.
+Five graph findings: a published deal nobody owns, a team member whose person file is gone, a new hire on no engagement, a scratch file among the meetings, and two projects that each wait on the other. The body of each file involved says why it is there. The clean entities around them give `khub query`, `khub neighbors acme-platform` and `khub impact acme-data-pipeline` something to read. Fix the findings one at a time and watch `check` pass.
 
-The sample's dates are fixed, so after the workspace's `stale_days` its entities read as stale too. `--sample` only scaffolds into a new or empty directory, so its planted findings never land in a workspace you already use. A preset without a sample (`build-hub`, today) refuses `--sample` with `no_sample`.
+`check` reports other kinds of finding too; [Reading check output](cli.md#reading-check-output) lists them. `--sample` only writes into a new or empty directory, so its planted findings never land in a workspace you already use.
 
 ## Next steps
 

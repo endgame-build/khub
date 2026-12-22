@@ -77,6 +77,9 @@ func registerInit(root *cobra.Command) {
 	cmd := newCmd("init [preset] [path]",
 		"Scaffold a workspace from a preset and wire it into the agent context files.",
 		"[preset] [path]", func(cmd *cobra.Command, args []string) error {
+			if sample && presetSource != "" {
+				return usageBox(cmd, "Invalid value: Pass --sample or --preset-source, not both. Only a built-in preset ships a sample")
+			}
 			return Guard(format, func() error {
 				if len(args) == 0 {
 					fmt.Fprintln(os.Stderr, "Missing argument 'PRESET' (e.g. firm-ops).")
@@ -131,7 +134,7 @@ func registerInit(root *cobra.Command) {
 							len(result.Preserved), strings.Join(head, ", "), more)
 					}
 					if n := len(result.SampleCreated); n > 0 {
-						fmt.Printf("sample: %d files created; run `khub check` to see one finding per bucket\n", n)
+						fmt.Printf("sample: %d files created; `khub check` reports the findings planted in them\n", n)
 					}
 					if wireStep.Result != nil {
 						for _, outcome := range wireStep.Result.Outcomes {
@@ -159,7 +162,7 @@ func registerInit(root *cobra.Command) {
 	cmd.Flags().BoolVar(&force, "force", false, "Scaffold into a non-empty target.")
 	cmd.Flags().BoolVar(&noWire, "no-wire", false, "Skip wiring the schema into the agent files.")
 	cmd.Flags().BoolVar(&sample, "sample", false,
-		"Also copy in the preset's sample entities, seeded with one check finding per bucket.")
+		"Also write a built-in preset's sample entities, with findings planted for khub check.")
 	cmd.Flags().StringVar(&format, "format", "text",
 		"text confirmation (default); json emits resolved provenance.")
 	root.AddCommand(cmd)

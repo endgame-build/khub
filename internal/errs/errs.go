@@ -266,8 +266,8 @@ func NoSample(name string, withSample []string) *Located {
 }
 
 // SampleNeedsEmptyTarget is `sample_needs_empty_target`: `init --sample` into
-// a directory that already holds files. --force does not lift it: the sample
-// plants check findings and is never mixed into existing data.
+// a directory that holds anything but a `.git`. --force does not lift it: the
+// sample plants check findings and is never mixed into existing data.
 func SampleNeedsEmptyTarget(path, preset string) *Located {
 	path = filepath.ToSlash(path)
 	return &Located{
@@ -275,17 +275,6 @@ func SampleNeedsEmptyTarget(path, preset string) *Located {
 		Message: fmt.Sprintf("Target %s is not empty. --sample plants check findings, so it only "+
 			"scaffolds into a new or empty directory: khub init %s <new-dir> --sample", path, preset),
 		Target: path,
-	}
-}
-
-// UnsafeSamplePath is `unsafe_sample_path`: a preset's sample holds a file
-// that would land outside the entity trees; nothing is written.
-func UnsafeSamplePath(preset, rel, why string) *Located {
-	return &Located{
-		Code: "unsafe_sample_path",
-		Message: fmt.Sprintf("Preset '%s' sample file %s is %s. A sample may only hold files "+
-			"inside the storage paths its schema declares; nothing was written", preset, rel, why),
-		Target: rel,
 	}
 }
 

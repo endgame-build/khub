@@ -1,8 +1,7 @@
 ---
 type: project
-created: 2026-10-28
-updated: 2026-10-28
-draft: false
+created: {{today}}
+updated: {{today}}
 title: Acme Data Pipeline
 client: acme
 owner: ben-okafor

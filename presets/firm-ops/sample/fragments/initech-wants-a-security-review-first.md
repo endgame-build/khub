@@ -1,8 +1,7 @@
 ---
 type: fragment
-created: 2026-10-28
-updated: 2026-10-28
-draft: false
+created: {{today}}
+updated: {{today}}
 title: Initech wants a security review first
 stage: raw
 related:

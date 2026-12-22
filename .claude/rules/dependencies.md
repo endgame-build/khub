@@ -48,7 +48,7 @@
 - `internal/schema/vocab.go` — a JSON Schema or CUE layer would be a
   translation layer plus an error-message shim to keep fixtures green.
 - The frontmatter splitter — a second splitter is a second source of truth
-  for where the frontmatter ends.
+  for the YAML 1.1/1.2 scan split.
 - `internal/fsio` — the atomic-write libraries do not fsync the parent
   directory either; fix ours in place.
 - `encoding/json` stays banned on output paths: the CLI dialect's ASCII

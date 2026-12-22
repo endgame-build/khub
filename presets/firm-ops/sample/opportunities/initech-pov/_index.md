@@ -1,8 +1,7 @@
 ---
 type: opportunity
-created: 2026-10-28
-updated: 2026-10-28
-draft: false
+created: {{today}}
+updated: {{today}}
 name: Initech POV
 stage: prospect
 source: referral

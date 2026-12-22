@@ -276,7 +276,7 @@ func readMarker(dir string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, nonMap, err := canon.LoadDocMap(text)
+	m, nonMap, err := canon.LoadDocMap(text, canon.Mode12)
 	if err != nil || nonMap != nil {
 		return nil, errors.New("not a khub export marker")
 	}
@@ -482,7 +482,7 @@ func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node
 		if !front(meta) {
 			return text, nil
 		}
-		return canon.SpliceOrRender(text, meta, body, "md")
+		return canon.SpliceOrRender(text, meta, body, "md", canon.Mode12)
 	}
 	meta := omap.New()
 	for _, k := range idx.Meta[node].Keys() {
@@ -549,7 +549,7 @@ func bundleRootFront(root string) (string, error) {
 		return block, nil
 	}
 	meta.Set(ontologyKey, "/"+ontologyAsset)
-	return canon.SpliceOrRender(block, meta, body, "md")
+	return canon.SpliceOrRender(block, meta, body, "md", canon.Mode12)
 }
 
 // related lists the entity's declared relations as `- <predicate>: <target>`,

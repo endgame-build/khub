@@ -1,10 +1,9 @@
 ---
 type: meeting
-created: 2026-10-28
-updated: 2026-10-28
-draft: false
+created: {{today}}
+updated: {{today}}
 title: Acme Kickoff
-date: 2026-10-06 15:00:00
+date: {{today}} 15:00:00
 call_type: client
 source: recording
 engagement: acme-platform

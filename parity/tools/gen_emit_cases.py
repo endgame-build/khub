@@ -7,10 +7,11 @@ seeded RNG, fixed zoo.
 
 khub deviates from ruamel in one place this generator reproduces: a string
 that YAML 1.1 would read as something else (yes, no, on, off, 1:30, 017) is
-quoted, as OKF 0.3 §4 asks, because a YAML 1.1 reader such as PyYAML
-would otherwise read it back as a bool or a number. ruamel quotes by
+quoted, as OKF 0.3 §4 asks, because khub's scan altitude and every PyYAML
+reader would otherwise read it back as a bool or a number. ruamel quotes by
 its 1.2 resolvers alone, so both dumpers here get a str representer that asks
-PyYAML's 1.1 resolver (khub's resolve11 mirrors it) and requests single quotes when it types the string as
+PyYAML's 1.1 resolver (the one khub's Mode11 is pinned to, see
+gen_load_cases.py) and requests single quotes when it types the string as
 anything else. The emitter still falls back to double quotes where single
 ones cannot hold the value, exactly as khub's chooseStyle does.
 """

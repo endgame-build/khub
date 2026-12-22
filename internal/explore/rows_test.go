@@ -237,23 +237,3 @@ func TestRowsShowARedeclaredBaseAttribute(t *testing.T) {
 		}
 	}
 }
-
-// Every spelling of a boolean is one value in a `bool` column, so the page
-// groups and filters it as `query --published true` does.
-func TestRowsReadABoolAsQueryDoes(t *testing.T) {
-	root := initWS(t, "firm-ops")
-	for slug, spelling := range map[string]string{"a": "yes", "b": "true", "c": `"on"`, "d": "no", "e": "false"} {
-		writeFile(t, filepath.Join(root, "case-studies", slug+".md"),
-			"---\ntype: case-study\ntitle: "+slug+"\npublished: "+spelling+"\n---\n")
-	}
-	set, err := Rows(root, "case-study", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for slug, want := range map[string]string{"a": "True", "b": "True", "c": "True", "d": "False", "e": "False"} {
-		attrs := get(t, rowByID(t, set, "case-study/"+slug), "attrs").(*omap.Map)
-		if got := get(t, attrs, "published"); got != want {
-			t.Errorf("%s published = %v, want %s", slug, got, want)
-		}
-	}
-}

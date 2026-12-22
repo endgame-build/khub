@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	pathpkg "path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -69,8 +68,7 @@ type InitResult struct {
 	Preserved []string
 	// SampleCreated lists the sample files this run copied in, slash paths
 	// relative to the workspace root; nil when the run was not asked for the
-	// sample. --sample needs an empty target, so this is every sample file
-	// but one the scaffold itself created (a singleton), which is kept.
+	// sample.
 	SampleCreated []string
 }
 
@@ -81,7 +79,8 @@ type InitOptions struct {
 	PresetSource string
 	Name         string
 	Force        bool
-	// Sample copies the preset's sample/ workspace in after the scaffold.
+	// Sample copies the built-in preset's sample/ entities in after the
+	// scaffold. It excludes PresetSource.
 	Sample bool
 	// Tails runs after a successful scaffold, under the workspace lock, so the
 	// wire and index tails see the tree the scaffold committed and nothing a
@@ -149,8 +148,8 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if opt.Sample && !presets.HasSample(preset, source) {
-		return nil, errs.NoSample(preset, presets.WithSample(source))
+	if opt.Sample && !presets.HasSample(preset) {
+		return nil, errs.NoSample(preset, presets.WithSample())
 	}
 	target := pyPath(filepath.ToSlash(path))
 
@@ -168,10 +167,15 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 		return nil, err
 	}
 	// The sample plants check findings, so it never lands beside existing
-	// files — a real corpus, or a workspace whose own storage layer would
-	// scatter it — whatever --force says.
+	// files, whatever --force says. A fresh `git init` holds none.
 	if opt.Sample && !empty {
-		return nil, errs.SampleNeedsEmptyTarget(target, preset)
+		bare, err := holdsOnlyGit(target)
+		if err != nil {
+			return nil, err
+		}
+		if !bare {
+			return nil, errs.SampleNeedsEmptyTarget(target, preset)
+		}
 	}
 	if !empty && !opt.Force {
 		return nil, errs.TargetNotEmpty(target)
@@ -190,12 +194,6 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	var sampleFiles []string
-	if opt.Sample {
-		if sampleFiles, err = checkSample(preset, source, merged); err != nil {
-			return nil, err
-		}
-	}
 
 	khubDir := pyJoin(target, ".khub")
 	createdKhub := !pathExists(khubDir)
@@ -204,7 +202,7 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 	var sampled []string
 	wsName, preserved, err := scaffold(target, khubDir, preset, merged, source, opt, &createdSingletons, &writtenKhub)
 	if err == nil && opt.Sample {
-		err = copySample(target, preset, source, sampleFiles, &sampled)
+		err = copySample(target, preset, &sampled)
 	}
 	if err != nil {
 		// Best-effort unwind (not full atomicity — dirs/.gitignore may remain):
@@ -251,86 +249,28 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 	}, nil
 }
 
-// checkSample lists the preset's sample files and refuses the whole sample,
-// before anything is written, when one of them would land anywhere but an
-// entity tree: a dot-prefixed component (.git/, .claude/, .khub/), a file at
-// the workspace root (CLAUDE.md, AGENTS.md), or a path no type's storage
-// declares. A --preset-source supplies schema data; this keeps its sample to
-// entity data too, never agent instructions or tool config.
-//
-// The storage paths are the resolver's own: the preset's layer files are
-// resolved in a scratch directory, so the target stays untouched on refusal.
-func checkSample(preset string, source fs.FS, merged *flattened) ([]string, error) {
-	files, err := presets.SampleFiles(preset, source)
+// copySample writes the preset's sample files into target after the scaffold,
+// each presets.SampleDate replaced by the init date, so the sample never starts
+// out stale. Each file written is appended to created, as a slash path relative
+// to target, so the caller can list or unwind it.
+func copySample(target, preset string, created *[]string) error {
+	files, err := presets.SampleFiles(preset)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for _, rel := range files {
-		parts := strings.Split(rel, "/")
-		if len(parts) < 2 {
-			return nil, errs.UnsafeSamplePath(preset, rel, "a file at the workspace root")
-		}
-		for _, part := range parts {
-			if strings.HasPrefix(part, ".") {
-				return nil, errs.UnsafeSamplePath(preset, rel, "a dot-prefixed path")
-			}
-		}
-	}
-	scratch, err := os.MkdirTemp("", "khub-sample-")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(scratch) }()
-	if err := os.Mkdir(filepath.Join(scratch, ".khub"), 0o777); err != nil {
-		return nil, err
-	}
-	for _, layer := range merged.layers() {
-		text, err := layerBytes(preset, merged.Version, layer.Doc)
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(filepath.Join(scratch, ".khub", layer.File), []byte(text), 0o666); err != nil {
-			return nil, err
-		}
-	}
-	resolved, err := introspect.LoadSchema(scratch)
-	if err != nil {
-		return nil, err
-	}
-	// upgrade's own test: under a storage root (a directory, or a
-	// singleton's or collection's file). A non-entity under a root is a stray,
-	// which a sample may plant on purpose.
-	for _, rel := range files {
-		if !inStorage(resolved, rel) {
-			return nil, errs.UnsafeSamplePath(preset, rel, "a path no type's storage declares")
-		}
-	}
-	return files, nil
-}
-
-// copySample copies the checked sample files into target after the scaffold,
-// byte for byte. The target was empty, so the only file a sample path can
-// meet is one the scaffold itself just created (a singleton); that file is
-// kept and the sample's copy skipped. Each file written is appended to
-// created, as a slash path relative to target, so the caller can list or
-// unwind it.
-func copySample(target, preset string, source fs.FS, files []string, created *[]string) error {
+	today := clock.Today()
 	*created = []string{}
 	for _, rel := range files {
-		dest := pyJoin(target, rel)
-		if _, err := os.Lstat(osPath(dest)); err == nil {
-			continue
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		payload, err := fs.ReadFile(source, pathpkg.Join(preset, presets.SampleDir, rel))
+		text, err := presets.ReadSample(preset, rel)
 		if err != nil {
 			return err
 		}
+		dest := pyJoin(target, rel)
 		if err := fsio.MkdirAll(osPath(target), osPath(pyParent(dest))); err != nil {
 			return err
 		}
-		if err := fsio.WriteNewIn(osPath(target), osPath(dest), payload); err != nil {
+		text = strings.ReplaceAll(text, presets.SampleDate, today)
+		if err := fsio.WriteNewIn(osPath(target), osPath(dest), []byte(text)); err != nil {
 			return err
 		}
 		*created = append(*created, rel)
@@ -636,7 +576,7 @@ func existingPreset(target string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	v, err := canon.LoadDoc(string(raw))
+	v, err := canon.LoadDocMode(string(raw), canon.Mode12)
 	if err != nil {
 		return "", false
 	}
@@ -664,6 +604,15 @@ func isEmptyDir(target string) (bool, error) {
 		return false, err
 	}
 	return len(entries) == 0, nil
+}
+
+// holdsOnlyGit reports a directory whose one entry is `.git`.
+func holdsOnlyGit(target string) (bool, error) {
+	entries, err := os.ReadDir(osPath(target))
+	if err != nil {
+		return false, fsio.DirInPath(err, osPath(target), osPath(target))
+	}
+	return len(entries) == 1 && entries[0].Name() == ".git", nil
 }
 
 // Entity-capable suffixes (canon.PerItem + .jsonl ahead of collections).

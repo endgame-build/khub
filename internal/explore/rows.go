@@ -84,7 +84,7 @@ func (s *snapshot) row(node index.Node, attrs []*schema.ResolvedAttribute, cols 
 	r.Set("by", writer(meta))
 	av := omap.New()
 	for _, a := range attrs {
-		if v, ok := plainValue(meta, a); ok {
+		if v, ok := plainValue(meta, a.Name); ok {
 			av.Set(a.Name, v)
 		}
 	}
@@ -130,15 +130,13 @@ func day(meta *omap.Map) string {
 }
 
 // plainValue renders a stored attribute value as text, a list as a list of
-// texts, so a comma in a value never reads as two. A `bool` attribute's `yes`
-// reads as the boolean query filters it by. An absent or blank value is
+// texts, so a comma in a value never reads as two. An absent or blank value is
 // reported as absent.
-func plainValue(meta *omap.Map, attr *schema.ResolvedAttribute) (any, bool) {
-	v, ok := meta.Get(attr.Name)
+func plainValue(meta *omap.Map, name string) (any, bool) {
+	v, ok := meta.Get(name)
 	if !ok || !values.Present(v) {
 		return nil, false
 	}
-	v = attr.Typed(v)
 	if list, ok := v.([]any); ok {
 		parts := make([]any, 0, len(list))
 		for _, item := range list {

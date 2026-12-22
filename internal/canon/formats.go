@@ -67,7 +67,7 @@ func Parse(text, fmt_ string) (*omap.Map, string, error) {
 		if !hasFence {
 			return omap.New(), body, nil
 		}
-		m, nonMap, lerr := LoadDocMap(yamlText)
+		m, nonMap, lerr := LoadDocMap(yamlText, Mode11)
 		if lerr != nil {
 			// Only a fence that split and whose YAML is invalid raises; the
 			// PyYAML error propagates through python-frontmatter.
@@ -104,7 +104,7 @@ func loadMapping(text, fmt_ string) (*omap.Map, error) {
 		}
 		v, err = DecodeOrderedJSONStrict([]byte(text))
 	} else {
-		v, err = LoadDoc(text)
+		v, err = LoadDocMode(text, Mode12)
 		if v == nil && err == nil {
 			return omap.New(), nil
 		}

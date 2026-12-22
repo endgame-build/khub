@@ -1,8 +1,7 @@
 ---
 type: person
-created: 2026-10-28
-updated: 2026-10-28
-draft: false
+created: {{today}}
+updated: {{today}}
 name: Ben Okafor
 role: engineer
 department: engineering

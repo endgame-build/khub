@@ -70,12 +70,12 @@ func TestDigitlessFloats(t *testing.T) {
 // the author's `017` into `17` along the way.
 func TestSpliceKeepsNaNDocumentsInPlace(t *testing.T) {
 	src := "d: 017\ni: .nan\nstage: raw\n"
-	m, _, err := LoadDocMap(src)
+	m, _, err := LoadDocMap(src, Mode12)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.Set("stage", "triaged")
-	out, err := SpliceMapping([]byte(src), m)
+	out, err := SpliceMapping([]byte(src), m, Mode12)
 	if err != nil {
 		t.Fatalf("splice: %v", err)
 	}

@@ -21,7 +21,7 @@ var issue80 = []string{
 	"it's  C:\\one\\two\\three\\four\\five\\six\\seven\\eight\\nine\\ten\\eleven\\twelve\\thirteen\\fourteen\\fifteen\\sixteen\\file.txt",
 }
 
-// roundTrip emits {key: s} in both profiles and reads it back.
+// roundTrip emits {key: s} in both profiles and reads it back in both modes.
 func roundTrip(t *testing.T, key, s string) {
 	t.Helper()
 	m := omap.New()
@@ -31,12 +31,14 @@ func roundTrip(t *testing.T, key, s string) {
 		if err != nil {
 			t.Fatalf("%s: %v", p.name, err)
 		}
-		back, _, err := LoadDocMap(out)
-		if err != nil {
-			t.Fatalf("%s: does not load: %v\n%s", p.name, err, out)
-		}
-		if got, _ := back.Get(key); got != s {
-			t.Fatalf("%s: %q read back as %#v\n%s", p.name, s, got, out)
+		for _, mode := range []ResolveMode{Mode12, Mode11} {
+			back, _, err := LoadDocMap(out, mode)
+			if err != nil {
+				t.Fatalf("%s: does not load: %v\n%s", p.name, err, out)
+			}
+			if got, _ := back.Get(key); got != s {
+				t.Fatalf("%s mode %d: %q read back as %#v\n%s", p.name, mode, s, got, out)
+			}
 		}
 	}
 }
@@ -116,8 +118,8 @@ func TestFoldPlainSpec(t *testing.T) {
 }
 
 // FuzzStringRoundTrip: any string the emitter writes as a mapping value reads
-// back as the same string, in both profiles. Strings that
-// resolve as another type are the emitter's to quote, so they count too.
+// back as the same string, in both profiles and both resolve modes. Strings
+// that resolve as another type are the emitter's to quote, so they count too.
 func FuzzStringRoundTrip(f *testing.F) {
 	for _, s := range issue80 {
 		f.Add(s)
@@ -125,9 +127,9 @@ func FuzzStringRoundTrip(f *testing.F) {
 	f.Add("x  " + strings.Repeat("y", 90))
 	f.Add(strings.Repeat(`a\\ `, 30))
 	f.Fuzz(func(t *testing.T, s string) {
-		// Not text, or the line-break gap FuzzEmitRoundTrip records, which
-		// is no fold.
-		if !utf8.ValidString(s) || strings.ContainsAny(s, "\u2028\u2029\u0085") {
+		// Not text, or one of the two loader gaps FuzzEmitRoundTrip records;
+		// none of them is a fold.
+		if !utf8.ValidString(s) || strings.ContainsAny(s, "\u2028\u2029\u0085") || strings.Contains(s, "<<") {
 			t.Skip()
 		}
 		if _, _, bad := firstNonPrintable(s); bad {

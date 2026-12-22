@@ -93,7 +93,7 @@ func AppendLensEvents(root string, dryRun bool,
 		texts := make([]string, len(files))
 		for i, f := range files {
 			format := canon.FmtOf(f.path)
-			text, err := canon.SpliceOrRender(f.before, f.meta, f.body, format)
+			text, err := canon.SpliceOrRender(f.before, f.meta, f.body, format, canon.Mode12)
 			if err != nil {
 				return nil, err
 			}

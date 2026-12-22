@@ -24,7 +24,7 @@ func m(pairs ...any) *omap.Map {
 
 func splice(t *testing.T, src string, want *omap.Map) string {
 	t.Helper()
-	out, err := SpliceMapping([]byte(src), want)
+	out, err := SpliceMapping([]byte(src), want, Mode12)
 	if err != nil {
 		t.Fatalf("SpliceMapping: %v", err)
 	}
@@ -33,7 +33,7 @@ func splice(t *testing.T, src string, want *omap.Map) string {
 
 func requireNoSplice(t *testing.T, src string, want *omap.Map) {
 	t.Helper()
-	out, err := SpliceMapping([]byte(src), want)
+	out, err := SpliceMapping([]byte(src), want, Mode12)
 	if !errors.Is(err, ErrNoSplice) {
 		t.Fatalf("want ErrNoSplice, got (%q, %v)", out, err)
 	}
@@ -172,7 +172,7 @@ func TestSpliceCollectionKeepsHeaderAndRowComments(t *testing.T) {
 // splice. See D13 for the cosmetic difference splicing keeps instead.
 func TestSpliceHandlesACommentFreeDocument(t *testing.T) {
 	got, err := SpliceMapping([]byte("type: client\nstage: prospect\n"),
-		m("type", "client", "stage", "won"))
+		m("type", "client", "stage", "won"), Mode12)
 	if err != nil {
 		t.Fatalf("splice: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestSpliceHandlesACommentFreeDocument(t *testing.T) {
 func TestSplicePreservesUntouchedNonCanonicalScalars(t *testing.T) {
 	src := "type: client\nd: 017\ng: .inf\nstage: prospect\n"
 	got, err := SpliceMapping([]byte(src),
-		m("type", "client", "d", int64(17), "g", math.Inf(1), "stage", "won"))
+		m("type", "client", "d", int64(17), "g", math.Inf(1), "stage", "won"), Mode12)
 	if err != nil {
 		t.Fatalf("splice: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestSpliceDocMD(t *testing.T) {
 	old := "---\ntype: client\nname: Comment Co   # keep\nstage: prospect\n---\n\nBody prose.\n"
 	want := "---\ntype: client\nname: Comment Co   # keep\nstage: won\n---\n\nBody prose.\n"
 	got, err := SpliceDoc(old, m("type", "client", "name", "Comment Co", "stage", "won"),
-		"\nBody prose.\n", "md")
+		"\nBody prose.\n", "md", Mode12)
 	if err != nil {
 		t.Fatalf("SpliceDoc: %v", err)
 	}
@@ -274,7 +274,7 @@ func TestSpliceDocMD(t *testing.T) {
 func TestSpliceDocYAMLCarriesTheBodyKey(t *testing.T) {
 	old := "title: Contract  # keep\nkind: api\nbody: prose\n"
 	want := "title: Contract  # keep\nkind: events\nbody: prose\n"
-	got, err := SpliceDoc(old, m("title", "Contract", "kind", "events"), "prose", "yaml")
+	got, err := SpliceDoc(old, m("title", "Contract", "kind", "events"), "prose", "yaml", Mode12)
 	if err != nil {
 		t.Fatalf("SpliceDoc: %v", err)
 	}
@@ -285,7 +285,7 @@ func TestSpliceDocYAMLCarriesTheBodyKey(t *testing.T) {
 
 // json admits no comments, so it never splices.
 func TestSpliceDocRefusesJSON(t *testing.T) {
-	if _, err := SpliceDoc("{\"a\": 1}\n", m("a", int64(2)), "", "json"); !errors.Is(err, ErrNoSplice) {
+	if _, err := SpliceDoc("{\"a\": 1}\n", m("a", int64(2)), "", "json", Mode12); !errors.Is(err, ErrNoSplice) {
 		t.Fatalf("want ErrNoSplice, got %v", err)
 	}
 	if _, err := SpliceCollection("{}\n", omap.New(), "jsonl"); !errors.Is(err, ErrNoSplice) {
@@ -305,7 +305,7 @@ func TestSpliceNoChangeIsByteIdentical(t *testing.T) {
 // Every scalar renders through the same emitter a whole-document re-emit uses,
 // so a spliced value quotes and folds identically — and the comment holds its
 // column (`#` at 0-based 12 in the seed) until the value overruns it.
-// `yes` is quoted: a YAML 1.1 reader such as PyYAML reads it as a
+// `yes` is quoted: YAML 1.1 (khub's scan altitude, PyYAML) reads it as a
 // bool, so khub quotes it where ruamel, resolving 1.2 alone, would not.
 func TestSpliceRendersScalarsThroughTheEmitter(t *testing.T) {
 	for _, tc := range []struct {
@@ -389,24 +389,29 @@ func TestSpliceRefusesAnchorsAndComplexKeys(t *testing.T) {
 
 // A `<<` merge survives an edit byte for byte. An edit of an explicit key
 // splices in place; an edit of a key the merge supplies is written as an
-// explicit key in that mapping, which outranks the merge.
+// explicit key in that mapping, which outranks the merge. Both loaders' key
+// orders hold (ruamel: explicit first; PyYAML: merged first).
 // An edit of any merged-in key splices whatever its place in the merged
-// order, keeping the anchor, the `<<` line and the loaded key order. A flow mapping takes no inserted key, so there the edit falls
+// order, keeping the anchor and the `<<` line; the loaded key order holds in
+// both modes. A flow mapping takes no inserted key, so there the edit falls
 // back to a whole re-emit.
 func TestSpliceEditsMergedKeysInEveryOrder(t *testing.T) {
 	src := "b: &b\n  x: 1\n  y: 2\nm:\n  <<: *b\n  z: 3\n"
 	cases := []struct {
 		name string
+		mode ResolveMode
 		want *omap.Map
 		out  string
 	}{
-		{"first merged key", m("b", m("x", int64(1), "y", int64(2)), "m", m("z", int64(3), "x", int64(9), "y", int64(2))),
+		{"ruamel, first merged key", Mode12, m("b", m("x", int64(1), "y", int64(2)), "m", m("z", int64(3), "x", int64(9), "y", int64(2))),
 			src + "  x: 9\n"},
-		{"second merged key", m("b", m("x", int64(1), "y", int64(2)), "m", m("z", int64(3), "x", int64(1), "y", int64(9))),
+		{"ruamel, second merged key", Mode12, m("b", m("x", int64(1), "y", int64(2)), "m", m("z", int64(3), "x", int64(1), "y", int64(9))),
 			src + "  x: 1\n  y: 9\n"},
+		{"pyyaml, second merged key", Mode11, m("b", m("x", int64(1), "y", int64(2)), "m", m("x", int64(1), "y", int64(9), "z", int64(3))),
+			src + "  y: 9\n"},
 	}
 	for _, c := range cases {
-		out, err := SpliceMapping([]byte(src), c.want)
+		out, err := SpliceMapping([]byte(src), c.want, c.mode)
 		if err != nil || string(out) != c.out {
 			t.Errorf("%s: err=%v\n got %q\nwant %q", c.name, err, out, c.out)
 		}
@@ -418,16 +423,19 @@ func TestSpliceEditsMergedKeysInEveryOrder(t *testing.T) {
 func TestSpliceKeepsMerges(t *testing.T) {
 	src := "# h\nbase: &b\n  k: 1\nrow:\n  <<: *b  # shared\n  k2: 2\n"
 	cases := []struct {
+		mode ResolveMode
 		want *omap.Map
 		out  string
 	}{
-		{m("base", m("k", int64(1)), "row", m("k2", int64(3), "k", int64(1))),
+		{Mode12, m("base", m("k", int64(1)), "row", m("k2", int64(3), "k", int64(1))),
 			"# h\nbase: &b\n  k: 1\nrow:\n  <<: *b  # shared\n  k2: 3\n"},
-		{m("base", m("k", int64(1)), "row", m("k2", int64(2), "k", int64(5))),
+		{Mode12, m("base", m("k", int64(1)), "row", m("k2", int64(2), "k", int64(5))),
+			"# h\nbase: &b\n  k: 1\nrow:\n  <<: *b  # shared\n  k2: 2\n  k: 5\n"},
+		{Mode11, m("base", m("k", int64(1)), "row", m("k", int64(5), "k2", int64(2))),
 			"# h\nbase: &b\n  k: 1\nrow:\n  <<: *b  # shared\n  k2: 2\n  k: 5\n"},
 	}
 	for i, c := range cases {
-		out, err := SpliceMapping([]byte(src), c.want)
+		out, err := SpliceMapping([]byte(src), c.want, c.mode)
 		if err != nil || string(out) != c.out {
 			t.Errorf("case %d: err=%v\n got %q\nwant %q", i, err, out, c.out)
 		}

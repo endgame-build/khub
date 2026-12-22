@@ -1,3 +1,5 @@
 # A preset without a sample refuses --sample before writing anything.
 steps:
 - argv: ["init", "build-hub", ".", "--sample"]
+# Only a built-in preset ships a sample.
+- argv: ["init", "preset-cells", ".", "--sample", "--preset-source", "PRESETSRC", "--no-wire", "--format", "json"]

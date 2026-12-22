@@ -4,7 +4,7 @@
     "seed": 1,
     "today": "2026-01-15",
     "preset": "build-hub",
-    "khub_version": "0.38.0",
+    "khub_version": "0.37.0",
     "total": 300,
     "tree_sha256": "878a58235f019318e3f7877785cc4d768bf1ddfb5e6ce168bfe06b6b6fa80719"
   },
@@ -340,10 +340,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 306,
+      "stdout_bytes": 292,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "1771b9ea1c8d9eae9317572c762020d2cae25b476a4b6787083c695b7c4ad943"
+      "sha256": "7b06a8f7f033f2981195dbdb77e996587bc62265ed01460197112e3662207e7e"
     },
     {
       "label": "upgrade",
@@ -352,10 +352,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 307,
+      "stdout_bytes": 293,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "53f48cc0328651fff4747296ce0dd1211c2e93e06e0930abd20fe68817c3f3b3"
+      "sha256": "1057315e2d67295f32277f683a1c223c453c7e1d1e7de07a37e5cb9257f98482"
     },
     {
       "label": "schema show \u003ctype\u003e",

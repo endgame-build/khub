@@ -313,7 +313,7 @@ func loadTypeMap(file string, resolved *schema.ResolvedSchema) (map[string]strin
 	if err != nil {
 		return nil, errs.ImportTypeMapInvalid(file, "cannot be read: "+err.Error())
 	}
-	m, nonMap, err := canon.LoadDocMap(text)
+	m, nonMap, err := canon.LoadDocMap(text, canon.Mode12)
 	if err != nil || nonMap != nil {
 		return nil, errs.ImportTypeMapInvalid(file, "is not a YAML mapping")
 	}
@@ -386,7 +386,7 @@ func parseConcept(id, file string, resolved *schema.ResolvedSchema, typeMap map[
 	if err != nil {
 		return nil, &Skipped{id, "no_frontmatter", "The document has no `---` frontmatter block, so it is not an OKF concept"}
 	}
-	meta, nonMap, err := canon.LoadDocMap(yamlText)
+	meta, nonMap, err := canon.LoadDocMap(yamlText, canon.Mode12)
 	if err != nil || nonMap != nil {
 		msg := "The frontmatter is not a YAML mapping"
 		if err != nil {

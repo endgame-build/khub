@@ -25,7 +25,7 @@ func statusWS(t *testing.T, attrs map[string]string) string {
 	api, _ := mapAt(doc, "ontology", "entities", "api", "attributes")
 	for _, name := range []string{"status", "state"} {
 		if decl, ok := attrs[name]; ok {
-			v, err := canon.LoadDoc(decl)
+			v, err := canon.LoadDocMode(decl, canon.Mode12)
 			if err != nil {
 				t.Fatal(err)
 			}

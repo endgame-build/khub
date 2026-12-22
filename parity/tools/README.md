@@ -13,7 +13,7 @@ committed corpora were last generated with.
 | Tool | What it does | How to run |
 |---|---|---|
 | `gen_emit_cases.py` | Regenerates `parity/corpus/emit-cases.jsonl`, the T3 emitter differential, with khub's 1.1 quoting rule taught to ruamel | needs `ruamel.yaml` and `pyyaml` |
-| `gen_load_cases.py` | Regenerates the YAML 1.2 scalar resolution corpus | needs `ruamel.yaml` |
+| `gen_load_cases.py` | Regenerates the YAML 1.1-vs-1.2 scalar resolution corpus | needs `ruamel.yaml` |
 | `gen_json_cases.py` | Regenerates the JSON-dialect corpus | stdlib only |
 | `gen_mdparse_cases.py` | Regenerates the frontmatter-split corpus | stdlib only |
 | `gen_cli_reference.sh` | Regenerates `docs/cli-reference.md` from the built binary | `KHUB=./khub` |

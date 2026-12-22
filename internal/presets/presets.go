@@ -159,47 +159,52 @@ func Templates(name string, source fs.FS) []string {
 	return matches
 }
 
-// SampleDir is the per-preset sample workspace, relative to the preset dir:
-// entity files at the paths the preset's storage layer puts them, which
-// `init --sample` copies into the new workspace.
+// SampleDir is a built-in preset's sample workspace, relative to the preset
+// dir: entity files at the paths the preset's storage layer puts them, which
+// `init --sample` writes into the new workspace.
 const SampleDir = "sample"
 
-// HasSample reports whether the preset ships a sample/ directory.
-func HasSample(name string, source fs.FS) bool {
-	fi, err := fs.Stat(source, path.Join(name, SampleDir))
+// SampleDate stands in a sample file for the date `init` runs.
+const SampleDate = "{{today}}"
+
+// HasSample reports whether the built-in preset ships a sample.
+func HasSample(name string) bool {
+	fi, err := fs.Stat(Embedded(), path.Join(name, SampleDir))
 	return err == nil && fi.IsDir()
 }
 
-// WithSample lists the presets in source that ship a sample, sorted — what a
+// WithSample lists the built-in presets that ship a sample, sorted — what a
 // refused `init --sample` offers instead.
-func WithSample(source fs.FS) []string {
+func WithSample() []string {
 	out := []string{}
-	for _, name := range Known(source) {
-		if HasSample(name, source) {
+	for _, name := range Known(Embedded()) {
+		if HasSample(name) {
 			out = append(out, name)
 		}
 	}
 	return out
 }
 
-// SampleFiles lists a preset's sample files as paths relative to its sample/
-// directory, in lexical walk order. Only regular files are listed: a symlink
-// or other special entry in a --preset-source sample is skipped, never
-// followed.
-func SampleFiles(name string, source fs.FS) ([]string, error) {
+// SampleFiles lists a built-in preset's sample files as paths relative to its
+// sample/ directory, in lexical walk order.
+func SampleFiles(name string) ([]string, error) {
+	return sampleFiles(Embedded(), name)
+}
+
+func sampleFiles(source fs.FS, name string) ([]string, error) {
 	root := path.Join(name, SampleDir)
 	out := []string{}
 	err := fs.WalkDir(source, root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.Type().IsRegular() {
+		if err == nil && !d.IsDir() {
 			out = append(out, p[len(root)+1:])
 		}
-		return nil
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, err
+}
+
+// ReadSample is one sample file's text, SampleDate still in place.
+func ReadSample(name, rel string) (string, error) {
+	data, err := fs.ReadFile(Embedded(), path.Join(name, SampleDir, rel))
+	return string(data), err
 }

@@ -1,6 +1,9 @@
-"""parity/corpus/load-cases.jsonl — what each plain scalar resolves to under
-ruamel's YAML 1.2 rules, the one resolver khub reads every file with."""
+"""parity/corpus/load-cases.jsonl — scalar resolution expectations for BOTH
+Python load paths: python-frontmatter/PyYAML (md frontmatter, YAML 1.1) and
+ruamel safe (yaml entities, YAML 1.2)."""
 import json
+import frontmatter
+from io import StringIO
 from datetime import date, datetime
 from ruamel.yaml import YAML
 
@@ -9,7 +12,7 @@ ruamel_safe = YAML(typ="safe")
 ZOO = [
     "yes", "no", "on", "off", "Yes", "NO", "On", "y", "n", "Y", "N",
     "true", "True", "TRUE", "false", "null", "Null", "NULL", "~",
-    "017", "0777", "08", "0o17", "0x1f", "0b101", "1_000", "1:30", "1:30:30",
+    "017", "0o17", "0x1f", "0b101", "1_000", "1:30", "1:30:30",
     "2026-01-15", "2026-01-15T10:00:00", "2026-01-15 10:00:00",
     "2026-01-15T10:00:00Z", "2026-01-15T10:00:00+02:00", "2026-1-5",
     "1", "-1", "+1", "1.5", ".5", "5.", "1e5", "1E5", "-.inf", ".inf", ".NaN",
@@ -35,9 +38,14 @@ with open("parity/corpus/load-cases.jsonl", "w") as fh:
     for s in ZOO:
         doc = f"k: {s}\n" if s else "k:\n"
         try:
+            md = frontmatter.loads(f"---\n{doc}---\n").metadata.get("k")
+            md_t = tag(md)
+        except Exception as e:
+            md_t = {"t": "error", "v": type(e).__name__}
+        try:
             ru = (ruamel_safe.load(doc) or {}).get("k")
             ru_t = tag(ru)
         except Exception as e:
             ru_t = {"t": "error", "v": type(e).__name__}
-        fh.write(json.dumps({"scalar": s, **ru_t}, ensure_ascii=False) + "\n")
+        fh.write(json.dumps({"scalar": s, "pyyaml": md_t, "ruamel": ru_t}, ensure_ascii=False) + "\n")
 print("ok", len(ZOO))

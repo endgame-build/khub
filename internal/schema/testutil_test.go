@@ -184,7 +184,7 @@ func corePresetDoc(t *testing.T) *omap.Map {
 // the shape ResolveWith takes its embedded-base fallback in.
 func loadYAMLDoc(t *testing.T, text string) *omap.Map {
 	t.Helper()
-	v, err := canon.LoadDoc(text)
+	v, err := canon.LoadDocMode(text, canon.Mode12)
 	if err != nil {
 		t.Fatalf("parse inline doc: %v", err)
 	}

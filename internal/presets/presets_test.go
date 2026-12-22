@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -438,7 +439,7 @@ func resolvePreset(t *testing.T, preset string) *schema.ResolvedSchema {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coreVal, err := canon.LoadDoc(string(coreRaw))
+	coreVal, err := canon.LoadDocMode(string(coreRaw), canon.Mode12)
 	if err != nil {
 		t.Fatalf("parse core base: %v", err)
 	}
@@ -624,46 +625,58 @@ func TestAliasDoesNotShadowAUserDirectory(t *testing.T) {
 
 // TestEmbeddedSampleMatchesTree guards the explicit sample patterns in
 // embed.go: every file under presets/<name>/sample/ on disk must reach the
-// binary byte for byte, so a sample file nested deeper than the patterns
-// reach, or of another suffix, fails here instead of vanishing silently.
+// binary, so one nested deeper than the patterns reach, or of another suffix,
+// fails here instead of vanishing silently.
 func TestEmbeddedSampleMatchesTree(t *testing.T) {
 	disk := os.DirFS(filepath.Join("..", "..", "presets"))
 	for _, name := range Known(disk) {
-		if HasSample(name, disk) != HasSample(name, Embedded()) {
-			t.Fatalf("%s: sample shipped on disk and embedded differ", name)
-		}
-		if !HasSample(name, disk) {
+		if _, err := fs.Stat(disk, name+"/"+SampleDir); err != nil {
+			if HasSample(name) {
+				t.Errorf("%s: sample embedded and not on disk", name)
+			}
 			continue
 		}
-		all, err := SampleFiles(name, disk)
+		all, err := sampleFiles(disk, name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A dot file (a Finder .DS_Store) is never tracked or embedded, and
-		// init refuses a sample path with a dot component anyway.
+		// A dot file (a Finder .DS_Store) is never tracked or embedded.
 		want := []string{}
 		for _, rel := range all {
 			if !strings.HasPrefix(path.Base(rel), ".") {
 				want = append(want, rel)
 			}
 		}
-		got, err := SampleFiles(name, Embedded())
+		got, err := SampleFiles(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s embedded sample = %v, want %v", name, got, want)
-		}
-		for _, rel := range want {
-			p := name + "/" + SampleDir + "/" + rel
-			a, _ := fs.ReadFile(disk, p)
-			b, _ := fs.ReadFile(Embedded(), p)
-			if string(a) != string(b) {
-				t.Errorf("%s differs from its embedded copy", p)
-			}
+			t.Errorf("%s embedded sample = %v, want %v", name, got, want)
 		}
 	}
-	if got := WithSample(Embedded()); !reflect.DeepEqual(got, []string{"firm-ops"}) {
+	if got := WithSample(); !reflect.DeepEqual(got, []string{"firm-ops"}) {
 		t.Fatalf("WithSample = %v", got)
+	}
+}
+
+// TestSampleDatesAreStamped holds that a sample file spells no date of its own:
+// a fixed one would turn stale, or expire, some months after it shipped.
+func TestSampleDatesAreStamped(t *testing.T) {
+	date := regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+	for _, name := range WithSample() {
+		files, err := SampleFiles(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rel := range files {
+			text, err := ReadSample(name, rel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := date.FindString(text); d != "" {
+				t.Errorf("%s: %s spells the date %s, want %s", name, rel, d, SampleDate)
+			}
+		}
 	}
 }
