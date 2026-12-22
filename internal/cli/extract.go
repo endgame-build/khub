@@ -33,7 +33,7 @@ func registerExtract(schemaCmd *cobra.Command) {
 				// An explicit --format text prints the prompt on a pipe too, as
 				// `review --format text` does: the prompt is what an extractor reads.
 				prompt := cmd.Flags().Changed("format") && scaffoldFormat == "text"
-				return schemaScaffold(only, scaffoldFormat, prompt)
+				return schemaScaffold(cmd, only, scaffoldFormat, prompt)
 			})
 		})
 	scaffoldCmd.Args = clickArity(0)
@@ -55,7 +55,7 @@ func registerExtract(schemaCmd *cobra.Command) {
 	schemaCmd.AddCommand(scaffoldCmd, conformCmd)
 }
 
-func schemaScaffold(only []string, format string, prompt bool) error {
+func schemaScaffold(cmd *cobra.Command, only []string, format string, prompt bool) error {
 	root, resolved, err := loadResolved()
 	if err != nil {
 		return err
@@ -64,7 +64,7 @@ func schemaScaffold(only []string, format string, prompt bool) error {
 	if err != nil {
 		return err
 	}
-	view, err := extract.Scaffold(root, resolved, prov, only)
+	view, err := extract.Scaffold(root, resolved, prov, only, verbFlags(cmd.Root(), "add"))
 	if err != nil {
 		return err
 	}
@@ -101,7 +101,7 @@ func scaffoldMarkdown(view *omap.Map) string {
 			fmt.Fprintf(&b, "When: %v\n\n", when)
 		}
 		if shape := get(tv, "id_shape"); shape != nil {
-			fmt.Fprintf(&b, "Id: minted by khub as `%v`; never set it.\n\n", shape)
+			fmt.Fprintf(&b, "Id: minted by khub as `%v` from the name, else the title; never set it.\n\n", shape)
 		} else {
 			b.WriteString("Id: a singleton; the workspace holds at most one.\n\n")
 		}
@@ -117,10 +117,20 @@ func scaffoldMarkdown(view *omap.Map) string {
 				if p := get(fv, "pattern"); p != nil {
 					allowed = append(allowed, fmt.Sprintf("matches `%v`", p))
 				}
+				kind := get(fv, "kind")
+				if items, ok := get(fv, "items").(*omap.Map); ok {
+					kind = fmt.Sprintf("%v of %v", kind, get(items, "kind"))
+					if e := get(items, "enum"); e != nil {
+						allowed = append(allowed, "each item one of "+joinAny(e))
+					}
+					if p := get(items, "pattern"); p != nil {
+						allowed = append(allowed, fmt.Sprintf("each item matches `%v`", p))
+					}
+				}
 				if d := get(fv, "default"); d != nil {
 					allowed = append(allowed, fmt.Sprintf("default %s", pyValue(d)))
 				}
-				fmt.Fprintf(&b, "| %v | %v | %s | %s |\n", get(fv, "name"), get(fv, "kind"),
+				fmt.Fprintf(&b, "| %v | %v | %s | %s |\n", get(fv, "name"), kind,
 					checkMark(get(fv, "required")), cell(strings.Join(allowed, "; ")))
 			}
 			b.WriteString("\n")

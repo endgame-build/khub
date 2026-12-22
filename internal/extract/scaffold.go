@@ -23,10 +23,11 @@ var Rules = []string{
 	"Return one JSON document in the envelope shape and nothing else.",
 	"Use only the types listed, spelled exactly; put each extracted record in entities with its type.",
 	"Fill a field only when the source states it. Leave a field out rather than guess: never invent a value, never write an empty string.",
-	"An enum field takes exactly one of its listed values; a pattern field must match its pattern; a many relation takes a list, a single one takes one target.",
+	"An enum field takes exactly one of its listed values; a pattern field must match its pattern; each item of a list keeps the rule its row gives for items; a many relation takes a list, a single one takes one target.",
 	"A list item holds no comma: khub splits a list on commas.",
 	"Spell a field as its row does. khub stores an unlisted key as text and reports it as undeclared.",
-	"A relation target is the id or an alias of an entity the workspace already holds, or of an earlier entry in entities. Write it as type/slug when two entities share the slug. khub resolves it exactly and reports what it cannot, never linking by resemblance; never invent an id or guess one from a name.",
+	"khub mints an entry's id from its name, else its title. Give every entry one of the two, even when its row is not required; only a singleton needs neither.",
+	"A relation target is the id or an alias of an entity the workspace already holds, from the ids given to you with this contract, or of an earlier entry in entities. Write it as type/slug when two entities share the slug. khub resolves it exactly and reports what it cannot, never linking by resemblance; never invent an id or guess one from a name.",
 	"Never set the fields listed as supplied: khub writes them, and the add that captures a record sets its status and author.",
 	"Quote the passage a record came from in source. Give confidence from 0 to 1 when a value is uncertain.",
 	"A type that lists body sections takes its prose as Markdown under those ## headings, in that order.",
@@ -35,8 +36,12 @@ var Rules = []string{
 // Scaffold renders the extraction contract for the workspace at root: the
 // provenance, the envelope block and one entry per type, in declaration order.
 // only narrows the types to those named; a name the schema does not declare
-// refuses with the declared ones (`unknown_type`).
-func Scaffold(root string, resolved *schema.ResolvedSchema, prov *omap.Map, only []string) (*omap.Map, error) {
+// refuses with the declared ones (`unknown_type`). addOptions names the options
+// of `khub add`, as Conform takes them: a field or relation no add call can set
+// is left out, since conform refuses it.
+func Scaffold(
+	root string, resolved *schema.ResolvedSchema, prov *omap.Map, only, addOptions []string,
+) (*omap.Map, error) {
 	names := resolved.Types.Keys()
 	if len(only) > 0 {
 		names = []string{}
@@ -52,11 +57,11 @@ func Scaffold(root string, resolved *schema.ResolvedSchema, prov *omap.Map, only
 	out := omap.New()
 	out.Set("provenance", prov)
 	out.Set("envelope", envelopeBlock())
-	supplied := suppliedSet()
+	supplied, options := suppliedSet(), optionSet(addOptions)
 	types := []any{}
 	for _, name := range names {
 		rtype, _ := resolved.Types.Get(name)
-		types = append(types, typeContract(root, rtype, supplied))
+		types = append(types, typeContract(root, rtype, supplied, options))
 	}
 	out.Set("types", types)
 	return out, nil
@@ -86,18 +91,18 @@ func envelopeBlock() *omap.Map {
 	return block
 }
 
-func typeContract(root string, rtype *schema.ResolvedType, supplied map[string]bool) *omap.Map {
+func typeContract(root string, rtype *schema.ResolvedType, supplied, options map[string]bool) *omap.Map {
 	t := omap.New()
 	t.Set("name", rtype.Name)
 	t.Set("when", nullable(rtype.When))
 	t.Set("id_shape", nullIfEmpty(rtype.IDShape()))
 	fields := []any{}
 	for _, name := range rtype.Attributes.Keys() {
-		if supplied[name] {
+		if supplied[name] || options[name] || unreachable(rtype, name) {
 			continue
 		}
 		attr, _ := rtype.Attributes.Get(name)
-		if attr.HoldsObjects() {
+		if attr.HoldsObjects() || attr.Items != nil && attr.Items.BaseType == "list" {
 			// No command-line spelling, so no add can carry it: the OKF
 			// review and provenance families are khub's to write (verify,
 			// import), never an extractor's to fill.
@@ -107,18 +112,18 @@ func typeContract(root string, rtype *schema.ResolvedType, supplied map[string]b
 		f.Set("name", attr.Name)
 		f.Set("kind", attr.BaseType)
 		f.Set("required", attr.Required)
-		if len(attr.Enum) > 0 {
-			f.Set("enum", toAnyList(attr.Enum))
-		} else {
-			f.Set("enum", nil)
-		}
+		f.Set("enum", enumOrNil(attr))
 		f.Set("pattern", nullable(attr.Pattern))
 		f.Set("default", attr.Default)
+		f.Set("items", itemContract(attr.Items))
 		fields = append(fields, f)
 	}
 	t.Set("fields", fields)
 	relations := []any{}
 	for _, predicate := range rtype.Relations.Keys() {
+		if options[predicate] || unreachable(rtype, predicate) {
+			continue
+		}
 		rel, _ := rtype.Relations.Get(predicate)
 		r := omap.New()
 		r.Set("name", rel.Predicate)
@@ -133,6 +138,26 @@ func typeContract(root string, rtype *schema.ResolvedType, supplied map[string]b
 	t.Set("relations", relations)
 	t.Set("body", bodyContract(root, rtype))
 	return t
+}
+
+// itemContract is what each item of a list must be, null when the schema does
+// not say.
+func itemContract(items *schema.ResolvedAttribute) any {
+	if items == nil {
+		return nil
+	}
+	row := omap.New()
+	row.Set("kind", items.BaseType)
+	row.Set("enum", enumOrNil(items))
+	row.Set("pattern", nullable(items.Pattern))
+	return row
+}
+
+func enumOrNil(attr *schema.ResolvedAttribute) any {
+	if len(attr.Enum) == 0 {
+		return nil
+	}
+	return toAnyList(attr.Enum)
 }
 
 // bodyContract is the template a type's body follows: its stem and sections,

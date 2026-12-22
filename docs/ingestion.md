@@ -27,12 +27,26 @@ type's fields and stored relations, its id shape, its body sections, the
 envelope to return, and a fixed set of rules. Narrow it with `--type` to the
 types the source could hold. The prompt goes in front of the source.
 
-Everything in it is walked from the resolved schema, so a schema edit changes
-the contract with no code change. The fields khub or the capture step writes
+Hand over the ids the workspace already holds as well. The contract does not
+list them, and an extractor that has not seen them can only link the records it
+extracts to each other:
+
+```bash
+khub query --format json > existing.json
+```
+
+Each row names one entity by its qualified `id`, with its `title`. Add
+`--type person` to list one type, and run it once for each type the relations
+in the contract point at.
+
+Everything in the contract is walked from the resolved schema, so a schema edit
+changes it with no code change. The fields khub or the capture step writes
 are listed as supplied and never asked for. That covers the dates, the
-`generated` stamp, `status` and `author`. The object-valued OKF families
-(`verified`, `sources`) are left out as well, because a review event or a
-provenance record is khub's to write, never an extractor's to fill.
+`generated` stamp, `status` and `author`. An entry's id is not asked for
+either: khub mints it from the entry's `name`, else its `title`, so every entry
+needs one of them. The object-valued OKF families (`verified`, `sources`) are
+left out as well, because a review event or a provenance record is khub's to
+write, never an extractor's to fill.
 
 ## 2. Check what came back
 
@@ -83,6 +97,9 @@ khub add client --name "Globex" --draft --author "facet:kickoff-notes" \
   as in `--aliases "facet:CLI-007,Globex Inc"`. Repeating the flag keeps only
   its last value. An item cannot hold a comma, and conform refuses one that
   does.
+- **Values that start with a dash.** Write the option and its value as one
+  argument, `--<field>=<value>`. In two arguments, a value such as `--draft`
+  is read as an option of its own.
 - **Provenance.** Quote the `source` passage at the top of the body, under the
   first heading or as its own paragraph. The OKF `sources` list has no `add`
   spelling today.

@@ -5,10 +5,11 @@ Extract every record the source supports into the envelope below.
 - Return one JSON document in the envelope shape and nothing else.
 - Use only the types listed, spelled exactly; put each extracted record in entities with its type.
 - Fill a field only when the source states it. Leave a field out rather than guess: never invent a value, never write an empty string.
-- An enum field takes exactly one of its listed values; a pattern field must match its pattern; a many relation takes a list, a single one takes one target.
+- An enum field takes exactly one of its listed values; a pattern field must match its pattern; each item of a list keeps the rule its row gives for items; a many relation takes a list, a single one takes one target.
 - A list item holds no comma: khub splits a list on commas.
 - Spell a field as its row does. khub stores an unlisted key as text and reports it as undeclared.
-- A relation target is the id or an alias of an entity the workspace already holds, or of an earlier entry in entities. Write it as type/slug when two entities share the slug. khub resolves it exactly and reports what it cannot, never linking by resemblance; never invent an id or guess one from a name.
+- khub mints an entry's id from its name, else its title. Give every entry one of the two, even when its row is not required; only a singleton needs neither.
+- A relation target is the id or an alias of an entity the workspace already holds, from the ids given to you with this contract, or of an earlier entry in entities. Write it as type/slug when two entities share the slug. khub resolves it exactly and reports what it cannot, never linking by resemblance; never invent an id or guess one from a name.
 - Never set the fields listed as supplied: khub writes them, and the add that captures a record sets its status and author.
 - Quote the passage a record came from in source. Give confidence from 0 to 1 when a value is uncertain.
 - A type that lists body sections takes its prose as Markdown under those ## headings, in that order.
@@ -25,7 +26,7 @@ Supplied by khub, never filled: type, created, updated, generated, status, autho
 
 When: an organisation is named that we work with, pitch to, or are introduced to
 
-Id: minted by khub as `slug`; never set it.
+Id: minted by khub as `slug` from the name, else the title; never set it.
 
 | field | kind | required | allowed |
 |---|---|---|---|
@@ -52,7 +53,7 @@ Id: minted by khub as `slug`; never set it.
 
 When: work is agreed and has an owner; the opportunity that produced it becomes its origin
 
-Id: minted by khub as `slug`; never set it.
+Id: minted by khub as `slug` from the name, else the title; never set it.
 
 | field | kind | required | allowed |
 |---|---|---|---|

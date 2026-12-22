@@ -3,44 +3,16 @@ package extract
 // Conform promises the record `khub add` writes. These cases are the ones
 // where the envelope's JSON and an add call part: a comma inside a list item,
 // a slug an earlier entry makes ambiguous, a key no field declares.
+// TestConformAgreesWithAdd in internal/cli runs the add calls themselves.
 
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/endgame-build/khub/internal/canon"
-	"github.com/endgame-build/khub/internal/entity"
-	"github.com/endgame-build/khub/internal/omap"
-	"github.com/endgame-build/khub/internal/values"
 )
-
-// addEntry captures an entry the way docs/ingestion.md spells it: one option
-// per field and predicate, a list joined with commas.
-func addEntry(root string, ent Extracted) (*entity.CreateResult, error) {
-	f := omap.New()
-	for _, key := range ent.Fields.Keys() {
-		f.Set(key, optionText(value(ent.Fields, key)))
-	}
-	for _, predicate := range ent.Relations.Keys() {
-		f.Set(predicate, strings.Join(value(ent.Relations, predicate).([]string), ","))
-	}
-	return entity.Create(root, ent.Type, entity.CreateOpts{Fields: f, UseTemplate: true, Draft: true})
-}
-
-func optionText(v any) string {
-	items, isList := v.([]any)
-	if !isList {
-		return values.Str(v)
-	}
-	parts := make([]string, len(items))
-	for i, item := range items {
-		parts[i] = values.Str(item)
-	}
-	return strings.Join(parts, ",")
-}
 
 func errorOn(er EntityReport, field string) string {
 	for _, fe := range er.Errors {
@@ -49,78 +21,6 @@ func errorOn(er EntityReport, field string) string {
 		}
 	}
 	return ""
-}
-
-// Entries added in order land exactly when conform passed them, and a list
-// lands with the items the envelope gave.
-func TestConformAgreesWithAdd(t *testing.T) {
-	for name, doc := range map[string]string{
-		"lists": `{"entities": [
-		  {"type": "client", "fields": {"name": "Hooli", "aliases": ["HL", " crm:9 "], "tags": ["a", "b"]}},
-		  {"type": "client", "fields": {"name": "Umbrella", "aliases": "UC,crm:10"}},
-		  {"type": "project", "fields": {"title": "Box"}, "relations": {"client": "crm:9", "owner": "noor", "related": ["umbrella", "UC", "initech"]}}
-		]}`,
-		"a slug an earlier entry shares with the workspace": `{"entities": [
-		  {"type": "client", "fields": {"name": "Noor"}},
-		  {"type": "client", "fields": {"name": "Hooli"}, "relations": {"related": ["noor"]}},
-		  {"type": "client", "fields": {"name": "Umbrella"}, "relations": {"related": ["person/noor", "client/noor"]}}
-		]}`,
-		"a slug two earlier entries share": `{"entities": [
-		  {"type": "client", "fields": {"name": "Sam"}},
-		  {"type": "person", "fields": {"name": "Sam", "role": "partner"}},
-		  {"type": "client", "fields": {"name": "Hooli"}, "relations": {"related": ["sam"]}},
-		  {"type": "project", "fields": {"title": "Box"}, "relations": {"client": "sam", "owner": "sam"}}
-		]}`,
-		"an alias two entries claim": `{"entities": [
-		  {"type": "client", "fields": {"name": "Hooli", "aliases": ["intc"]}},
-		  {"type": "client", "fields": {"name": "Umbrella"}, "relations": {"related": ["INTC"]}}
-		]}`,
-		"a slug before an alias": `{"entities": [
-		  {"type": "person", "fields": {"name": "Pied", "role": "partner", "aliases": ["hooli"]}},
-		  {"type": "client", "fields": {"name": "Umbrella"}, "relations": {"related": ["hooli"]}},
-		  {"type": "client", "fields": {"name": "Hooli"}}
-		]}`,
-		"undeclared text": `{"entities": [{"type": "client", "fields": {"name": "Hooli", "indstry": "retail"}}]}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			root := seeded(t)
-			env, err := ParseEnvelope([]byte(doc))
-			if err != nil {
-				t.Fatal(err)
-			}
-			report := conform(t, root, doc)
-			for i, ent := range env.Entities {
-				er := report.Entities[i]
-				res, err := addEntry(root, ent)
-				if er.OK != (err == nil) {
-					t.Fatalf("#%d conform ok=%v, add says %v: %+v", i, er.OK, err, er)
-				}
-				if err != nil {
-					continue
-				}
-				if got := ent.Type + "/" + res.Slug; got != er.ID {
-					t.Errorf("#%d conform named %s, add wrote %s", i, er.ID, got)
-				}
-				view, err := entity.Get(root, er.ID, false)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, key := range ent.Fields.Keys() {
-					want, isList := value(ent.Fields, key).([]any)
-					if !isList {
-						continue
-					}
-					for j := range want {
-						want[j] = strings.TrimSpace(want[j].(string))
-					}
-					if got := value(view.Meta, key); !reflect.DeepEqual(got, any(want)) {
-						t.Errorf("#%d %s = %v, want %v", i, key, got, want)
-					}
-				}
-			}
-		})
-	}
 }
 
 // A list item add would split or blank out is an error, as is a value of a
@@ -234,16 +134,116 @@ func TestConformRefusesAnAddOptionAsAField(t *testing.T) {
 	report := conform(t, root, `{"entities": [
 	  {"type": "client", "fields": {"name": "Hooli", "id": "pied-piper"}},
 	  {"type": "client", "fields": {"name": "Umbrella", "body-file": "/etc/hosts"}},
-	  {"type": "client", "fields": {"name": "Soylent", "dry_run": "x"}},
+	  {"type": "client", "fields": {"name": "Soylent"}, "relations": {"dry-run": ["noor"]}},
 	  {"type": "client", "fields": {"name": "Tyrell", "body": "Prose."}}
 	]}`)
-	for i, field := range []string{"id", "body-file", "dry_run"} {
+	for i, field := range []string{"id", "body-file", "dry-run"} {
 		if er := report.Entities[i]; er.OK || !strings.Contains(errorOn(er, field), "is an option of `khub add`") {
 			t.Errorf("%s: %+v", field, er)
 		}
 	}
 	if er := report.Entities[3]; er.OK || !strings.Contains(errorOn(er, "body"), "put it in the entry's body") {
 		t.Errorf("body among the fields: %+v", er)
+	}
+}
+
+// conform reads a key as add reads the option it becomes: every '-' is a '_'.
+// The record is judged under that name, and two keys that become one name, or a
+// key no option can spell, are errors.
+func TestConformReadsAKeyAsAddDoes(t *testing.T) {
+	root := seeded(t)
+	report := conform(t, root, `{"entities": [
+	  {"type": "client", "fields": {"name": "Hooli", "stale-after": "next week"}},
+	  {"type": "client", "fields": {"name": "Umbrella", "depends-on": "ghost"}},
+	  {"type": "client", "fields": {"name": "Soylent", "head-count": 3}},
+	  {"type": "client", "fields": {"name": "Tyrell", "stale-after": "2030-01-01", "stale_after": "2031-01-01"}},
+	  {"type": "client", "fields": {"name": "Wonka"}, "relations": {"depends-on": "noor", "depends_on": "globex"}},
+	  {"type": "client", "fields": {"name": "Stark", "note=x": "y"}},
+	  {"type": "client", "fields": {"name": "Wayne", "no\u0000te": "y"}},
+	  {"type": "client", "fields": {"name": "Acme", "tags": ["a", "b\u0000"]}},
+	  {"type": "client", "fields": {"name": "Pied"}, "relations": {"related": ["noor\u0000"]}}
+	]}`)
+	e := report.Entities
+	if e[0].OK || errorOn(e[0], "stale_after") == "" || len(e[0].Undeclared) != 0 {
+		t.Errorf("a declared field: %+v", e[0])
+	}
+	if e[1].OK || len(e[1].Unresolved) != 1 || e[1].Unresolved[0].Predicate != "depends_on" || len(e[1].Undeclared) != 0 {
+		t.Errorf("a declared relation: %+v", e[1])
+	}
+	if !e[2].OK || strings.Join(e[2].Undeclared, ",") != "head_count" {
+		t.Errorf("an undeclared field goes by the name add stores: %+v", e[2])
+	}
+	for i, want := range map[int]struct{ field, reason string }{
+		3: {"stale_after", "'stale-after' and 'stale_after' both set 'stale_after'"},
+		4: {"depends_on", "'depends-on' and 'depends_on' both set 'depends_on'"},
+		5: {"note=x", "`khub add` ends an option's name at '='"},
+		6: {"no\x00te", "holds a NUL character"},
+		7: {"tags", "holds a NUL character"},
+	} {
+		if e[i].OK || len(e[i].Errors) != 1 || !strings.HasPrefix(errorOn(e[i], want.field), want.reason) {
+			t.Errorf("#%d = %+v, want %s: %s", i, e[i], want.field, want.reason)
+		}
+	}
+	if e[8].OK || len(e[8].Unresolved) != 1 || !strings.HasPrefix(e[8].Unresolved[0].Reason, "holds a NUL character") {
+		t.Errorf("a target holding a NUL: %+v", e[8])
+	}
+}
+
+// Two spellings of one entity are one target, so they fit a single-valued
+// relation, as they do on add.
+func TestConformFoldsSpellingsOfOneTarget(t *testing.T) {
+	root := seeded(t)
+	report := conform(t, root, `{"entities": [{"type": "project", "fields": {"title": "Box"},
+	  "relations": {"client": ["initech", "INTC", "client/initech"], "owner": "noor"}}]}`)
+	if er := report.Entities[0]; !er.OK {
+		t.Errorf("one entity spelled three ways: %+v", er)
+	}
+}
+
+// Two types may store at one path. The second entry to take a file is refused
+// and told which entry holds it.
+func TestConformRefusesAPathAnEarlierEntryTakes(t *testing.T) {
+	root := custom(t, `version: "1.0.0"
+ontology:
+  entities:
+    alpha: { attributes: { name: { type: text } } }
+    beta: { attributes: { name: { type: text } } }
+storage:
+  alpha: { layout: file, path: "work/{slug}/{slug}.md" }
+  beta: { layout: file, path: "work/{slug}/{slug}.md" }
+`)
+	report := conform(t, root, `{"entities": [
+	  {"type": "alpha", "fields": {"name": "Same"}},
+	  {"type": "beta", "fields": {"name": "Same"}}
+	]}`)
+	e := report.Entities
+	want := "envelope entry #0 takes work/same/same.md, the file beta/same would be written to; name one of them differently"
+	if !e[0].OK || e[1].OK || errorOn(e[1], "id") != want {
+		t.Errorf("two entries, one file: %+v / %+v", e[0], e[1])
+	}
+}
+
+// An entry a later one makes ambiguous does not conform, so neither does an
+// entry that points at it.
+func TestConformFollowsAnEntryALaterOneBreaks(t *testing.T) {
+	root := seeded(t)
+	report := conform(t, root, `{"entities": [
+	  {"type": "client", "fields": {"name": "Hooli"}, "relations": {"related": ["noor"]}},
+	  {"type": "client", "fields": {"name": "Umbrella"}, "relations": {"related": ["hooli"]}},
+	  {"type": "client", "fields": {"name": "Soylent"}, "relations": {"related": ["umbrella"]}},
+	  {"type": "client", "fields": {"name": "Noor"}}
+	]}`)
+	e := report.Entities
+	if e[0].OK || len(e[0].Errors) != 1 || !strings.Contains(errorOn(e[0], "related"), "'noor' is ambiguous") {
+		t.Errorf("the ambiguous entry: %+v", e[0])
+	}
+	for i, holder := range map[int]string{1: "#0 mints client/hooli", 2: "#1 mints client/umbrella"} {
+		if e[i].OK || len(e[i].Unresolved) != 1 || !strings.Contains(e[i].Unresolved[0].Reason, holder+", which does not conform") {
+			t.Errorf("#%d: %+v", i, e[i])
+		}
+	}
+	if !e[3].OK || report.Conformant != 1 {
+		t.Errorf("the later entry: %+v, %d conformant", e[3], report.Conformant)
 	}
 }
 
@@ -255,17 +255,9 @@ func TestConformRefusesAPathAFileHolds(t *testing.T) {
 	if err := os.WriteFile(stray, []byte("---\ntype: person\nname: Hooli\n---\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	doc := `{"entities": [{"type": "client", "fields": {"name": "Hooli"}}]}`
-	er := conform(t, root, doc).Entities[0]
+	er := conform(t, root, `{"entities": [{"type": "client", "fields": {"name": "Hooli"}}]}`).Entities[0]
 	if er.OK || er.ID != "" || !strings.HasPrefix(errorOn(er, "id"), "Slug 'hooli' already exists in client") {
 		t.Errorf("a path a stray file holds: %+v", er)
-	}
-	env, err := ParseEnvelope([]byte(doc))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := addEntry(root, env.Entities[0]); err == nil {
-		t.Error("add wrote over the stray file")
 	}
 }
 

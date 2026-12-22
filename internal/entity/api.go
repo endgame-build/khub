@@ -5,7 +5,10 @@
 package entity
 
 import (
-	"os"
+	"errors"
+	"io/fs"
+	"path/filepath"
+	"strings"
 
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/index"
@@ -166,16 +169,21 @@ func UniqueTargets(idx *index.Index, rel *schema.ResolvedRelation, list []string
 	return uniqueTargets(idx, rel, list)
 }
 
+// FieldKey is the field `--<option>` sets: add, edit and query read every `-`
+// in an option's name as `_`.
+func FieldKey(option string) string { return strings.ReplaceAll(option, "-", "_") }
+
 // PlanSlug is the id create would write meta under and the workspace-relative
 // file, "" for a collection row, or the refusal it would raise before writing:
 // minting from name then title in the type's scheme (no_slug_source,
 // invalid_slug, id_prefix_undecided), then every gate placeNew holds (a taken
 // singleton, slug or alias, a Windows device name, an OKF navigation name, an
-// ignored path), then a file already at the path that the index holds no
-// entity for, which the exclusive write refuses. It runs create's own code, so
-// `schema conform` promises only what add keeps. meta is the record as create
-// assembles it; today's date dates an id_date type, as it does on add. A
-// refusal's advice is worded for an envelope entry, which has no --id.
+// ignored path), then what the write itself checks: a file already at the
+// path, a collection that does not parse, a row under the slug that the index
+// holds no entity for. It runs create's own code, so `schema conform` promises
+// only what add keeps. meta is the record as create assembles it; today's date
+// dates an id_date type, as it does on add. A refusal's advice is worded for an
+// envelope entry, which has no --id.
 func PlanSlug(rtype *schema.ResolvedType, meta *omap.Map, idx *index.Index) (slug, path string, err error) {
 	slug = rtype.Name
 	if rtype.Storage.Layout != schema.LayoutSingleton {
@@ -187,14 +195,33 @@ func PlanSlug(rtype *schema.ResolvedType, meta *omap.Map, idx *index.Index) (slu
 	if err != nil {
 		return "", "", err
 	}
-	if rtype.Storage.Layout == schema.LayoutCollection {
-		return slug, "", nil
+	collection := rtype.Storage.Layout == schema.LayoutCollection
+	if collection {
+		rows := idx.Collections[rtype.Name] // the scan holds the rows of a file that parsed
+		if rows == nil {
+			if _, rows, err = readCollection(idx.Root, rtype); err != nil {
+				return "", "", err
+			}
+		}
+		if _, taken := rows.Get(slug); taken {
+			return "", "", errs.SlugTaken(slug, rtype.Name, errs.Extracted)
+		}
 	}
-	if _, err := os.Lstat(file); err == nil {
-		if rtype.Storage.Layout == schema.LayoutSingleton {
+	dry := sink{dry: true}
+	if err := dry.mkdirAll(idx.Root, filepath.Dir(file)); err != nil {
+		return "", "", err
+	}
+	if err := dry.publish(idx.Root, file, nil, !collection); err != nil {
+		switch {
+		case !errors.Is(err, fs.ErrExist):
+			return "", "", err
+		case rtype.Storage.Layout == schema.LayoutSingleton:
 			return "", "", singletonExists(idx.Root, rtype.Name, file)
 		}
 		return "", "", errs.SlugTaken(slug, rtype.Name, errs.Extracted)
+	}
+	if collection {
+		return slug, "", nil
 	}
 	return slug, relSlash(idx.Root, file), nil
 }

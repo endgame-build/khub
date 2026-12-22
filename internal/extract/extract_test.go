@@ -7,6 +7,7 @@ package extract
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -50,7 +52,7 @@ func scaffold(t *testing.T, root string, only ...string) *omap.Map {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := Scaffold(root, resolved, prov, only)
+	view, err := Scaffold(root, resolved, prov, only, addOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +140,7 @@ func TestScaffoldWalksTheResolvedSchema(t *testing.T) {
 	if value(title, "kind") != "text" || value(title, "required") != true || value(title, "enum") != nil {
 		t.Errorf("title row = %v", title.Keys())
 	}
-	if keys := title.Keys(); strings.Join(keys, ",") != "name,kind,required,enum,pattern,default" {
+	if keys := title.Keys(); strings.Join(keys, ",") != "name,kind,required,enum,pattern,default,items" {
 		t.Errorf("field key order = %v", keys)
 	}
 	active := rowNamed(t, project, "fields", "active")
@@ -195,6 +197,113 @@ func TestScaffoldWalksTheResolvedSchema(t *testing.T) {
 	}
 }
 
+// custom is a workspace over a schema in khub's own vocabulary.
+func custom(t *testing.T, text string) string {
+	t.Helper()
+	root := wsFor(t, "firm-ops")
+	for _, layer := range []string{"ontology.yaml", "policy.yaml", "storage.yaml"} {
+		if err := os.Remove(filepath.Join(root, ".khub", layer)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	introspecttest.WriteSchema(t, filepath.Join(root, ".khub"), text)
+	return root
+}
+
+// A list's row says what each item must be, a type that takes file paths says
+// so, and a name no add call can set is left out: an option of add, a name
+// declared with a '-', and a list of lists.
+func TestScaffoldAsksForWhatAddCanSet(t *testing.T) {
+	root := custom(t, `version: "1.0.0"
+ontology:
+  entities:
+    note:
+      attributes:
+        name: { type: text, required: true }
+        sizes: { type: list, items: { enum: [s, m] } }
+        codes: { type: list, items: { pattern: "^[a-z]+$" } }
+        counts: { type: list, items: { type: number } }
+        labels: { type: list }
+        grid: { type: list, items: { type: list } }
+        format: { type: text, required: true }
+        ext-id: { type: text, required: true }
+      relations:
+        cites: { to: any, many: true }
+        by: { to: note }
+        part-of: { to: note }
+    memo:
+      attributes:
+        name: { type: text }
+      relations:
+        cites: { to: any, many: true }
+policy:
+  note: { path_refs: true }
+storage:
+  note: { layout: file, path: notes }
+  memo: { layout: file, path: memos }
+`)
+	view := scaffold(t, root)
+	note := typeNamed(t, view, "note")
+	for name, want := range map[string]string{
+		"sizes": "text|s,m|<nil>", "codes": "text||^[a-z]+$", "counts": "number||<nil>",
+	} {
+		items, ok := value(rowNamed(t, note, "fields", name), "items").(*omap.Map)
+		if !ok {
+			t.Errorf("%s: no item rules", name)
+			continue
+		}
+		got := fmt.Sprintf("%v|%s|%v", value(items, "kind"), strings.Join(strs(value(items, "enum")), ","), value(items, "pattern"))
+		if got != want {
+			t.Errorf("%s items = %s, want %s", name, got, want)
+		}
+	}
+	for _, name := range []string{"labels", "name"} {
+		if items := value(rowNamed(t, note, "fields", name), "items"); items != nil {
+			t.Errorf("%s declares no item rules, items = %v", name, items)
+		}
+	}
+	names := func(list string) string {
+		var out []string
+		for _, r := range value(note, list).([]any) {
+			out = append(out, value(r.(*omap.Map), "name").(string))
+		}
+		return "," + strings.Join(out, ",") + ","
+	}
+	for _, name := range []string{"format", "ext-id", "grid"} {
+		if strings.Contains(names("fields"), ","+name+",") {
+			t.Errorf("the scaffold asks for %s, which no add call can set", name)
+		}
+	}
+	for _, name := range []string{"by", "part-of"} {
+		if strings.Contains(names("relations"), ","+name+",") {
+			t.Errorf("the scaffold asks for relation %s, which no add call can set", name)
+		}
+	}
+	if value(rowNamed(t, note, "relations", "cites"), "path_refs") != true ||
+		value(rowNamed(t, typeNamed(t, view, "memo"), "relations", "cites"), "path_refs") != false {
+		t.Error("path_refs does not follow the type's policy")
+	}
+
+	// conform refuses each of them, under the key as the entry spells it.
+	report := conform(t, root, `{"entities": [
+	  {"type": "note", "fields": {"name": "A", "format": "x"}},
+	  {"type": "note", "fields": {"name": "B", "ext-id": "42"}},
+	  {"type": "note", "fields": {"name": "C"}, "relations": {"by": ["a"]}},
+	  {"type": "note", "fields": {"name": "D"}, "relations": {"part-of": ["a"]}}
+	]}`)
+	for i, want := range []struct{ field, reason string }{
+		{"format", "'format' is an option of `khub add`"},
+		{"ext-id", "`khub add` reads 'ext-id' as 'ext_id'"},
+		{"by", "'by' is an option of `khub add`"},
+		{"part-of", "`khub add` reads 'part-of' as 'part_of'"},
+	} {
+		er := report.Entities[i]
+		if er.OK || len(er.Errors) != 1 || !strings.HasPrefix(errorOn(er, want.field), want.reason) {
+			t.Errorf("#%d = %+v, want %s: %s", i, er, want.field, want.reason)
+		}
+	}
+}
+
 // --type narrows and orders; an unknown name refuses with the declared types.
 func TestScaffoldTypeFilter(t *testing.T) {
 	root := wsFor(t, "firm-ops")
@@ -205,7 +314,7 @@ func TestScaffoldTypeFilter(t *testing.T) {
 	}
 	resolved, _ := introspect.LoadSchema(root)
 	prov, _ := workspace.Provenance(root)
-	_, err := Scaffold(root, resolved, prov, []string{"widget"})
+	_, err := Scaffold(root, resolved, prov, []string{"widget"}, addOptions)
 	var located *errs.Located
 	if !errors.As(err, &located) || located.Code != "unknown_type" {
 		t.Fatalf("want unknown_type, got %v", err)
@@ -266,13 +375,17 @@ func TestScaffoldBodyAndIDShape(t *testing.T) {
 	}
 }
 
+// addOptions stands in for the options of `khub add`, which the command tree
+// names.
+var addOptions = []string{"id", "by", "body", "body-file", "draft", "dry-run", "format"}
+
 func conform(t *testing.T, root, doc string) *Report {
 	t.Helper()
 	env, err := ParseEnvelope([]byte(doc))
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := Conform(root, env, []string{"id", "by", "body", "body-file", "dry-run", "format"})
+	report, err := Conform(root, env, addOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
