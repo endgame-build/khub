@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -215,9 +216,27 @@ func TestHistoryOfATreelessClone(t *testing.T) {
 	if note := values.Str(get(t, out, "note")); get(t, out, "more") != true || !strings.Contains(note, "could not read") {
 		t.Errorf("more %v, note %q", get(t, out, "more"), note)
 	}
-	recent, err := Recent(clone, 7, RecentLimit, now)
-	if err != nil || get(t, recent, "unread") == nil {
-		t.Errorf("recent does not say whether git read the history: %v", err)
+	// Only git can date an entity without `updated`.
+	for ws, unread := range map[string]bool{root: false, clone: true} {
+		s, err := load(ws, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, node := range s.idx.Order {
+			path := filepath.Join(ws, filepath.FromSlash(s.idx.Paths[node]))
+			text, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text = regexp.MustCompile(`(?m)^updated:.*\n`).ReplaceAll(text, nil)
+			if err := os.WriteFile(path, text, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		recent, err := Recent(ws, 7, RecentLimit, now)
+		if err != nil || get(t, recent, "unread") != unread {
+			t.Errorf("recent: unread %v, want %v: %v", get(t, recent, "unread"), unread, err)
+		}
 	}
 }
 
