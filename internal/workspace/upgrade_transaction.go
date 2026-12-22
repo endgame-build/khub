@@ -127,6 +127,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	}
 	result.Migrated = migrated.Migrated
 	result.MigrationConflicts = migrated.Conflicts
+	result.Reread = migrated.Reread
 	writes, newDirs, err := upgradeDiff(candidate, before, dirs)
 	if err != nil {
 		return nil, err

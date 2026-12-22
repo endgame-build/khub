@@ -439,7 +439,7 @@ func resolvePreset(t *testing.T, preset string) *schema.ResolvedSchema {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coreVal, err := canon.LoadDocMode(string(coreRaw), canon.Mode12)
+	coreVal, err := canon.LoadDoc(string(coreRaw))
 	if err != nil {
 		t.Fatalf("parse core base: %v", err)
 	}

@@ -1,0 +1,20 @@
+# khub 0.38.0 dropped a tab inside a plain scalar and put a merge's keys ahead
+# of a nested mapping's own, and in YAML files it read `_1` as 1 and `.5e3` as
+# text. Each such change moves an entity's revision, so upgrade lists it for
+# Markdown entities, YAML entities and collection rows. Two keys that now spell
+# one name make a file unreadable, and upgrade names both keys.
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- sh: |
+    printf -- '- concept: widget\n  type: EntityType\n  relationships:\n  - { name: name, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ["{widget} is named {String}"] }\n- concept: gadget\n  type: EntityType\n  relationships:\n  - { name: name, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ["{gadget} is named {String}"] }\n' >> .khub/ontology.yaml
+    printf '  widget: {layout: collection, format: yaml, path: widgets.yaml}\n  gadget: {layout: file, format: yaml, path: gadgets}\n' >> .khub/storage.yaml
+    mkdir -p gadgets
+    printf -- '---\ntype: client\nname: Acme\nsegment: a\tb\n---\n' > clients/acme.md
+    printf -- '---\ntype: client\nname: Globex\nbase: &b\n  x: 1\n  y: 2\ndetail:\n  <<: *b\n  z: 3\n---\n' > clients/globex.md
+    printf 'type: gadget\nname: Gizmo\ncode: _1\nsize: .5e3\n' > gadgets/gizmo.yaml
+    printf 'bolt:\n  name: Bolt\n  note: a\tb\nnut:\n  name: Nut\n' > widgets.yaml
+- argv: ["get", "gadget/gizmo", "--format", "json"]
+- argv: ["upgrade", "--no-schema", "--no-wire", "--dry-run", "--format", "json"]
+- sh: |
+    printf -- '---\ntype: client\nname: Initech\ncodes:\n  010: first\n  10: second\n---\n' > clients/initech.md
+- argv: ["upgrade", "--no-schema", "--no-wire", "--dry-run", "--format", "json"]

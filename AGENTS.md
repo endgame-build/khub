@@ -175,8 +175,8 @@ Each invariant has a sentinel fixture under `parity/cases/invariants/`.
 ## The on-disk YAML format is ruamel-shaped
 
 `internal/canon` reproduces ruamel.yaml's emitter byte-for-byte — both profiles
-(round-trip at width 80, safe at width 4096) — and its 1.1-vs-1.2 scalar
-resolution split. This is a property of **khub's file format**, not a leftover of
+(round-trip at width 80, safe at width 4096) — and its YAML 1.2 scalar
+resolution, on every read. This is a property of **khub's file format**, not a leftover of
 the Python implementation: entities must stay diff-stable for git and readable by
 anything else that touches them. It deviates where ruamel would corrupt a value:
 a plain scalar never breaks after a run of spaces, a simple key never wraps,

@@ -219,7 +219,7 @@ func RootFrontmatter(existing string) (string, error) {
 	if err != nil {
 		return "", errs.IndexFrontmatterMalformed(err.Error())
 	}
-	meta, nonMap, err := canon.LoadDocMap(yamlText, canon.Mode12)
+	meta, nonMap, err := canon.LoadDocMap(yamlText)
 	if err != nil {
 		return "", errs.IndexFrontmatterMalformed(strings.SplitN(err.Error(), "\n", 2)[0])
 	}
@@ -230,7 +230,7 @@ func RootFrontmatter(existing string) (string, error) {
 		return freshFront, nil
 	}
 	meta.Set("okf_version", OKFVersion)
-	return canon.SpliceOrRender(canon.RenderMD(yamlText, ""), meta, "", "md", canon.Mode12)
+	return canon.SpliceOrRender(canon.RenderMD(yamlText, ""), meta, "", "md")
 }
 
 // BuildIndexDoc is reindex.build_index_doc: the rendered OKF index.md body and

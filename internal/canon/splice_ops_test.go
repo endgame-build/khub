@@ -16,13 +16,13 @@ import (
 
 func spliceOps(t *testing.T, src string, want *omap.Map, renames ...Rename) string {
 	t.Helper()
-	out, err := SpliceMapping([]byte(src), want, Mode12, renames...)
+	out, err := SpliceMapping([]byte(src), want, renames...)
 	if err != nil {
 		t.Fatalf("SpliceMapping: %v", err)
 	}
 	// A splice reaches a fixed point: the same want against its own output
 	// changes nothing.
-	again, err := SpliceMapping(out, want, Mode12)
+	again, err := SpliceMapping(out, want)
 	if err != nil || string(again) != string(out) {
 		t.Fatalf("second splice moved bytes (%v)\n first: %q\nsecond: %q", err, out, again)
 	}
@@ -31,7 +31,7 @@ func spliceOps(t *testing.T, src string, want *omap.Map, renames ...Rename) stri
 
 func requireNoSpliceOps(t *testing.T, src string, want *omap.Map, renames ...Rename) {
 	t.Helper()
-	out, err := SpliceMapping([]byte(src), want, Mode12, renames...)
+	out, err := SpliceMapping([]byte(src), want, renames...)
 	if !errors.Is(err, ErrNoSplice) {
 		t.Fatalf("want ErrNoSplice, got (%q, %v)", out, err)
 	}
@@ -200,7 +200,7 @@ func TestSpliceDocCombinesOpsInFrontmatter(t *testing.T) {
 	old := "---\ntype: adr\nstatus: rejected  # why\ndraft: false\n---\n\nBody.\n"
 	want := "---\ntype: adr\ndecision: rejected  # why\nstatus: stable\n---\n\nBody.\n"
 	got, err := SpliceDoc(old, m("type", "adr", "decision", "rejected", "status", "stable"),
-		"\nBody.\n", "md", Mode12, rename("decision", "status"))
+		"\nBody.\n", "md", rename("decision", "status"))
 	if err != nil {
 		t.Fatalf("SpliceDoc: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestSpliceOpsOverTheCorpusFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(raw)
-	have, _, err := LoadDocMap(src, Mode12)
+	have, _, err := LoadDocMap(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestSpliceRefusesANestedAppendWithNoBlock(t *testing.T) {
 // grownList is the document at src with items appended to the list at path.
 func grownList(t *testing.T, src string, path []string, items ...any) *omap.Map {
 	t.Helper()
-	have, _, err := LoadDocMap(src, Mode12)
+	have, _, err := LoadDocMap(src)
 	if err != nil {
 		t.Fatal(err)
 	}

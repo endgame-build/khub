@@ -312,7 +312,7 @@ func read(root string) (string, *omap.Map, error) {
 		return "", nil, err
 	}
 	text := canon.NormalizeNewlines(string(raw))
-	store, nonMap, err := canon.LoadDocMap(text, canon.Mode12)
+	store, nonMap, err := canon.LoadDocMap(text)
 	if err != nil {
 		return "", nil, invalidStore(err.Error())
 	}
@@ -341,7 +341,7 @@ func render(old string, store *omap.Map, name string) (string, error) {
 		}
 		return header + text, nil
 	}
-	out, err := canon.SpliceMapping([]byte(old), store, canon.Mode12)
+	out, err := canon.SpliceMapping([]byte(old), store)
 	if errors.Is(err, canon.ErrNoSplice) {
 		return "", errs.New("saved_query_unspliceable", fmt.Sprintf(
 			"Cannot save query '%s' without rewriting the rest of %s (its layout, an anchor or an alias "+
