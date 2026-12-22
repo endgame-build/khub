@@ -1,6 +1,10 @@
 package errs
 
-import "testing"
+import (
+	"strconv"
+	"strings"
+	"testing"
+)
 
 // The message is printed verbatim, so its bytes are pinned here.
 func TestPortNotPermittedMessage(t *testing.T) {
@@ -71,5 +75,22 @@ func TestNearestAll(t *testing.T) {
 	}
 	if got := NearestAll("zzzz", []string{"cmp-search"}); got != nil {
 		t.Fatalf("NearestAll far miss = %v, want nil", got)
+	}
+}
+
+// A name far longer than any candidate is told from them by its length alone.
+func TestNearestOfALongNameIsCheap(t *testing.T) {
+	candidates := make([]string, 1000)
+	for i := range candidates {
+		candidates[i] = "component-" + strconv.Itoa(i)
+	}
+	long := strings.Repeat("a", 100_000)
+	if n := testing.AllocsPerRun(1, func() { NearestAll(long, candidates) }); n > 10_000 {
+		t.Errorf("%v allocations", n)
+	}
+	for want, near := range map[string]string{"componnt": "component", "componentxx": "component", "cmoponent": "component", "componentxxx": ""} {
+		if got := Nearest(want, []string{"component", "system"}); got != near {
+			t.Errorf("Nearest(%q) = %q, want %q", want, got, near)
+		}
 	}
 }

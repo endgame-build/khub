@@ -89,8 +89,9 @@ stays the surface for an agent that has one, and costs less context.
   `lineReader` checks it before anything parses the line, so no argument needs a
   limit of its own. It hands the SDK whole lines alone, because the SDK reads a
   value across lines and so past the check. `maxWaiting` caps the requests read
-  and not yet answered. Past it a request is refused, and reading never stops,
-  since the next line may be the cancellation that makes room. `maxBatchCalls`
+  and not yet answered. Past it a request is refused and the server reads on,
+  since the next line may be the cancellation that makes room. For the same reason
+  a refusal goes to `refusals`, a queue written apart from the input. `maxBatchCalls`
   caps the calls whose answers the SDK holds for a batch, `mcpMaxCalls` the calls
   that run at once and `mcpMaxAnswer` the bytes of one answer. A refusal repeats at
   most 200 characters of the client's text. `Emit` prints a document as it encodes

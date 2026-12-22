@@ -18,7 +18,10 @@ import (
 // its answer. The SDK cancels calls in flight when its reader ends, so without
 // this a client that writes its requests and closes the pipe loses the answers.
 // It also refuses a request while maxWaiting others are unanswered.
-type drainTransport struct{ mcp.Transport }
+type drainTransport struct {
+	mcp.Transport
+	refused refusals
+}
 
 // Connect opens the wrapped transport's connection.
 func (t drainTransport) Connect(ctx context.Context) (mcp.Connection, error) {
@@ -26,7 +29,7 @@ func (t drainTransport) Connect(ctx context.Context) (mcp.Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &drainConn{Connection: conn, idle: make(chan struct{}, 1), closed: make(chan struct{}),
+	return &drainConn{Connection: conn, refused: t.refused, idle: make(chan struct{}, 1), closed: make(chan struct{}),
 		pending: map[jsonrpc.ID]*request{}}, nil
 }
 
@@ -39,6 +42,7 @@ const codeBusy = -32000
 
 type drainConn struct {
 	mcp.Connection
+	refused   refusals
 	closeOnce sync.Once
 	closed    chan struct{}
 
@@ -62,6 +66,9 @@ type request struct {
 func (c *drainConn) Read(ctx context.Context) (jsonrpc.Message, error) {
 	for {
 		msg, err := c.Connection.Read(ctx)
+		if err != nil {
+			c.refused.flush()
+		}
 		if errors.Is(err, io.EOF) {
 			if stopped := c.await(ctx); stopped != nil {
 				return nil, stopped
@@ -82,16 +89,14 @@ func (c *drainConn) Read(ctx context.Context) (jsonrpc.Message, error) {
 			return msg, nil
 		}
 		busy := &jsonrpc.Error{Code: codeBusy, Message: fmt.Sprintf("%d requests are unanswered; send this one again after an answer", maxWaiting)}
-		if err := c.Connection.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: busy}); err != nil {
-			return nil, err
-		}
+		c.refused <- func() { _ = c.Connection.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: busy}) }
 	}
 }
 
 // full reports whether maxWaiting requests are unanswered. The client can have an
 // answer just before its write returns here, so full gives a write that moment.
 func (c *drainConn) full() bool {
-	for moment := time.After(100 * time.Millisecond); ; {
+	for moment := time.After(10 * time.Millisecond); ; {
 		c.mu.Lock()
 		full, writing := len(c.pending)+c.writing >= maxWaiting, c.writing > 0
 		c.mu.Unlock()

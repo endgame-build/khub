@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Located is core.errors.LocatedError: a schema error that names where it
@@ -1167,13 +1168,18 @@ func Nearest(want string, candidates []string) string {
 func NearestAll(want string, candidates []string) []int {
 	limit := min(2, len([]rune(want))/3)
 	folded := strings.ToLower(want)
+	length := utf8.RuneCountInString(folded)
 	var best []int
 	bestDist := 0
 	for i, c := range candidates {
 		if c == want {
 			continue
 		}
-		d := typoDistance(folded, strings.ToLower(c))
+		lower := strings.ToLower(c)
+		if gap := length - utf8.RuneCountInString(lower); gap > limit || -gap > limit {
+			continue // the distance is at least the difference in length
+		}
+		d := typoDistance(folded, lower)
 		switch {
 		case d > limit:
 		case best == nil || d < bestDist:

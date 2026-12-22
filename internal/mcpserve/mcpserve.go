@@ -80,10 +80,12 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	open := &openBatches{}
 	lines := newLineWriter(out, open)
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(lastWrites, lines.stop) })()
-	err := server.Run(ctx, drainTransport{&mcp.IOTransport{
-		Reader: io.NopCloser(&lineReader{in: bufio.NewReader(in), out: lines, open: open}),
-		Writer: lines,
-	}})
+	refused, done := make(refusals, maxRefusals), make(chan struct{})
+	defer close(done)
+	go refused.write(done)
+	reader := &lineReader{in: bufio.NewReader(in), open: open,
+		refuse: func(answer []byte) { refused <- func() { _, _ = lines.Write(answer) } }}
+	err := server.Run(ctx, drainTransport{&mcp.IOTransport{Reader: io.NopCloser(reader), Writer: lines}, refused})
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}

@@ -390,7 +390,7 @@ func TestLongMessageIsRefused(t *testing.T) {
 func TestLineReaderPassesMessagesWhole(t *testing.T) {
 	text := strings.Repeat("x", 100_000)
 	in := `{"a":"` + text + `"}` + "\n\n" + `{"b":1}`
-	got, err := io.ReadAll(&lineReader{in: bufio.NewReader(strings.NewReader(in)), out: io.Discard})
+	got, err := io.ReadAll(&lineReader{in: bufio.NewReader(strings.NewReader(in))})
 	if err != nil || string(got) != in {
 		t.Errorf("read %d bytes, want %d: %v", len(got), len(in), err)
 	}
@@ -690,4 +690,53 @@ func TestCancellationIsReadAtTheLimit(t *testing.T) {
 			t.Error(err)
 		}
 	})
+}
+
+// A client that does not read can still cancel: no refusal holds up what follows
+// it on the input.
+func TestCancellationIsReadBehindARefusal(t *testing.T) {
+	for name, refused := range map[string]func(io.Writer){
+		"a batch": func(client io.Writer) { fmt.Fprintln(client, "["+call(1000, "x", modernMeta)+"]") },
+		"a long message": func(client io.Writer) {
+			fmt.Fprintln(client, call(1000, "x", `"a":"`+strings.Repeat("a", MaxMessage)+`"`))
+		},
+		"calls past the limit": func(client io.Writer) {
+			for i := range maxWaiting + 3 {
+				fmt.Fprintln(client, call(1000+i, "tools/call", `"name":"list",`+modernMeta))
+			}
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			cancelled := 0
+			in, client := io.Pipe()
+			back, out := io.Pipe() // never read
+			ctx, stop := context.WithCancel(t.Context())
+			done := make(chan error)
+			go func() {
+				done <- testServer(func(ctx context.Context) {
+					select {
+					case <-ctx.Done():
+						cancelled++
+					case <-time.After(time.Hour):
+					}
+				}).Serve(ctx, in, out)
+			}()
+			fmt.Fprintln(client, call(7, "tools/call", `"name":"list",`+modernMeta))
+			fmt.Fprintln(client, call(8, "ping", modernMeta)) // its answer blocks the output
+			go func() {
+				refused(client)
+				fmt.Fprintln(client, cancelSeven)
+			}()
+			time.Sleep(time.Minute)
+			if synctest.Wait(); cancelled != 1 {
+				t.Errorf("%s: %d calls were cancelled, want 1", name, cancelled)
+			}
+			stop()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+			back.Close()
+			in.Close()
+		})
+	}
 }

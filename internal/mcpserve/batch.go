@@ -37,9 +37,9 @@ const MaxMessage = 128 << 10
 // a call unanswered. Each line it hands over is one whole JSON value, since the
 // SDK would read a value across lines and so past both checks.
 type lineReader struct {
-	in   *bufio.Reader
-	out  io.Writer
-	open *openBatches
+	in     *bufio.Reader
+	refuse func(answer []byte)
+	open   *openBatches
 
 	opened  bool   // the client sent initialize
 	batches bool   // and the version it asked for has batches
@@ -66,9 +66,7 @@ func (r *lineReader) Read(p []byte) (int, error) {
 			}
 		}
 		if refusal != nil {
-			if _, err := r.out.Write(refusal); err != nil {
-				r.err = err
-			}
+			r.refuse(refusal)
 		}
 	}
 	n := copy(p, r.rest)
@@ -228,6 +226,34 @@ func refuse(id any, message string) []byte {
 	answer.Set("id", id)
 	answer.Set("error", problem)
 	return append([]byte(mustEncode(answer)), '\n')
+}
+
+// refusals writes what the server refuses itself, in order and apart from the
+// input. The client may not be reading, and the next line may cancel a call. A
+// write that fails is not reported here, since a client that is gone closes the
+// input too.
+type refusals chan func()
+
+// maxRefusals caps the ones not yet written. Past it the input waits.
+const maxRefusals = 64
+
+// write runs until done closes.
+func (q refusals) write(done <-chan struct{}) {
+	for {
+		select {
+		case next := <-q:
+			next()
+		case <-done:
+			return
+		}
+	}
+}
+
+// flush returns once every refusal queued before it is written.
+func (q refusals) flush() {
+	written := make(chan struct{})
+	q <- func() { close(written) }
+	<-written
 }
 
 // lineWriter keeps the lines of the SDK and of lineReader apart. A write to a
