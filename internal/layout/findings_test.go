@@ -19,7 +19,7 @@ func TestCheckFindingsMirrorsPassed(t *testing.T) {
 		if f.Type.Kind() != reflect.Slice {
 			continue
 		}
-		r := &integrity.CheckReport{StaleGate: true, TierGate: trust.Tiers[len(trust.Tiers)-1]}
+		r := &integrity.CheckReport{StaleGate: true, LensGate: true, TierGate: trust.Tiers[len(trust.Tiers)-1]}
 		v := reflect.ValueOf(r).Elem().Field(i)
 		v.Set(reflect.MakeSlice(f.Type, 1, 1))
 		gates := !r.Passed()

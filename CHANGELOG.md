@@ -22,8 +22,10 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   cannot hold), named field by field. A same-format move copies bytes, so
   hand comments survive and git pairs the rename; a round trip through
   another format reproduces the per-item files khub wrote byte for byte,
-  and the plan lists the files it would not (`rewritten`) and the undated
-  entities whose git date it resets (`stale_reset`). A declared date or
+  and the plan lists the files it would not (`rewritten`), the body links
+  the move breaks (`dead_links`) and the undated entities whose git date it
+  resets (`stale_reset`). Reviews keep counting: a move that would void one
+  refuses and names it. A declared date or
   datetime read back from json (`created`, `generated.at`, `verified[].at`)
   is a plain scalar again in md or yaml; a migration stamps nothing and
   leaves `status` as it is. `storage.yaml` keeps

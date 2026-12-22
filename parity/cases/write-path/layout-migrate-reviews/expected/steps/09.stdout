@@ -1,0 +1,1 @@
+{"type": "note", "from": {"layout": "file", "format": "md", "path": "notes"}, "to": {"layout": "file", "format": "json", "path": "notes"}, "entities": 1, "create": ["notes/lead.json"], "rewrite": [], "remove": ["notes/lead.md"], "rewritten": ["notes/lead.md"], "dead_links": [], "stale_reset": 1, "storage_yaml": true, "dry_run": false, "index": "updated"}

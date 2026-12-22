@@ -102,6 +102,14 @@ func layoutMigrate(typeName string, target layout.Target, execute bool, format s
 	payload.Set("rewrite", strList(plan.Rewrite))
 	payload.Set("remove", strList(plan.Remove))
 	payload.Set("rewritten", strList(plan.Rewritten))
+	links := make([]any, 0, len(plan.DeadLinks))
+	for _, l := range plan.DeadLinks {
+		rec := omap.New()
+		rec.Set("id", l.ID)
+		rec.Set("link", l.Link)
+		links = append(links, rec)
+	}
+	payload.Set("dead_links", links)
 	payload.Set("stale_reset", plan.StaleReset)
 	payload.Set("storage_yaml", plan.StorageYAML)
 	payload.Set("dry_run", !plan.Executed)
@@ -122,6 +130,9 @@ func layoutMigrate(typeName string, target layout.Target, execute bool, format s
 		fmt.Printf("rewrite %s (storage.%s)\n", layout.StorageYAML, plan.Type)
 		for _, p := range plan.Rewritten {
 			fmt.Printf("rewritten %s (comments, quoting or layout in this file will not round-trip)\n", p)
+		}
+		for _, l := range plan.DeadLinks {
+			fmt.Printf("dead link %s: '%s' names no file after the move\n", l.ID, l.Link)
 		}
 		if plan.StaleReset > 0 {
 			fmt.Printf("stale: %d undated entities will take the migration commit's date\n", plan.StaleReset)

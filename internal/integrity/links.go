@@ -21,24 +21,51 @@ import (
 	"github.com/endgame-build/khub/internal/template"
 )
 
-// deadLinkGaps reads the body of every md entity with a file of its own (a
-// collection row has none to be relative to) inside target, and reports each
-// distinct relative link whose file does not exist as a `body` gap. Nodes in
-// sorted order, links in order of first appearance. Fenced and indented code,
+// deadLinkGaps is deadLinks as validate reports it: one `body` gap per link.
+func deadLinkGaps(
+	root string, resolved *schema.ResolvedSchema, valid *index.Index, target *string,
+) []FieldError {
+	gaps := []FieldError{}
+	for _, l := range deadLinks(root, resolved, valid, target) {
+		gaps = append(gaps, FieldError{
+			Type: l.Node.Type, Slug: l.Node.Slug, Field: "body",
+			Reason: fmt.Sprintf("dead link '%s' (no such file)", l.Dest),
+		})
+	}
+	return gaps
+}
+
+// DeadLink is one relative link that names nothing in the workspace. Dest is
+// the destination as written, Path what it resolves to from the entity's file.
+type DeadLink struct {
+	Node index.Node
+	Dest string
+	Path string
+}
+
+// DeadLinks is every dead link validate reports, for an index built with
+// bodies and without strays.
+func DeadLinks(root string, resolved *schema.ResolvedSchema, valid *index.Index) []DeadLink {
+	return deadLinks(root, resolved, valid, nil)
+}
+
+// deadLinks reads the body of every md entity with a file of its own (a
+// collection row has none to be relative to) inside target, and lists each
+// distinct relative link whose file does not exist. Nodes in sorted order, links in order of first appearance. Fenced and indented code,
 // HTML comments and code spans are not read: a link written there is an
-// example. The bodies come from the index validate built with them.
+// example. The bodies come from the caller's index, built with them.
 //
 // Bodies are untrusted, so the answer must not say anything about the
 // machine outside the workspace: a link that resolves outside the root, or
 // through a symlink that leads out of it, is skipped — neither live nor dead
 // — and nothing outside the root is ever touched.
-func deadLinkGaps(
+func deadLinks(
 	root string, resolved *schema.ResolvedSchema, valid *index.Index, target *string,
-) []FieldError {
-	gaps := []FieldError{}
+) []DeadLink {
+	var out []DeadLink
 	ws, err := os.OpenRoot(root)
 	if err != nil {
-		return gaps
+		return out
 	}
 	defer func() { _ = ws.Close() }()
 	tree := linkTree{root: ws, names: map[string]map[string]bool{}}
@@ -60,16 +87,12 @@ func deadLinkGaps(
 		}
 		dir := path.Dir(filepath.ToSlash(rel))
 		for _, link := range mdlink.RelativeLinks(template.Prose(body)) {
-			if tree.state(path.Join(dir, link.Path)) != linkDead {
-				continue
+			if to := path.Join(dir, link.Path); tree.state(to) == linkDead {
+				out = append(out, DeadLink{Node: node, Dest: link.Dest, Path: to})
 			}
-			gaps = append(gaps, FieldError{
-				Type: node.Type, Slug: node.Slug, Field: "body",
-				Reason: fmt.Sprintf("dead link '%s' (no such file)", link.Dest),
-			})
 		}
 	}
-	return gaps
+	return out
 }
 
 // hasLinkSyntax is the cheap pre-check: no `](` and no `]:` means no link.

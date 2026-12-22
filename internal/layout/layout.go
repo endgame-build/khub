@@ -31,6 +31,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/errs"
@@ -40,6 +41,7 @@ import (
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/trust"
 	"github.com/endgame-build/khub/internal/values"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -81,10 +83,11 @@ type Options struct {
 // same bytes, or an empty collection file), and the entity files it removes.
 // Rewritten lists the sources whose bytes a format change does not
 // reproduce on the way back — hand comments, quoting, block or flow style,
-// CRLF — so the operator decides before --execute. StaleReset counts the
-// undated entities whose git-derived date the move resets. StorageYAML
-// reports that .khub/storage.yaml is rewritten (always, once a plan exists;
-// a plan that would change nothing is refused).
+// CRLF, blank space around a body — so the operator decides before --execute.
+// DeadLinks lists the body links that name a file today and nothing after the
+// move. StaleReset counts the undated entities whose git-derived date the move
+// resets. StorageYAML reports that .khub/storage.yaml is rewritten (always,
+// once a plan exists; a plan that would change nothing is refused).
 type Plan struct {
 	Type        string
 	From        Storage
@@ -94,6 +97,7 @@ type Plan struct {
 	Rewrite     []string
 	Remove      []string
 	Rewritten   []string
+	DeadLinks   []DeadLink
 	StaleReset  int
 	StorageYAML bool
 	Executed    bool
@@ -102,6 +106,13 @@ type Plan struct {
 	dirs     []string
 	emptied  []string // directories to drop once they hold nothing, deepest first
 	entities []index.Node
+}
+
+// DeadLink is one relative link in an entity's body that the move breaks. ID
+// names the entity holding it, Link is the destination as written.
+type DeadLink struct {
+	ID   string
+	Link string
 }
 
 // Journal is the recovery journal a migration publishes under.
@@ -212,14 +223,14 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			return nil, serr
 		}
 	}
-	idx, err := index.Build(root, resolved)
+	idx, err := index.BuildWithBodies(root, resolved)
 	if err != nil {
 		return nil, err
 	}
 	if err := refuseUnclean(rtype, idx); err != nil {
 		return nil, err
 	}
-	p := &Plan{Type: typeName, From: from, To: to, Create: []string{}, Rewrite: []string{}, Remove: []string{}, Rewritten: []string{}, StorageYAML: true}
+	p := &Plan{Type: typeName, From: from, To: to, Create: []string{}, Rewrite: []string{}, Remove: []string{}, Rewritten: []string{}, DeadLinks: []DeadLink{}, StorageYAML: true}
 	for _, node := range idx.Order {
 		if node.Type == typeName {
 			p.entities = append(p.entities, node)
@@ -279,7 +290,14 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			// altitude (1.2) read. A value the two disagree on would change
 			// silently on the way through — name it instead.
 			lossy = append(lossy, altitudeDiffs(node, idx.Meta[node], meta)...)
-			if rendered, rerr := canon.Render(meta, body, from.Format); rerr == nil && rendered != string(before.Data) {
+			rendered, rerr := canon.Render(meta, body, from.Format)
+			rewritten := rerr == nil && rendered != string(before.Data)
+			if from.Format == "md" && to.Format != "md" {
+				carried := graphBody(body)
+				rewritten = rewritten || carried != body
+				body = carried
+			}
+			if rewritten {
 				p.Rewritten = append(p.Rewritten, rel)
 			}
 		}
@@ -341,7 +359,7 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 		return nil, err
 	}
 	p.changes = append(append(creates, storageChange), p.changes...)
-	if err := validateCandidate(root, resolved, p, now); err != nil {
+	if err := validateCandidate(root, resolved, idx, p, now); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -371,6 +389,28 @@ func rewritesCollection(data []byte, format string) bool {
 	}
 	text, err := canon.DumpCollection(rows, format)
 	return err != nil || text != string(data)
+}
+
+// graphBody is an md body as a format that keeps every byte must store it for
+// the graph to read what it reads today. The scan drops the blank space around
+// an md body and keeps it in json, yaml and a row, where it would change the
+// revision a review recorded. The leading blank lines and the last line's
+// trailing blanks go; the final newlines stay, since no revision counts them.
+// An indented first line keeps its indentation, which is Markdown.
+func graphBody(body string) string {
+	text := strings.TrimRight(body, "\n")
+	if text == strings.TrimSpace(body) {
+		return body
+	}
+	end := body[len(text):]
+	text = strings.TrimRightFunc(text, unicode.IsSpace)
+	for {
+		line, rest, more := strings.Cut(text, "\n")
+		if !more || strings.TrimSpace(line) != "" {
+			return text + end
+		}
+		text = rest
+	}
 }
 
 // absent is `meta.get(key) is None`, as `stale` reads it.
@@ -665,9 +705,21 @@ func reshape(rtype *schema.ResolvedType, slug string, meta *omap.Map, from, to S
 				out.Set(name, restoreInstants(attr, v))
 			}
 		}
+		if v, has := out.Get(trust.LensKey); has {
+			out.Set(trust.LensKey, restoreInstants(lensEvents, v))
+		}
 	}
 	return out
 }
+
+// lensEvents is the shape `khub review --record` gives trust.LensKey, which no
+// schema declares.
+var lensEvents = func() *schema.ResolvedAttribute {
+	fields := schema.NewOrdered[*schema.ResolvedAttribute]()
+	fields.Set("at", &schema.ResolvedAttribute{Name: "at", BaseType: "datetime"})
+	event := &schema.ResolvedAttribute{BaseType: "object", Fields: fields}
+	return &schema.ResolvedAttribute{Name: trust.LensKey, BaseType: "list", Items: event}
+}()
 
 // restoreInstants is v with every string a declared `date` or `datetime`
 // attribute holds — at the top, inside an object's fields, or in a list's
@@ -935,10 +987,13 @@ func leadingComments(text string) string {
 // validateCandidate applies the plan to a copy of the workspace and holds it
 // to the contract the live one meets: the schema resolves, every entity of
 // the type re-parses under the new storage as the same set of nodes,
-// `validate` reports no error it did not already report, and `check` gains
-// no finding in a bucket that fails it. Resolver refusals pass through as
-// they are; the rest is migrate_invalid, or migrate_check for a finding.
-func validateCandidate(root string, resolved *schema.ResolvedSchema, p *Plan, now time.Time) error {
+// `validate` reports no error it did not already report, `check` gains no
+// finding in a bucket that fails it, and every review that counts still does.
+// Resolver refusals pass through as they are; the rest is migrate_invalid,
+// migrate_check for a finding, or migrate_lossy for a review. The links the
+// move breaks are listed in the plan and refuse nothing. live is the index of
+// the workspace at root, built with bodies.
+func validateCandidate(root string, resolved *schema.ResolvedSchema, live *index.Index, p *Plan, now time.Time) error {
 	cand, _, _, cleanup, err := workspace.Candidate(root, resolved)
 	if err != nil {
 		return err
@@ -959,12 +1014,13 @@ func validateCandidate(root string, resolved *schema.ResolvedSchema, p *Plan, no
 			return err
 		}
 	}
+	dropEmptied(cand, p.emptied)
 	after, err := introspect.LoadSchema(cand)
 	if err != nil {
 		return err
 	}
 	rtype, _ := after.Types.Get(p.Type)
-	idx, err := index.Build(cand, after)
+	idx, err := index.BuildWithBodies(cand, after)
 	if err != nil {
 		return err
 	}
@@ -993,6 +1049,10 @@ func validateCandidate(root string, resolved *schema.ResolvedSchema, p *Plan, no
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		return invalid(fmt.Sprintf("the scan finds %d entities where %d were migrated", len(got), len(want)))
 	}
+	if err := refuseLapsedReviews(resolved, live, after, idx, p); err != nil {
+		return err
+	}
+	p.DeadLinks = brokenLinks(root, resolved, live, cand, after, idx)
 	liveReport, err := integrity.Validate(root, nil, false)
 	if err != nil {
 		return err
@@ -1038,6 +1098,72 @@ func validateCandidate(root string, resolved *schema.ResolvedSchema, p *Plan, no
 				"Fix the cause first; `khub check` explains each bucket", p.Type, len(gained), joinShown(gained)))
 	}
 	return nil
+}
+
+// refuseLapsedReviews refuses a move after which a review that counts would
+// not. A review holds for the content it recorded, and the graph reads some
+// content differently under another format: an md body loses the blank space
+// around it, which json, yaml and a row keep.
+func refuseLapsedReviews(before *schema.ResolvedSchema, live *index.Index, after *schema.ResolvedSchema, cand *index.Index, p *Plan) error {
+	was, _ := before.Types.Get(p.Type)
+	is, _ := after.Types.Get(p.Type)
+	var lapsed []string
+	for _, node := range p.entities {
+		events := trust.Events(live.Meta[node])
+		if len(events) == 0 {
+			continue
+		}
+		known := map[int]bool{}
+		for _, s := range trust.Superseded(was, live.Meta[node], live.Body[node]) {
+			known[s.Index] = true
+		}
+		for _, s := range trust.Superseded(is, cand.Meta[node], cand.Body[node]) {
+			if !known[s.Index] {
+				by, _ := events[s.Index].Get("by")
+				lapsed = append(lapsed, fmt.Sprintf("%s by %s", node.ID(), repr(by)))
+			}
+		}
+	}
+	if len(lapsed) == 0 {
+		return nil
+	}
+	return errs.New("migrate_lossy", fmt.Sprintf(
+		"Refusing to migrate '%s': %d review(s) would no longer count, because the content reads differently as %s — %s. "+
+			"Remove the blank space each body starts or ends with, verify it again, then migrate",
+		p.Type, len(lapsed), p.To.Format, joinShown(lapsed)))
+}
+
+// brokenLinks is every body link that names a file in the live workspace and
+// nothing in the candidate.
+func brokenLinks(root string, before *schema.ResolvedSchema, live *index.Index, cand string, after *schema.ResolvedSchema, idx *index.Index) []DeadLink {
+	known := map[DeadLink]bool{}
+	for _, l := range integrity.DeadLinks(root, before, index.Filter(live, index.StrayNodes(live))) {
+		known[DeadLink{l.Node.ID(), l.Dest}] = true
+	}
+	out := []DeadLink{}
+	for _, l := range integrity.DeadLinks(cand, after, index.Filter(idx, index.StrayNodes(idx))) {
+		link := DeadLink{l.Node.ID(), l.Dest}
+		if known[link] {
+			continue
+		}
+		// The candidate leaves these trees out and the move never touches
+		// them, so the live workspace answers.
+		if uncopied(l.Path) {
+			if _, err := fsio.Stat(root, filepath.Join(root, filepath.FromSlash(l.Path))); err == nil {
+				continue
+			}
+		}
+		out = append(out, link)
+	}
+	return out
+}
+
+// uncopied reports a workspace path workspace.Candidate does not carry.
+func uncopied(rel string) bool {
+	if rel == ".khub/generated" || strings.HasPrefix(rel, ".khub/generated/") {
+		return true
+	}
+	return slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool { return fsio.SkipDirs[part] })
 }
 
 // checkFindings renders every gating finding of a check report as
@@ -1093,6 +1219,11 @@ func checkFindings(r *integrity.CheckReport) []string {
 	}
 	for _, f := range r.BelowGate() {
 		add("below_tier", f.ID()+" "+f.Trust)
+	}
+	if r.LensGate {
+		for _, l := range r.Lenses {
+			add("lenses", l.ID()+" "+l.Lens+" "+l.State)
+		}
 	}
 	for _, f := range r.FlagShadowed {
 		add("flag_shadowed", f.Type+" "+f.Field)
