@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/lexer"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 )
 
@@ -29,7 +27,7 @@ type TokenEdit struct {
 // whatever profile wrote the document. ErrNoSplice means an edit's token was
 // not found, did not hold Old, or would not read as Want; nothing is applied.
 func EditTokens(text string, edits []TokenEdit) (string, error) {
-	toks := lexer.Tokenize(text)
+	toks := lexYAML(text)
 	if reconcat(toks, text) != text && !restoreFoldSpaces(toks, text) {
 		return "", ErrNoSplice
 	}
@@ -38,7 +36,7 @@ func EditTokens(text string, edits []TokenEdit) (string, error) {
 			return "", ErrNoSplice // an explicit `? key`, as spliceable refuses
 		}
 	}
-	f, err := parser.ParseBytes([]byte(text), 0)
+	f, err := parseYAML(text)
 	// khub reads the first document only, so the paths address it; a token
 	// edit leaves every other document's bytes as they are.
 	if err != nil || len(f.Docs) == 0 || f.Docs[0].Body == nil {
@@ -63,7 +61,7 @@ func EditTokens(text string, edits []TokenEdit) (string, error) {
 	}
 	out := reconcat(toks, text)
 	// Re-read the result: every edited token must read as Want.
-	g, err := parser.ParseBytes([]byte(out), 0)
+	g, err := parseYAML(out)
 	if err != nil || len(g.Docs) != len(f.Docs) || g.Docs[0].Body == nil {
 		return "", ErrNoSplice
 	}

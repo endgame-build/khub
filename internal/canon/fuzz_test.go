@@ -16,8 +16,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goccy/go-yaml/lexer"
-
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
@@ -308,7 +306,7 @@ func keySpelling(t *testing.T, text, key string) string {
 	if !ok {
 		return ""
 	}
-	toks := lexer.Tokenize(text)
+	toks := lexYAML(text)
 	i, ok := tokenIndex(toks)[loc.offset]
 	if !ok {
 		return ""
@@ -343,13 +341,7 @@ func FuzzEmitRoundTrip(f *testing.F) {
 		if holdsLineSeparator(v) {
 			t.Skip()
 		}
-		// Second known gap: goccy lexes `<<` inside a plain scalar (`0<<: null`) as a
-		// merge key on the way back in, though it read the same key fine the first
-		// time; ruamel treats it as a plain string. Crasher kept as the record.
-		if strings.Contains(text, "<<") {
-			t.Skip()
-		}
-		// Third known gap, and this one is ruamel's own, reproduced byte for
+		// Second known gap, and this one is ruamel's own, reproduced byte for
 		// byte (checked against ruamel 0.19.1): a plain scalar wider than the
 		// profile is folded at a space, and the fold loses what was there. A
 		// simple key (one line, at most 128 runes) folds into a continuation
@@ -368,7 +360,7 @@ func FuzzEmitRoundTrip(f *testing.F) {
 			if err != nil {
 				t.Skip() // not every value is emittable (unsupported types)
 			}
-			// Fourth known gap, a loader one like the first two: when a fold
+			// Third known gap, a loader one like the first: when a fold
 			// leaves an indicator alone on its continuation line (`  - `),
 			// goccy keeps that line's trailing space while ruamel folds it
 			// away, so the value grows a space on each pass. ruamel's own
@@ -376,7 +368,7 @@ func FuzzEmitRoundTrip(f *testing.F) {
 			if indicatorLine.MatchString(first) {
 				t.Skip()
 			}
-			// Fifth known gap, a loader one: goccy refuses a plain value folded
+			// Fourth known gap, a loader one: goccy refuses a plain value folded
 			// onto a continuation line under an explicit `? ` key, which PyYAML
 			// and ruamel both read back. Only a key holding a line break is
 			// written as `? `, and no schema declares one. Seed kept as the record.

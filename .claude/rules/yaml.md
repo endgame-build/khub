@@ -26,7 +26,12 @@ altitude below would read it back as a bool or a number. OKF 0.3 §4 asks the
 same of a producer. `gen_emit_cases.py` gives ruamel a representer that
 requests those quotes, so T3 stays an exact ruamel differential.
 
-The reader departs from goccy once. `foldPlain` in `yamlload.go` folds a
+The reader departs from goccy in two places. `lexYAML` in `lex.go` is the one
+way into goccy's lexer and `parseYAML` the one way into its parser, and they
+repair two misread plain scalars from the token's source: a key that ends in
+`<<` (`a<<: 1`) is an ordinary key, where goccy reads a merge key and drops
+`a`, and a tab inside the scalar is content, where goccy drops it.
+`foldPlain` in `yamlload.go` folds a
 multi-line plain scalar from its source as the spec does: white space around
 each break is dropped and a trailing `# comment` ends the value. goccy keeps
 the white space before each break once a continuation line starts with `-`,

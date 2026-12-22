@@ -15,6 +15,17 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   graph and an integrity gate, in git." It was "schema-bound context
   management."
 
+### Fixed
+
+- **A key that ends in `<<` reads as an ordinary key.** khub took the last two
+  characters of a plain key such as `note<<` for a YAML merge key. A mapping
+  under it was merged into its parent and the key was lost, and any other value
+  made the file malformed, so `khub edit <id> --'note<<' x` wrote a file khub
+  could not read back.
+- **A tab inside an unquoted YAML value or key is kept.** `note: b<tab>c` read
+  as `bc`. khub writes such a value in double quotes, so only hand-written
+  files were affected.
+
 ## [0.38.0] — 2026-12-06
 
 khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md),
