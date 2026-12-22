@@ -824,6 +824,39 @@ func ServeNeedsTTY() *Located {
 	}
 }
 
+// McpNeedsPipe refuses `khub mcp` on a terminal. The server reads protocol
+// messages from stdin until it ends, so at a prompt it would only hang.
+func McpNeedsPipe() *Located {
+	return &Located{
+		Code: "mcp_needs_pipe",
+		Message: "khub mcp speaks JSON-RPC over a pipe and an MCP host starts it; " +
+			"stdout is a terminal. Add `khub -C <path> mcp` to the host's configuration",
+	}
+}
+
+// UnknownArgument is `unknown_argument`: an MCP call named an argument its tool
+// does not take. accepted is the tool's arguments in the order it lists them.
+func UnknownArgument(tool, name string, accepted []string) *Located {
+	message := fmt.Sprintf("%s takes no argument '%s'; it takes %s", tool, name, strings.Join(accepted, ", "))
+	if len(accepted) == 0 {
+		message = fmt.Sprintf("%s takes no arguments, and got '%s'", tool, name)
+	}
+	return &Located{
+		Code: "unknown_argument", Message: message,
+		Target: name, Field: name, Expected: accepted, Suggestion: Nearest(name, accepted),
+	}
+}
+
+// InvalidArgument is `invalid_argument`: an MCP argument that is missing or has
+// a shape no command line can spell. problem completes "Argument 'x' of <tool>".
+func InvalidArgument(tool, name, problem string) *Located {
+	return &Located{
+		Code:    "invalid_argument",
+		Message: fmt.Sprintf("Argument '%s' of %s %s", name, tool, problem),
+		Target:  name, Field: name,
+	}
+}
+
 // PathFieldMissing is `path_field_missing`: a templated type cannot place a
 // new entity until the fields its path names are given. The message names the
 // flags that supply them.

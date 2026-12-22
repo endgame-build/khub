@@ -1,0 +1,6 @@
+# At a terminal `khub mcp` refuses: it would wait for protocol messages no one
+# types. The check reads the real terminal, so FORCE_COLOR does not trip it.
+mode: pty
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["mcp"]

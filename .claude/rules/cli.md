@@ -12,10 +12,12 @@ only exits. An advisory line a caller must see whatever the format (search's
 dropped-rows and thin-result note) goes through `Note`, to stderr, before
 `Emit`.
 
-The one exception is cobra's hidden `__complete`, which the scripts from
+One exception is cobra's hidden `__complete`, which the scripts from
 `khub completion` call at TAB time: a fixed text protocol (candidates, then
 `:<directive>`) written by cobra outside `Emit`, with no `--format`, reading no
 workspace. Its completers live in `completion.go` and stay workspace-free.
+`khub mcp` is the other: its stdout is the MCP protocol (see "MCP server"), so
+even its own refusal is prose on stderr.
 
 - `WantJSON = --format json || !IsTTY()` — agents get machine output without
   knowing the flag exists. Do not narrow it. Two outputs an agent asks for by
@@ -63,12 +65,30 @@ is never blocked. When adding surface: verbosity costs agent *accuracy*, not jus
 tokens — prefer stable fields and codes over prose; errors an agent can hit on
 a write should name the corrective call (as `TargetNotEmpty` does).
 
-## No MCP server
+## MCP server
 
-The CLI plus `SKILL.md` is the agent surface. An MCP server would be a second
-contract the parity suite does not cover, with a standing per-turn schema cost
-the CLI never charges. If one is ever built: generated from the resolved
-schema (zero per-type code), emitting `outputSchema` + `structuredContent`.
+`khub mcp` is a stdio adapter for hosts with no shell. The CLI plus `SKILL.md`
+stays the surface for an agent that has one, and costs less context.
+
+- **Generated.** The tools come from the command tree and the resolved schema,
+  with no per-type code (`mcp_tools.go`). A command is exposed when `mcpSpecs`
+  in `mcp_shapes.go` declares the shape of its output, and a test makes every
+  command choose a side.
+- **The CLI's bytes.** Each call runs the binary with `--format json`. It
+  returns `structuredContent` plus the same JSON as text. Exit 0 and 1 are
+  results, and exit 2 is `isError`.
+- **Every tool declares an `outputSchema`** that each parity fixture for its
+  verb validates against. A key added to a command's JSON is added to its shape
+  in the same commit.
+- **It is read-only.** Write commands are not tools, and an option that writes
+  on a read command is listed in that command's `writes`, which keeps it out of
+  the input schema and refuses it in a call. Flag values go as `--name=value`
+  and positionals after `--`, so no value can become an option.
+- **Pinned.** Parity pins its JSON-RPC bytes (`parity/cases/mcp`, one request
+  per step, since calls run side by side) and `plugin/budget.json` pins its
+  `tools/list` bytes.
+- **It never listens on a network port.** Only `internal/mcpserve` imports the
+  MCP SDK, and depguard keeps `net` out of that package.
 
 ## Untrusted content drives writes
 

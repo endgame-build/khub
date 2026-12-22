@@ -250,6 +250,7 @@ func newRoot() *cobra.Command {
 	registerImport(root)
 	registerViz(root)
 	registerServe(root)
+	registerMcp(root)
 	registerBackfill(root)
 	registerWire(root)
 	registerSchema(root)

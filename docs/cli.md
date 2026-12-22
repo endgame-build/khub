@@ -1,6 +1,6 @@
 # khub CLI
 
-The CLI is a thin, schema-introspecting adapter over the core library's verbs (create, get, update, delete, link, query). It hardcodes no per-type knowledge; it reads the active schema at runtime. Commands emit JSON on a pipe and Rich output on a TTY; help follows the same gate, preserving section order without box drawing when piped. The agent skill maps intent onto these same commands. MCP was evaluated and rejected for this local, single-user product shape.
+The CLI is a thin, schema-introspecting adapter over the core library's verbs (create, get, update, delete, link, query). It hardcodes no per-type knowledge; it reads the active schema at runtime. Commands emit JSON on a pipe and Rich output on a TTY; help follows the same gate, preserving section order without box drawing when piped. The agent skill maps intent onto these same commands. An MCP host with no shell reaches the read commands through [`khub mcp`](#mcp-server).
 
 > **Three CLI docs.** This page is the hand-written contract — JSON output shapes, exit codes, and the schema-driven `--<field>` options. The mechanical flag surface (every command with its declared flags and defaults) is generated from the Cobra app into [`cli-reference.md`](./cli-reference.md) and checked for drift in CI. The generated page cannot see the dynamic `--<field>` options on `add`/`edit`/`query` — those live here. The rules every command's output follows (when stdout is JSON, exit codes, the refusal envelope) are in [`cli-output-contract.md`](./cli-output-contract.md).
 
@@ -9,7 +9,7 @@ The CLI is a thin, schema-introspecting adapter over the core library's verbs (c
 | Option | Meaning |
 |---|---|
 | `-C, --workspace <path>` | Operate on this workspace instead of the working directory. Default: the nearest `.khub/` above the working directory. Given a path, khub resolves the nearest `.khub/` at or above it. |
-| `--format <json\|table>` | Output shape. Default: table on a TTY, json otherwise — for **reads and writes alike**. Some commands add `ids`, `raw`, or `tree`. The operator commands (`reindex`, `viz`, `serve`, `backfill`, `wire`, `completion`) print prose or a script and take no `--format`. |
+| `--format <json\|table>` | Output shape. Default: table on a TTY, json otherwise — for **reads and writes alike**. Some commands add `ids`, `raw`, or `tree`. The operator commands (`reindex`, `viz`, `serve`, `backfill`, `wire`, `completion`) print prose or a script and take no `--format`, and `mcp` speaks JSON-RPC. |
 | `--version` | Print the khub version and exit. |
 | `--help` | Show help. |
 
@@ -520,6 +520,7 @@ An entry in `verified` is a claim, not proof. Anyone who can write the file can 
 | `khub import` | `--okf <dir>` (required), `--type-map <file>`, `--by <actor>`, `--dry-run`, `--format <text\|json>` | read an OKF bundle into the workspace as drafts, the permissive consume side (OKF §11). Every `.md` under the bundle except `index.md` and `log.md` is a concept; hidden directories are skipped; a bundle root reached through a symlink is read, and any link inside the bundle, to a file or a directory, is reported (`symlink`) and never followed. A concept's OKF `type` lands in the khub type the `--type-map` YAML names (`Metric: capability`), else a declared type of that name or its slug; anything else is skipped (`unmapped_type`), never invented. The id is minted by the type's scheme around the file's stem, as `add` mints one (its prefix, by-value or literal, and its date from `created`, else today); a stem that already follows the scheme is kept, and otherwise the stem is added to `aliases`, so a lookup or a link by the old name resolves. A stem that a slug or alias of the workspace, or of another imported concept, already answers to is not added, since a lookup by it would be ambiguous, and is reported as `alias_dropped`. A folder entity's `<slug>/_index.md` takes its folder's name. A taken, invalid or reserved id, or a by-value prefix whose deciding attribute is unset, is skipped, never suffixed or merged. Frontmatter is kept as written, unknown keys, nested values and key order included, spliced so its formatting and comments survive. Import changes four things: `type` becomes the khub type, and a differing OKF type is kept as `okf_type`; `status` becomes `draft`; the bundle's `verified` moves to `okf_verified`, verbatim and never counted by trust, so an imported concept reads `unverified`; and a relation value no entity answers to moves to `okf_unresolved: {<field>: [values]}`, so no dangling edge is written. `generated` stays as the producer's provenance claim, and is stamped from `--by` (then `KHUB_ACTOR`, then `agent/claude-code` under Claude Code, then `khub/<version>`) only when absent. A body link or a `sources[].resource` that names another imported concept (bundle-absolute `/x.md` or relative, anchor and query dropped, percent-escapes decoded) becomes a `references` edge to its id; the body and `sources` stay as written. export's `# Related` section, when every entry is in export's form and every predicate is declared on the type, is read back into those relations and stripped; any other section is the producer's prose and stays, its links read as ordinary links. An OKF `superseded_by` on a `status: deprecated` concept that names another imported concept becomes a `supersedes` edge on that concept, when its type carries the relation, and the key is dropped once that edge names the concept, since khub derives it. On any other concept, or when the edge cannot be written, the key stays as written and links nothing. Two spellings of one target are written once. Per concept, a document with no frontmatter (`no_frontmatter`), malformed YAML (`malformed_frontmatter`), no `type` (`missing_type`), a key import must write that the concept already carries (`quarantine_taken`, naming `okf_verified` beside `verified`, `okf_type` when its type maps to another name, or `okf_unresolved` when a value is unresolved) or a refused write is skipped and never stops the others; broken and external links are counted, never fatal. The run refuses whole, exit 2 and nothing written, for a bundle that is not a readable directory (`import_bundle_unreadable`), a bundle and workspace that overlap, judged as export judges its target (`import_bundle_overlaps`), and a type map that is not a mapping of strings or names an undeclared type (`import_type_map_invalid`). A real run holds the workspace lock from the first read to the last write. Every concept is planned first, to a fixed point: a concept refused leaves the plan, so a value or a link naming it is unresolved or broken, never a dangling edge. The concepts that land are then written all or none: a write that fails removes or restores every file the run wrote and returns its own error (`os_error`, exit 2), or `import_write_failed` naming any file it could not undo. JSON returns `{bundle, imported: [{concept, id, path, okf_type, alias, alias_dropped, status_was, verified_quarantined}], skipped: [{concept, reason, message}], unresolved: [{concept, field, value}], references_added, links: {resolved, broken, external}, dry_run}`; a completed run exits 0 even with skips; `--dry-run` plans the same and writes nothing |
 | `khub viz` | `--out <file.html=viz.html>`, `--open`, `--type <t>`, `--aspect <instances\|schema\|both>` | self-contained Cytoscape HTML over the typed graph. `--aspect instances` (the default) draws the entities, byte-identical to a bare `viz`. `--aspect schema` draws the resolved ontology and reads no entity file: one box per declared type listing its own attributes as `name: type [multiplicity]` (an enum shows its values, quoted where a value holds `|`, a brace, a quote or edge spaces; a `list` attribute's upper bound is `*`), an `any` box carrying the base block's attributes and relations, and one edge per declared relation and target type, labelled `predicate [multiplicity]` (UML: `[1]`, `[0..1]`, `[1..*]`, `[0..*]`), followed by ` / <inverse>` when the relation declares one (the inverse is derived from that edge, so it is named there rather than drawn as a second edge), solid when required and dashed when optional; a `to: any` relation lands on `any`. `--aspect both` draws the two together, laid out with the types above the entities, plus a dotted instance-of edge from each entity to its type. `--type` keeps the type's outbound frontier in every aspect: in the schema half, the type's box, its relations, and the boxes they reach — the base relations then leave the type for `any`. A value outside the three is a usage error (exit 2). The printed counts include every node and edge drawn |
 | `khub serve` | `--port <n=7777>`, `--aspect <instances\|schema\|both>` | read-only review page over HTTP on `127.0.0.1`, described under [The served page](#the-served-page). Every request rebuilds from the live files, so no cache can go stale. The live counterpart to `viz`, which stays the static, shareable, printable artifact. `--aspect` is accepted for compatibility and still printed on the URL as `?aspect=<value>`; every value opens the ontology diagram. An invalid `--aspect` is a usage error, checked before the TTY gate. Blocks until interrupted, so it refuses on a non-terminal stdout (`TTY_COMPATIBLE=1` overrides); a port already in use is a refusal naming `--port`, never a silent hop. No write endpoints: every mutation stays on the validated CLI path |
+| `khub mcp` | | serve the read commands as MCP tools on stdin and stdout, for a host that has no shell, described under [MCP server](#mcp-server). Runs until stdin closes |
 | `khub backfill` | `--type <t>`, `--infer-type`, `--dry-run` | add missing frontmatter and dates from `git log`. `--infer-type` repairs a stray (see `strays` under [Reading check output](#reading-check-output)) whose frontmatter has no `type`, or a null or empty one: it writes `type:` from the one type whose layout holds the file, so the file becomes an ordinary entity that `validate` and `check` judge on its merits (a missing required field leaves it `incomplete`; nothing is blocked). The stamp goes through the same writer as `edit` and the rest of `backfill`: comments, key order and untouched values are kept and the key is appended (an empty frontmatter block is written fresh), but line endings come out as LF, and a document the writer cannot change in place (flow-style frontmatter, any `.json`) is re-emitted in khub's canonical form. The decision reads the file as that writer does, so an authored `type` is never overwritten. The stamped file is backfilled like any other entity in the same run, and `--dry-run` lists it as `<id>: type, …`. It covers `file`, `folder` (the `<slug>/_index.<fmt>` file) and `singleton` layouts. These strays are left, and each is printed as `Left stray <path>: <reason>`: a Markdown file with no frontmatter (`no frontmatter to stamp`; adopting a foreign file is not a stamp), a file starting with a UTF-8 byte-order mark (the scan cannot read past it and the writer would drop it), a file whose `type` names another type (`type is 'x', the layout holds 'y'`, or `type is not a type name, …` for a non-string; a disagreement is fixed by hand), a collection row (a row with no `type` already reads as its collection's type, so a row stray has another or a null `type`), and a path more than one type claims (the resolver refuses overlapping storage, so this is a guard). The real run prints `Stamped type on N strays` (`1 stray`). Like the rest of `backfill`, the stamp writes no `generated`. A write that would replace a value already present refuses with `would_overwrite` (exit 2) and stops the run |
 | `khub wire` | `--target <claude\|agents\|both>`, `--dry-run` | inject a managed khub block into the workspace's agent files. Bare `wire` writes both `CLAUDE.md` and `AGENTS.md`, creating either that is missing; `--target` creates a specific file. `CLAUDE.md` gets `@.khub/{ontology,policy,storage}.yaml` imports; `AGENTS.md` (no import directive) gets schema pointers. Both carry the command surface, so an agent reasons in the workspace ontology even without running khub. Both end with an install hint: the khub plugin for Claude Code in `CLAUDE.md`, and `npx skills add endgame-build/khub` in `AGENTS.md`. Idempotent, minimal-diff |
 
@@ -633,6 +634,69 @@ neighborhood. Double-clicking a type opens its list. An address
 `#/?sel=…` opens the diagram too.
 
 The page loads nothing from the network and never writes.
+
+## MCP server
+
+`khub mcp` serves one workspace to an MCP host over stdin and stdout. It is for
+a host that cannot run a shell, such as the Claude Desktop chat, or for an agent
+that is given no shell on purpose. An agent with a shell uses the CLI.
+
+The host starts the server. In a configuration that takes `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "khub": { "command": "khub", "args": ["-C", "/path/to/workspace", "mcp"] }
+  }
+}
+```
+
+A desktop app may not see the shell's `PATH`; give `command` as an absolute path
+if it does not start.
+
+**Tools.** Each read command is one tool, named `khub_<command>`:
+`khub_status`, `khub_doctor`, `khub_get`, `khub_review`, `khub_query`,
+`khub_run`, `khub_search`, `khub_retrieve`, `khub_neighbors`, `khub_impact`,
+`khub_history`, `khub_validate`, `khub_check`, `khub_stale`, `khub_recent`,
+`khub_schema`, `khub_schema_types`, `khub_schema_show`, `khub_schema_edges`,
+`khub_schema_base` and `khub_schema_diff`. No tool writes, and each says so with
+`readOnlyHint`. The options that write on a read command (`query --save-as` and
+`--replace`; `review --record`, `--by` and `--dry-run`) are not offered.
+
+**Arguments.** An option is an argument under its own name with `_` for `-`
+(`--max-bytes` is `max_bytes`), and a positional is one under its name in the
+usage line (`id`, `text`, `type`, `name`, `target`, `path`). A repeatable one
+takes a list. `khub_query` takes the `--<field>` filters as one object, `fields`,
+whose keys the workspace's schema declares. A relative path resolves from the
+workspace root.
+
+**Results.** Each call runs khub with `--format json` in the workspace root, so
+the answer is what the command prints.
+
+| khub | The tool's result |
+|---|---|
+| exit 0, or exit 1 for a gate that failed | `structuredContent` holds the JSON document, and a text block holds the same bytes as printed. A failed `check` has `passed: false` and is no error |
+| a `note:` or `warning:` line on stderr | one more text block each |
+| exit 2 | `isError: true`, with the [error envelope](#failures) as text, or the usage message when the command printed one |
+
+An argument the tool does not take refuses as `unknown_argument`, and one that is
+missing or has the wrong shape as `invalid_argument`; khub does not run. A name
+that is no tool is JSON-RPC error -32602.
+
+Each tool declares an `outputSchema`. The records' `frontmatter` names the fields
+the schema declares and leaves their values open, because khub returns a value
+the schema refuses. A `tools/list` reads the schema again, so an edit to it shows
+without a restart.
+
+**Protocol versions.** 2026-07-28 and the `initialize` versions back to
+2024-11-05. A version before 2026-07-28 carries objects alone, so there a command
+that prints a list answers with text only, and a tool whose result can be a list
+has no `outputSchema`.
+
+**Lifetime.** The server answers every request it has read, then exits 0 when
+stdin closes. It opens no socket. It refuses at a terminal, and outside a
+workspace, with the reason on stderr and exit 2; stdout carries protocol messages
+alone. Input that is not JSON-RPC ends it the same way.
 
 ## Shell completion
 

@@ -14,7 +14,7 @@ khub reads the frontmatter, builds an in-memory graph on demand, answers your qu
 
 ## The schema is the contract
 
-The schema declares the entity types, their attributes, and the legal relations. The CLI and skill read that schema at runtime and hardcode no per-type knowledge. Adding a type or changing a relation is a schema edit the surfaces pick up at runtime. MCP was evaluated and rejected for the current local product.
+The schema declares the entity types, their attributes, and the legal relations. The CLI and skill read that schema at runtime and hardcode no per-type knowledge. Adding a type or changing a relation is a schema edit the surfaces pick up at runtime. Hosts without a shell reach the same verbs through `khub mcp`, a read-only stdio adapter over the CLI.
 
 ## Relations are single-sided; inverses are derived
 

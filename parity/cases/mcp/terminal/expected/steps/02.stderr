@@ -1,0 +1,1 @@
+khub mcp speaks JSON-RPC over a pipe and an MCP host starts it; stdout is a terminal. Add `khub -C <path> mcp` to the host's configuration

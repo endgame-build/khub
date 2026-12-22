@@ -25,8 +25,10 @@
 // Every argv step records stdout, stderr, and exit code separately under
 // expected/steps/NN.{stdout,stderr,exit}; after the last step the workspace
 // tree (minus .git/** and .khub/generated/**) digests into
-// expected/tree.manifest. Verification is byte-exact except two named
-// normalizers (cycles-canonical, tty-layout-free) declared per case.
+// expected/tree.manifest. Verification is byte-exact except three named
+// normalizers (cycles-canonical, tty-layout-free, mcp-server-version) declared
+// per case. The last one ignores the khub version every MCP answer states, so a
+// release does not move those cases.
 //
 // `requires` names an OS guarantee a case's setup depends on. The only one is
 // write-denial: denying writes on a directory stops this process writing
@@ -599,10 +601,17 @@ func bytesEqualNorm(got, want []byte, spec caseSpec, st step, channel string) bo
 			if canonCycles(string(got)) == canonCycles(string(want)) {
 				return true
 			}
+		case "mcp-server-version":
+			if reServerVersion.ReplaceAllString(string(got), "$1") == reServerVersion.ReplaceAllString(string(want), "$1") {
+				return true
+			}
 		}
 	}
 	return false
 }
+
+// reServerVersion finds the version `khub mcp` states in serverInfo.
+var reServerVersion = regexp.MustCompile(`(serverInfo":\{"name":"khub","version":")[^"]*`)
 
 // layoutFree strips ANSI codes, box-drawing, and run-length whitespace so a
 // human table compares on content, order, and literals only: TTY output is
@@ -801,7 +810,9 @@ func runCoverage(specPath string) int {
 		// Only a real error envelope counts. A bare substring match anywhere in
 		// recorded output would mark a code "covered" because some unrelated
 		// prose happened to contain the word.
-		if !strings.Contains(outBlob.String(), `"code": "`+code+`"`) {
+		// Inside an MCP answer the envelope is a JSON string, so its quotes are escaped.
+		if !strings.Contains(outBlob.String(), `"code": "`+code+`"`) &&
+			!strings.Contains(outBlob.String(), `\"code\": \"`+code+`\"`) {
 			gaps = append(gaps, "error code uncovered: "+code)
 		}
 	}
