@@ -351,8 +351,7 @@ if [ "$FAST" = 1 ]; then
   say "determinism (skipped: --fast)"
 else
   say "determinism"
-  REPRO=${TMPDIR:-/tmp}/khub-scale/smoke-repro
-  rm -rf "$REPRO"
+  REPRO=$TOOLS/repro
   ok 0 "regenerate with the same seed" "$GEN" -bin "$KHUB" -work "$REPRO" -scale "$M_SCALE" \
        -seed "$M_SEED" -today "$M_TODAY" -quiet
   ok 0 "byte-identical entities"       diff -r "$WORK/knowledge" "$REPRO/knowledge"

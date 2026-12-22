@@ -13,7 +13,10 @@
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")" && pwd)
-WORK=${1:-${TMPDIR:-/tmp}/khub-smoke-windows}
+# A run given no workdir takes one of its own, so two runs never share a folder.
+# It goes when every case passed and stays to look at when one failed.
+WORK=${1:-$(mktemp -d "${TMPDIR:-/tmp}/khub-smoke-windows.XXXXXX")} || exit 1
+[ $# -gt 0 ] || trap '[ $? -ne 0 ] || { cd / && rm -rf "$WORK"; }' EXIT
 if [ -z "${KHUB:-}" ]; then
   if [ -x "$REPO/khub.exe" ]; then KHUB="$REPO/khub.exe"; else KHUB="$REPO/khub"; fi
 fi
@@ -153,4 +156,5 @@ else
 fi
 
 printf '\n\033[1m%s cases, %s failed\033[0m\n' "$CASES" "$FAILED"
+[ "$FAILED" = 0 ] || printf 'workspaces kept in %s\n' "$WORK"
 exit $((FAILED > 0))
