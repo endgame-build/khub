@@ -1,0 +1,16 @@
+# OKF 0.3 §5.4: a `status` outside draft | stable | deprecated is not stable,
+# and filters to current knowledge exclude it. khub keeps the value as
+# written (validate still reports it), reads the entity as unpublished — its
+# rows say `draft: true`, it leaves check's active set, so a missing required
+# field is not reported, and `status` counts it as a draft — and `query
+# --status` matches the raw value.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: requirement\ntitle: Retired\ncreated: 2026-01-01\nupdated: 2026-01-01\nstatus: retired\n---\nBody.\n' > knowledge/requirements/req-retired.md
+- argv: ["query", "--type", "requirement", "--format", "json"]
+- argv: ["query", "--status", "retired", "--format", "json"]
+- argv: ["status", "--format", "json"]
+- argv: ["check", "--format", "json"]
+- argv: ["validate", "requirement/req-retired", "--format", "json"]
+- argv: ["get", "req-retired", "--format", "raw"]

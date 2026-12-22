@@ -4,6 +4,7 @@
 package errs
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -11,12 +12,25 @@ import (
 
 // Located is core.errors.LocatedError: a schema error that names where it
 // occurred. Error() is the message alone, exactly like __str__.
+//
+// Field, Expected and Suggestion are the machine half of the error DTO
+// (docs/cli-output-contract.md): the CLI's JSON envelope carries each one only
+// when it is set, so an agent can correct a call without parsing the message.
+// Field is the schema attribute or relation at fault; Expected the closed set
+// of values the call could have used, in the order the factory documents
+// (declaration order for enum members and a type's relations, sorted for the
+// type, field, preset and id lists); Suggestion the single nearest of those
+// (or of the workspace's ids), chosen by Nearest — empty when nothing is close
+// enough, or when two candidates are equally close.
 type Located struct {
-	Code     string
-	Message  string
-	Type     string
-	Relation string
-	Target   string
+	Code       string
+	Message    string
+	Type       string
+	Relation   string
+	Target     string
+	Field      string
+	Expected   []string
+	Suggestion string
 }
 
 // Error returns the message alone, never the code or the location fields.
@@ -61,6 +75,39 @@ func RawLinkMLSmuggled(type_, construct, location string) *Located {
 	}
 }
 
+// UnknownOssieConstruct is `raw_linkml_smuggled` for an Ossie document. It
+// names a key the specification version khub reads does not define there.
+func UnknownOssieConstruct(type_, construct, version, location string) *Located {
+	return &Located{
+		Code:    "raw_linkml_smuggled",
+		Message: fmt.Sprintf("Unknown construct '%s' (not Ossie %s) at %s", construct, version, location),
+		Type:    type_,
+		Target:  construct,
+	}
+}
+
+// SchemaVersionUnsupported is `schema_version_unsupported`. An Ossie document
+// states a specification version this khub does not read.
+//
+// got is "" when the document states none.
+func SchemaVersionUnsupported(file, got, want string) *Located {
+	message := fmt.Sprintf("Schema file %s is Ossie version '%s', and this khub reads %s. "+
+		"Use the khub version that reads '%s'", file, got, want, got)
+	if got == "" {
+		message = fmt.Sprintf("Schema file %s states no Ossie version; add `version: %s`", file, want)
+	}
+	return &Located{Code: "schema_version_unsupported", Message: message, Target: got}
+}
+
+// SchemaNeedsUpgrade is `schema_needs_upgrade`. The workspace ontology is in
+// khub's own vocabulary, which khub reads only so `khub upgrade` can convert it.
+func SchemaNeedsUpgrade(file string) *Located {
+	return &Located{Code: "schema_needs_upgrade", Message: fmt.Sprintf(
+		"Schema file %s is in khub's own vocabulary, which this khub reads only to convert it. "+
+			"Run `khub upgrade` to convert it to an Ossie ontology "+
+			"(`khub upgrade --no-schema` where the workspace declares types of its own)", file)}
+}
+
 // DuplicateType is `duplicate_type`: a type declared more than once.
 func DuplicateType(type_ string) *Located {
 	return &Located{Code: "duplicate_type", Message: fmt.Sprintf("Duplicate type '%s'", type_), Type: type_}
@@ -93,15 +140,102 @@ func quoteAll(ss []string) []string {
 	return out
 }
 
+// FacetMisplaced is `invalid_schema`: an attribute declares `fields` (or
+// `items`) without the type that reads it, at loc.
+func FacetMisplaced(loc, facet, wantType string) *Located {
+	return &Located{
+		Code: "invalid_schema",
+		Message: fmt.Sprintf("Invalid schema at %s.%s: Value error, '%s' applies only to type: %s; "+
+			"declare type: %s or drop the key", loc, facet, facet, wantType, wantType),
+	}
+}
+
+// AttributeIsRelation is `invalid_schema`: one name declared on a type as both
+// an attribute and a relation, which a key on disk cannot be at once.
+func AttributeIsRelation(type_, name string) *Located {
+	return &Located{
+		Code: "invalid_schema",
+		Message: fmt.Sprintf("Invalid schema at ontology.entities.%s: '%s' is declared as both an attribute "+
+			"and a relation; rename one", type_, name),
+		Type: type_,
+	}
+}
+
+// statusFix is the way out of a `status` redeclaration. `--no-schema` keeps
+// the workspace's ontology, where the rename lands; a plain upgrade replaces
+// it with the preset's.
+const statusFix = "Run `khub upgrade --no-schema`, which renames the type's attribute to `state` and moves " +
+	"each value there, or rename it in the ontology yourself first to choose the name"
+
+// IsStatusRedeclared reports whether err is the refusal of a type's own
+// `status` (StatusVocabulary or StatusShape), which upgrade fixes by renaming.
+func IsStatusRedeclared(err error) bool {
+	var l *Located
+	return errors.As(err, &l) && l.Code == "schema_error" && l.Field == "status" && l.Type != ""
+}
+
+// StatusRenameRefused is `schema_error`: upgrade cannot rename a type's own
+// `status` to `state` in file without guessing, as when a lens `when` mixes
+// lifecycle values with the type's own, or the edit cannot be placed in the
+// file's tokens.
+func StatusRenameRefused(type_, file string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Upgrade cannot rename the own status of type '%s' to state in %s without guessing. "+
+			"Rename the type's own status attribute in the ontology and everywhere %s names it by hand, then run "+
+			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_, file, file),
+		Type: type_,
+	}
+}
+
+// StatusStateTaken is `schema_error`: upgrade would rename a type's own
+// `status` to `state`, and the type already declares `state`.
+func StatusStateTaken(type_ string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status and already declares state, so upgrade cannot "+
+			"rename status to state. Rename the type's own status attribute in the ontology by hand, then run "+
+			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_),
+		Type: type_,
+	}
+}
+
+// StatusVocabulary is `schema_error`: a type redeclares `status` with values
+// outside the OKF lifecycle, the only vocabulary `status` takes.
+func StatusVocabulary(type_ string, foreign, lifecycle []string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status with %s, outside the lifecycle values %s. %s",
+			type_, strings.Join(quoteAll(foreign), ", "), strings.Join(lifecycle, ", "), statusFix),
+		Type:  type_,
+		Field: "status",
+	}
+}
+
+// StatusShape is `schema_error`: a type redeclares `status` as another type,
+// a list or an object, or with a default outside the OKF lifecycle. A type
+// may only narrow the enum or make `status` required.
+func StatusShape(type_, change string, lifecycle []string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status %s, but status holds one of the lifecycle values %s. %s",
+			type_, change, strings.Join(lifecycle, ", "), statusFix),
+		Type:  type_,
+		Field: "status",
+	}
+}
+
 // --- workspace ---------------------------------------------------------------
 
 // UnknownPreset is `unknown_preset`: `init` named a preset the binary does
 // not ship; the message lists the ones it does.
 func UnknownPreset(name string, known []string) *Located {
 	return &Located{
-		Code:    "unknown_preset",
-		Message: fmt.Sprintf("Unknown preset '%s'. Known presets: %s", name, strings.Join(known, ", ")),
-		Target:  name,
+		Code:       "unknown_preset",
+		Message:    fmt.Sprintf("Unknown preset '%s'. Known presets: %s", name, strings.Join(known, ", ")),
+		Target:     name,
+		Expected:   known,
+		Suggestion: Nearest(name, known),
 	}
 }
 
@@ -158,9 +292,11 @@ func UnsafeSamplePath(preset, rel, why string) *Located {
 // UnknownType is `unknown_type`: a type the resolved schema does not declare.
 func UnknownType(name, preset string, known []string) *Located {
 	return &Located{
-		Code:    "unknown_type",
-		Message: fmt.Sprintf("No type '%s' in the %s schema. Known types: %s", name, preset, strings.Join(known, ", ")),
-		Type:    name,
+		Code:       "unknown_type",
+		Message:    fmt.Sprintf("No type '%s' in the %s schema. Known types: %s", name, preset, strings.Join(known, ", ")),
+		Type:       name,
+		Expected:   known,
+		Suggestion: Nearest(name, known),
 	}
 }
 
@@ -168,6 +304,62 @@ func UnknownType(name, preset string, known []string) *Located {
 // directory.
 func NoWorkspace() *Located {
 	return &Located{Code: "no_workspace", Message: "No .khub workspace found. Run khub init <preset>"}
+}
+
+// UpgradeUnreadable is `os_error`: upgrade copies the whole workspace into a
+// candidate before changing anything, and one file could not be read.
+func UpgradeUnreadable(path string) *Located {
+	return &Located{
+		Code: "os_error",
+		Message: fmt.Sprintf("Upgrade cannot read %s, and it copies the whole workspace before changing anything; "+
+			"nothing was written. Make the file readable (or move it out of the workspace) and run khub upgrade again", path),
+	}
+}
+
+// ConfigMissing is a workspace whose .khub/config.yaml is gone: khub cannot
+// read its preset or thresholds, and re-running init recreates only missing
+// files.
+func ConfigMissing() *Located {
+	return &Located{
+		Code: "config_missing",
+		Message: ".khub/config.yaml is missing, so khub cannot read this workspace's preset or settings. " +
+			"Run khub init <preset> . --force here: it recreates only missing files and keeps the schema and entities",
+	}
+}
+
+// LockedRemoved is `locked_removed`: an upgrade whose new schema drops a type
+// or predicate the current schema locks. blocked are the elements still locked
+// after --unlock, `type` or `type.predicate`; all is every locked element the
+// upgrade removes, so the flags the message spells are the whole run's, not
+// only the ones still missing. Expected is all: the --unlock values the run
+// takes.
+func LockedRemoved(blocked, all []string) *Located {
+	flags := make([]string, len(all))
+	for i, n := range all {
+		flags[i] = "--unlock " + n
+	}
+	return &Located{
+		Code: "locked_removed",
+		Message: fmt.Sprintf("Upgrade would remove locked schema elements: %s. The upgrade was not applied; "+
+			"rerun it with %s to allow the removal", strings.Join(blocked, ", "), strings.Join(flags, " ")),
+		Target:   blocked[0],
+		Expected: append([]string(nil), all...),
+	}
+}
+
+// LocksUnreadable is `locks_unreadable`: the current schema does not parse
+// and the file that failed mentions a lock, so upgrade cannot tell what the
+// new schema would remove. Replacing the file would drop exactly what the
+// lock protects, so the call is refused until the file parses. cause is the
+// parse error, which already names the file.
+func LocksUnreadable(path, cause string) *Located {
+	path = filepath.ToSlash(path) // printed: khub shows every path with '/'
+	return &Located{
+		Code: "locks_unreadable",
+		Message: fmt.Sprintf("Cannot read the schema locks in %s, so the upgrade was not applied; "+
+			"fix the file so upgrade can tell which locked elements it would remove. %s", path, cause),
+		Target: path,
+	}
 }
 
 // NoPreset is the upgrade guard: a workspace whose config.yaml records no
@@ -183,20 +375,26 @@ func NoPreset(path string) *Located {
 	}
 }
 
+// wireTargets is the closed set `wire --target` accepts, in the message's order.
+var wireTargets = []string{"claude", "agents", "both"}
+
 // BadTarget is `bad_target`: a `wire --target` other than claude, agents or
 // both.
 func BadTarget(value string) *Located {
 	return &Located{
-		Code:    "bad_target",
-		Message: fmt.Sprintf("Unknown --target '%s'. Choose claude, agents, or both", value),
-		Target:  value,
+		Code:       "bad_target",
+		Message:    fmt.Sprintf("Unknown --target '%s'. Choose claude, agents, or both", value),
+		Target:     value,
+		Expected:   wireTargets,
+		Suggestion: Nearest(value, wireTargets),
 	}
 }
 
 // --- authoring ---------------------------------------------------------------
 
 // ReferentialIntegrity is `referential_integrity`: a relation names a target
-// entity that does not exist. noun defaults to "relation".
+// entity that does not exist. noun defaults to "relation". The caller, which
+// holds the index, sets the suggestion with Near.
 func ReferentialIntegrity(targetType, target, predicate, noun string) *Located {
 	if noun == "" {
 		noun = "relation"
@@ -207,6 +405,7 @@ func ReferentialIntegrity(targetType, target, predicate, noun string) *Located {
 		Type:     targetType,
 		Relation: predicate,
 		Target:   target,
+		Field:    predicate,
 	}
 }
 
@@ -242,65 +441,35 @@ func IDPrefixUndecided(type_, by string, members []string) *Located {
 			"pass it, or name the entity with --id <slug>", type_, by, strings.Join(members, "|")),
 		Type:     type_,
 		Relation: by,
+		Field:    by,
+		Expected: members,
 	}
-}
-
-// SlugTaken is a slug that already names an entity of the type. An explicit
-// --id is the caller's own collision; a minted one is the design working
-// (minting reads no siblings, so the same title mints the same id), and the
-// message names the way out.
-func SlugTaken(slug, type_ string, minted bool) *Located {
-	message := fmt.Sprintf("Slug '%s' is already taken in %s; choose another --id", slug, type_)
-	if minted {
-		message = fmt.Sprintf("Slug '%s' already exists in %s; "+
-			"pass --id <slug> to name this one differently", slug, type_)
-	}
-	return &Located{Code: "slug_taken", Message: message, Type: type_, Target: slug}
-}
-
-// ReservedSlug is `invalid_slug`: the file or folder name the slug would
-// write is one Windows reserves for a device (schema.ReservedDeviceName holds
-// the list). It is refused on every platform, so a workspace written
-// anywhere checks out on Windows. As SlugTaken does, the way out names the
-// flag the caller has not yet used.
-func ReservedSlug(slug, type_ string, minted bool) *Located {
-	message := fmt.Sprintf("Slug '%s' in %s is a reserved device name on Windows; choose another --id", slug, type_)
-	if minted {
-		message = fmt.Sprintf("Slug '%s' in %s is a reserved device name on Windows; "+
-			"pass --id <slug> to name this one differently", slug, type_)
-	}
-	return &Located{Code: "invalid_slug", Message: message, Type: type_, Target: slug}
-}
-
-// AliasTaken is `alias_taken`: a new entity's slug is already another
-// entity's alias, so creating it would split one thing into two. The way out
-// names the flag the caller has not yet used, as SlugTaken does.
-func AliasTaken(slug, owner string, minted bool) *Located {
-	message := fmt.Sprintf("'%s' is an alias of %s; choose another --id", slug, owner)
-	if minted {
-		message = fmt.Sprintf("'%s' is an alias of %s; pass --id <slug> to name this one differently",
-			slug, owner)
-	}
-	return &Located{Code: "alias_taken", Message: message, Target: slug}
 }
 
 // StrictUnknownField is `strict_unknown_field`: a field the type does not
-// declare, refused because --strict was passed.
-func StrictUnknownField(field string) *Located {
+// declare, refused because --strict was passed. declared is the type's
+// fields, attributes then relations, each in declaration order.
+func StrictUnknownField(field string, declared []string) *Located {
 	return &Located{
-		Code:    "strict_unknown_field",
-		Message: fmt.Sprintf("Unknown field '%s' rejected under --strict", field),
-		Target:  field,
+		Code:       "strict_unknown_field",
+		Message:    fmt.Sprintf("Unknown field '%s' rejected under --strict", field),
+		Target:     field,
+		Field:      field,
+		Expected:   declared,
+		Suggestion: Nearest(field, declared),
 	}
 }
 
 // EnumViolation is `enum_violation`: a value outside the attribute's enum.
 func EnumViolation(value, field string, allowed []string) *Located {
 	return &Located{
-		Code:     "enum_violation",
-		Message:  fmt.Sprintf("'%s' is not a valid %s (%s)", value, field, strings.Join(allowed, ", ")),
-		Relation: field,
-		Target:   value,
+		Code:       "enum_violation",
+		Message:    fmt.Sprintf("'%s' is not a valid %s (%s)", value, field, strings.Join(allowed, ", ")),
+		Relation:   field,
+		Target:     value,
+		Field:      field,
+		Expected:   allowed,
+		Suggestion: Nearest(value, allowed),
 	}
 }
 
@@ -312,6 +481,7 @@ func PatternViolation(value, field, pattern string) *Located {
 		Message:  fmt.Sprintf("'%s' does not match the pattern for %s (%s)", value, field, pattern),
 		Relation: field,
 		Target:   value,
+		Field:    field,
 	}
 }
 
@@ -323,12 +493,219 @@ func NumberViolation(value, field string) *Located {
 		Message:  fmt.Sprintf("'%s' is not a valid number for %s", value, field),
 		Relation: field,
 		Target:   value,
+		Field:    field,
 	}
 }
 
-// LookupError is `lookup_error`: no entity resolves to the id.
+// ValueShape is `value_shape`: a command-line value for a field whose value is
+// an object (a mapping) or a list of them. One string cannot spell a mapping,
+// and storing it would replace the object with text.
+func ValueShape(value, field string, list bool) *Located {
+	shape := "an object"
+	if list {
+		shape = "a list of objects"
+	}
+	return &Located{
+		Code: "value_shape",
+		Message: fmt.Sprintf("Field '%s' holds %s, which a command-line value cannot express; "+
+			"write it in the entity file", field, shape),
+		Relation: field,
+		Target:   value,
+		Field:    field,
+	}
+}
+
+// DraftRetired is `draft_retired`: a write naming the `draft` field, which
+// `status` replaced as the publish flag.
+func DraftRetired() *Located {
+	return &Located{
+		Code: "draft_retired",
+		Message: "The 'draft' field is retired; status carries the publish state. " +
+			"Run `khub edit <id> status draft|stable`, or pass --draft to add",
+		Target: "draft",
+		Field:  "draft",
+	}
+}
+
+// ClockPinInvalid is `clock_pin_invalid`: KHUB_PARITY_NOW holds neither form
+// the clock reads, so no command runs rather than one that reads the real
+// clock while the caller believes it pinned.
+func ClockPinInvalid(value string) *Located {
+	return &Located{
+		Code: "clock_pin_invalid",
+		Message: fmt.Sprintf("KHUB_PARITY_NOW '%s' is neither a date (2026-01-15) nor an offset "+
+			"datetime (2026-01-15T10:00:00Z); fix or unset it", value),
+		Target: value,
+	}
+}
+
+// FieldShadowsFlag is `flag_shadowed`: the caller passed --<field> to a write
+// verb, and the type being written declares a field of that name. The verb
+// reads its own flag first, so the value would silently miss the field. Only
+// the flag form is ambiguous: `khub edit <id> <field> <value>` sets the field.
+// hint says how to do without the flag until the field is renamed.
+func FieldShadowsFlag(type_, field, command, hint string) *Located {
+	return &Located{
+		Code: "flag_shadowed",
+		Message: fmt.Sprintf("--%s is ambiguous for type '%s': it is both a `khub %s` flag and the "+
+			"type's field '%s'. Rename the field in the schema; until then, leave --%s out (%s) "+
+			"and set the field with `khub edit <id> %s <value>`",
+			field, type_, command, field, field, hint, field),
+		Type:   type_,
+		Target: field,
+		Field:  field,
+	}
+}
+
+// CommitRefused is `commit_refused`: `verify --commit` could not make the
+// signed commit it promises. khub never commits unsigned; the reason says what
+// to fix.
+func CommitRefused(reason string) *Located {
+	return &Located{Code: "commit_refused", Message: "Refusing to commit: " + reason}
+}
+
+// UnknownTier is `filter_error`: a review tier khub does not know, with the
+// tiers the option takes.
+func UnknownTier(value string, tiers []string) *Located {
+	return &Located{
+		Code:       "filter_error",
+		Message:    fmt.Sprintf("No trust tier '%s'. Tiers: %s", value, strings.Join(tiers, ", ")),
+		Target:     value,
+		Expected:   tiers,
+		Suggestion: Nearest(value, tiers),
+	}
+}
+
+// NoReviewList is `invalid_schema`: `verify` on a type whose schema does not
+// declare `verified` as a list of objects, so it has nowhere to record one.
+func NoReviewList(type_ string) *Located {
+	return &Located{
+		Code:    "invalid_schema",
+		Message: fmt.Sprintf("Type '%s' does not declare verified as a list of objects, so it records no review", type_),
+		Type:    type_,
+	}
+}
+
+// NoLensRecord is `invalid_schema`: `review --record` on a collection type.
+// Lens verdicts live in an md entity's frontmatter, and a collection type
+// reads no lens template.
+func NoLensRecord(type_ string) *Located {
+	return &Located{
+		Code: "invalid_schema",
+		Message: fmt.Sprintf("Type '%s' is stored as a collection, so it records no lens verdict: "+
+			"verdicts are recorded on md entities, and a collection type reads no lens template", type_),
+		Type: type_,
+	}
+}
+
+// MultipleDocuments is `malformed_entity`: a write would have to re-emit a
+// YAML file that holds more than one document. khub reads the first document
+// only, and a re-emit would drop the others.
+func MultipleDocuments() *Located {
+	return New("malformed_entity", "The file holds more than one YAML document; khub reads the first one only, "+
+		"and this change would rewrite it without the rest, so nothing was written. Keep one document per file")
+}
+
+// IsMultipleDocuments reports whether err is the MultipleDocuments refusal.
+func IsMultipleDocuments(err error) bool {
+	var l *Located
+	return errors.As(err, &l) && l.Code == "malformed_entity" && l.Message == MultipleDocuments().Message
+}
+
+// IndexFrontmatterMalformed is `malformed_index`: the root index.md has
+// frontmatter reindex cannot read. OKF keeps that frontmatter (bundle metadata,
+// §8.1) across a regeneration, so reindex refuses rather than drop it.
+func IndexFrontmatterMalformed(reason string) *Located {
+	return &Located{
+		Code: "malformed_index",
+		Message: fmt.Sprintf("The frontmatter of index.md does not parse: %s. Fix it, or delete the block, "+
+			"and run `khub reindex` again: reindex keeps that frontmatter, as OKF asks", reason),
+		Target: "index.md",
+	}
+}
+
+// InvalidActor is `invalid_actor`: a reviewer that follows no actor convention,
+// so the review would never count toward trust.
+func InvalidActor(value string) *Located {
+	return &Located{
+		Code: "invalid_actor",
+		Message: fmt.Sprintf("'%s' names no reviewer trust counts. Use <scheme>:<id>, such as human:<name> or process:<name>, "+
+			"with no space in the id, or <producer>[/<version>]", value),
+		Target: value,
+		Field:  "verified.by",
+	}
+}
+
+// DateViolation is `date_violation`: a value that is not a valid date or
+// datetime (kind) for field.
+func DateViolation(value, kind, field string) *Located {
+	return &Located{
+		Code:     "date_violation",
+		Message:  fmt.Sprintf("'%s' is not a valid %s for %s", value, kind, field),
+		Relation: field,
+		Target:   value,
+		Field:    field,
+	}
+}
+
+// LookupError is `lookup_error`: no entity resolves to the id. The caller,
+// which holds the index, sets the nearest id with Near — that is
+// what lets an agent retry a misspelt id instead of abandoning the lookup.
 func LookupError(id string) *Located {
 	return &Located{Code: "lookup_error", Message: fmt.Sprintf("No entity '%s' found", id), Target: id}
+}
+
+// Near sets the error's suggestion, or, when several candidates are equally
+// near, lists them as expected instead, and returns the error. It serves a
+// factory whose candidates only the caller can see (the workspace's ids). The
+// message is untouched: it is pinned prose, and these are the machine fields.
+func (e *Located) Near(suggestion string, tied []string) *Located {
+	e.Suggestion = suggestion
+	if len(tied) > 0 {
+		e.Expected = tied
+	}
+	return e
+}
+
+// PathOutsideWorkspace is `path_outside_workspace`: `get --path` was handed a
+// path that does not lie inside the workspace.
+func PathOutsideWorkspace(path, root string) *Located {
+	return &Located{
+		Code: "path_outside_workspace",
+		Message: fmt.Sprintf("Path '%s' is outside workspace %s",
+			filepath.ToSlash(path), filepath.ToSlash(root)),
+		Target: path,
+	}
+}
+
+// PathNotEntity is `path_not_entity`: `get --path` was handed a workspace path
+// that holds no entity. reason says why: missing, malformed, or no entity
+// stored there.
+func PathNotEntity(rel, reason string) *Located {
+	return &Located{Code: "path_not_entity", Message: fmt.Sprintf("No entity at '%s': %s", rel, reason), Target: rel}
+}
+
+// PathIsCollection is `path_is_collection`: `get --path` named a collection
+// file, which holds many entities. It names the first ids and the calls that
+// read one or list them all.
+func PathIsCollection(rel, type_ string, ids []string) *Located {
+	const shown = 10
+	list := strings.Join(ids, ", ")
+	if len(ids) > shown {
+		list = fmt.Sprintf("%s and %d more", strings.Join(ids[:shown], ", "), len(ids)-shown)
+	}
+	noun := "entities"
+	if len(ids) == 1 {
+		noun = "entity"
+	}
+	return &Located{
+		Code: "path_is_collection",
+		Message: fmt.Sprintf("'%s' is a %s collection holding %d %s: %s. "+
+			"Get one by id (khub get <id>) or list them (khub query --type %s)",
+			rel, type_, len(ids), noun, list, type_),
+		Type:   type_,
+		Target: rel,
+	}
 }
 
 // --- query -------------------------------------------------------------------
@@ -341,8 +718,27 @@ func UnknownFilterField(field, type_ string, declared []string) *Located {
 		Code: "filter_error",
 		Message: fmt.Sprintf("No field '%s' on type '%s'. Declared fields: %s",
 			field, type_, strings.Join(declared, ", ")),
-		Type:   type_,
-		Target: field,
+		Type:       type_,
+		Target:     field,
+		Field:      field,
+		Expected:   declared,
+		Suggestion: Nearest(field, declared),
+	}
+}
+
+// UnknownCountRelation is `filter_error` for `query --count`: the name is not
+// a relation or declared inverse of the type, so it has no edges to count. An
+// attribute lands here too. The message lists the countable names.
+func UnknownCountRelation(name, type_ string, relations []string) *Located {
+	return &Located{
+		Code: "filter_error",
+		Message: fmt.Sprintf("No relation '%s' to count on type '%s'. Relations and inverses: %s",
+			name, type_, strings.Join(relations, ", ")),
+		Type:       type_,
+		Target:     name,
+		Field:      name,
+		Expected:   relations,
+		Suggestion: Nearest(name, relations),
 	}
 }
 
@@ -367,9 +763,10 @@ func BadSearchQuery(text, detail string) *Located {
 // one type.
 func AmbiguousSlug(slug string, candidates []string) *Located {
 	return &Located{
-		Code:    "ambiguity_error",
-		Message: fmt.Sprintf("Slug '%s' is ambiguous: %s. Qualify as type/slug", slug, strings.Join(candidates, ", ")),
-		Target:  slug,
+		Code:     "ambiguity_error",
+		Message:  fmt.Sprintf("Slug '%s' is ambiguous: %s. Qualify as type/slug", slug, strings.Join(candidates, ", ")),
+		Target:   slug,
+		Expected: candidates,
 	}
 }
 
@@ -379,18 +776,22 @@ func AmbiguousAlias(alias string, candidates []string) *Located {
 		Code: "ambiguity_error",
 		Message: fmt.Sprintf("Alias '%s' is ambiguous: %s. Qualify as type/slug",
 			alias, strings.Join(candidates, ", ")),
-		Target: alias,
+		Target:   alias,
+		Expected: candidates,
 	}
 }
 
 // IllegalPredicate is `illegal_predicate`: a relation the source type does
-// not declare.
-func IllegalPredicate(predicate, type_ string) *Located {
+// not declare. declared is the type's relations, in declaration order.
+func IllegalPredicate(predicate, type_ string, declared []string) *Located {
 	return &Located{
-		Code:     "illegal_predicate",
-		Message:  fmt.Sprintf("Predicate '%s' is not legal for type '%s'", predicate, type_),
-		Type:     type_,
-		Relation: predicate,
+		Code:       "illegal_predicate",
+		Message:    fmt.Sprintf("Predicate '%s' is not legal for type '%s'", predicate, type_),
+		Type:       type_,
+		Relation:   predicate,
+		Field:      predicate,
+		Expected:   declared,
+		Suggestion: Nearest(predicate, declared),
 	}
 }
 
@@ -402,6 +803,7 @@ func CardinalityViolation(predicate string) *Located {
 		Message: fmt.Sprintf("Predicate '%s' is single-valued; "+
 			"`khub edit <id> %s <target>` replaces the current value", predicate, predicate),
 		Relation: predicate,
+		Field:    predicate,
 	}
 }
 
@@ -485,6 +887,7 @@ func InvalidPathValue(type_, field, value string) *Located {
 			field, type_, value),
 		Type:   type_,
 		Target: value,
+		Field:  field,
 	}
 }
 
@@ -496,6 +899,434 @@ func PathIgnored(type_, path string) *Located {
 		Message: fmt.Sprintf("Refusing to add %s at %s: .khub/ignore excludes that path; "+
 			"remove the pattern or store the type elsewhere", type_, path),
 		Type:   type_,
+		Target: path,
+	}
+}
+
+// TextTooLarge is `malformed_entity`: a text document past khub's size cap.
+// path is empty when the caller holds only the text.
+func TextTooLarge(path string, size, limit int) *Located {
+	where := "The document"
+	if path != "" {
+		where = path
+	}
+	return &Located{
+		Code:    "malformed_entity",
+		Message: fmt.Sprintf("%s is %d bytes, past khub's %d-byte limit for a text document", where, size, limit),
+	}
+}
+
+// --- OKF export and import ---------------------------------------------------
+
+// ExportTargetOverlaps is `export_target_overlaps`: the bundle directory is
+// the workspace, inside it, or holds it, so a scan would read one as the other.
+func ExportTargetOverlaps(target string) *Located {
+	target = filepath.ToSlash(target)
+	return &Located{
+		Code: "export_target_overlaps",
+		Message: fmt.Sprintf("Refusing to export into %s: it overlaps the workspace, so one would "+
+			"be read as part of the other. Pass a directory outside the workspace that does not hold it", target),
+		Target: target,
+	}
+}
+
+// ExportTargetNotDirectory is `export_target_not_directory`: the target is a
+// file.
+func ExportTargetNotDirectory(target string) *Located {
+	target = filepath.ToSlash(target)
+	return &Located{
+		Code:    "export_target_not_directory",
+		Message: fmt.Sprintf("Refusing to export into %s: it is a file. Pass a directory", target),
+		Target:  target,
+	}
+}
+
+// ExportTargetNotEmpty is `export_target_not_empty`: the target holds files
+// and --force was not passed.
+func ExportTargetNotEmpty(target string) *Located {
+	target = filepath.ToSlash(target)
+	return &Located{
+		Code: "export_target_not_empty",
+		Message: fmt.Sprintf("Target %s is not empty. Pass --force to replace it, which khub does only "+
+			"for a bundle it exported before", target),
+		Target: target,
+	}
+}
+
+// ExportTargetNotBundle is `export_target_not_bundle`: --force names a
+// non-empty directory that is not a previous export, so replacing it would
+// destroy files khub did not write.
+func ExportTargetNotBundle(target string) *Located {
+	target = filepath.ToSlash(target)
+	return &Located{
+		Code: "export_target_not_bundle",
+		Message: fmt.Sprintf("Refusing to replace %s: it is not a bundle khub exported (no .khub-export "+
+			"at its root). Export into an empty or new directory", target),
+		Target: target,
+	}
+}
+
+// ExportTargetUnsafe is `export_target_unsafe`: --force names a previous
+// export that now holds something replacing it would delete — a workspace's
+// .khub/, a repository's .git/, or a file the export did not write.
+func ExportTargetUnsafe(target, path string) *Located {
+	target = filepath.ToSlash(target)
+	return &Located{
+		Code: "export_target_unsafe",
+		Message: fmt.Sprintf("Refusing to replace %s: it holds %s, which khub's export did not write "+
+			"and replacing the bundle would delete. Move it out, or export into an empty or new directory",
+			target, path),
+		Target: target,
+	}
+}
+
+// ExportPathCollision is `export_path_collision`: two entities' concepts, or
+// a concept and a reserved OKF name, would share one bundle path.
+func ExportPathCollision(id, path, holder string) *Located {
+	return &Located{
+		Code: "export_path_collision",
+		Message: fmt.Sprintf("Cannot export %s: its concept path %s is already %s. "+
+			"Rename one of the entities", id, path, holder),
+		Target: path,
+	}
+}
+
+// ImportBundleUnreadable is `import_bundle_unreadable`: the bundle is not a
+// directory khub can read.
+func ImportBundleUnreadable(bundle, why string) *Located {
+	bundle = filepath.ToSlash(bundle)
+	return &Located{
+		Code:    "import_bundle_unreadable",
+		Message: fmt.Sprintf("Bundle %s %s. Pass the directory an OKF bundle lives in", bundle, why),
+		Target:  bundle,
+	}
+}
+
+// ImportBundleOverlaps is `import_bundle_overlaps`: the bundle and the
+// workspace overlap, so the workspace would read its own files as concepts.
+func ImportBundleOverlaps(bundle string) *Located {
+	bundle = filepath.ToSlash(bundle)
+	return &Located{
+		Code: "import_bundle_overlaps",
+		Message: fmt.Sprintf("Refusing to import %s: the bundle and the workspace overlap, so the "+
+			"workspace would read its own files as concepts. Import a bundle outside the workspace", bundle),
+		Target: bundle,
+	}
+}
+
+// ImportTypeMapInvalid is `import_type_map_invalid`: the --type-map file is
+// unreadable, not a mapping of strings, or names a type the workspace lacks.
+func ImportTypeMapInvalid(file, why string) *Located {
+	file = filepath.ToSlash(file)
+	return &Located{
+		Code: "import_type_map_invalid",
+		Message: fmt.Sprintf("Type map %s %s. It must be a YAML mapping of OKF type to a declared "+
+			"khub type, one string each: `Metric: capability`", file, why),
+		Target: file,
+	}
+}
+
+// QuarantineTaken is `quarantine_taken`: an imported concept already carries
+// a key import must write (`okf_verified`, `okf_type`, `okf_unresolved`), so
+// what import quarantines there (what) would overwrite it.
+func QuarantineTaken(key, what string) *Located {
+	return &Located{
+		Code: "quarantine_taken",
+		Message: fmt.Sprintf("The concept already carries `%s`, so %s cannot be quarantined there "+
+			"without overwriting it", key, what),
+	}
+}
+
+// ImportWriteFailed is `import_write_failed`: a write failed after the plan
+// was final, and undoing the run's other writes failed too. left lists the
+// files it could not remove or restore. A run that undid everything reports
+// the write's own OS error instead.
+func ImportWriteFailed(path, cause string, left []string) *Located {
+	path = filepath.ToSlash(path)
+	return &Located{
+		Code: "import_write_failed",
+		Message: fmt.Sprintf("Import stopped: writing %s failed (%s), and these files it wrote could not be "+
+			"removed or restored, so inspect them before retrying: %s", path, cause, strings.Join(left, ", ")),
+		Target: path,
+	}
+}
+
+// StatusDraftConflict is `status_draft_conflict`: `add --draft` with a
+// `--status` that is not draft asks for two publish states at once.
+func StatusDraftConflict(status string) *Located {
+	return &Located{
+		Code: "status_draft_conflict",
+		Message: fmt.Sprintf("--draft writes status: draft, but --status says '%s'. "+
+			"Pass one of them", status),
+	}
+}
+
+// Naming is how a new slug was chosen. A refusal's advice depends on it:
+// what to pass, or what to rename.
+type Naming int
+
+const (
+	NamedByID Naming = iota // an explicit --id
+	Minted                  // minted from the name or title
+	Imported                // an imported concept's file stem
+)
+
+// advice is the corrective step a slug refusal names.
+func (n Naming) advice() string {
+	switch n {
+	case Minted:
+		return "pass --id <slug> to name this one differently"
+	case Imported:
+		return "rename the concept's file in the bundle, or remove the existing entity"
+	default:
+		return "choose another --id"
+	}
+}
+
+// SlugTaken is `slug_taken`: another entity of the type holds the slug.
+func SlugTaken(slug, type_ string, naming Naming) *Located {
+	message := fmt.Sprintf("Slug '%s' is already taken in %s; %s", slug, type_, naming.advice())
+	if naming != NamedByID {
+		message = fmt.Sprintf("Slug '%s' already exists in %s; %s", slug, type_, naming.advice())
+	}
+	return &Located{Code: "slug_taken", Message: message, Type: type_, Target: slug}
+}
+
+// ReservedSlug is `invalid_slug`: the slug is a Windows device name.
+func ReservedSlug(slug, type_ string, naming Naming) *Located {
+	return &Located{Code: "invalid_slug", Message: fmt.Sprintf(
+		"Slug '%s' in %s is a reserved device name on Windows; %s", slug, type_, naming.advice()),
+		Type: type_, Target: slug}
+}
+
+// NavigationSlug is `invalid_slug`: the slug's file would be an OKF
+// navigation file (index.md, log.md).
+func NavigationSlug(slug, type_, name string, naming Naming) *Located {
+	return &Located{Code: "invalid_slug", Message: fmt.Sprintf(
+		"Slug '%s' in %s is reserved: %s is an OKF navigation file; %s", slug, type_, name, naming.advice()),
+		Type: type_, Target: slug}
+}
+
+// AliasTaken is `alias_taken`: the slug is another entity's alias.
+func AliasTaken(slug, owner string, naming Naming) *Located {
+	return &Located{Code: "alias_taken", Message: fmt.Sprintf(
+		"'%s' is an alias of %s; %s", slug, owner, naming.advice()), Target: slug}
+}
+
+// --- did you mean -------------------------------------------------------------
+
+// Nearest is the candidate closest to want, or "" when nothing is close enough
+// to be worth saying. A wrong guess is worse than silence, so the budget is
+// tight: one edit per three characters typed, never more than two — 'nope' is
+// two edits from 'type' and must not be pointed at it. Swapping two adjacent
+// characters counts as one edit (typoDistance), so 'knid' reaches 'kind'.
+// Under three characters only a difference of case is suggested. The
+// comparison folds case, so a wrong case alone always
+// qualifies, and an exact match is never suggested back. Two different
+// candidates equally near is a tie, and a tie is silence too: picking one by
+// list order would be a guess.
+//
+// This is the DTO's budget. The usage errors' "Did you mean" (internal/cli
+// suggest) keeps its own, looser one over the same EditDistance: command and
+// option names are a small fixed set, entity values are not. The usage hint
+// also keeps plain Levenshtein and an exact-case comparison.
+func Nearest(want string, candidates []string) string {
+	best := NearestAll(want, candidates)
+	if len(best) == 0 {
+		return ""
+	}
+	for _, i := range best[1:] {
+		if candidates[i] != candidates[best[0]] {
+			return ""
+		}
+	}
+	return candidates[best[0]]
+}
+
+// NearestAll is every position in candidates at the least distance from want
+// within Nearest's budget, in candidate order, or nil. It serves a caller that
+// matches on one spelling and suggests another (a bare slug matched, the
+// qualified id suggested), and that judges ties itself: two entities sharing a
+// slug have the same spelling but are different answers.
+func NearestAll(want string, candidates []string) []int {
+	limit := min(2, len([]rune(want))/3)
+	folded := strings.ToLower(want)
+	var best []int
+	bestDist := 0
+	for i, c := range candidates {
+		if c == want {
+			continue
+		}
+		d := typoDistance(folded, strings.ToLower(c))
+		switch {
+		case d > limit:
+		case best == nil || d < bestDist:
+			best, bestDist = []int{i}, d
+		case d == bestDist:
+			best = append(best, i)
+		}
+	}
+	return best
+}
+
+// EditDistance is plain Levenshtein over runes, two rows.
+func EditDistance(a, b string) int {
+	ar, br := []rune(a), []rune(b)
+	prev := make([]int, len(br)+1)
+	cur := make([]int, len(br)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ar); i++ {
+		cur[0] = i
+		for j := 1; j <= len(br); j++ {
+			cost := 1
+			if ar[i-1] == br[j-1] {
+				cost = 0
+			}
+			cur[j] = min(min(cur[j-1]+1, prev[j]+1), prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(br)]
+}
+
+// typoDistance is the optimal-string-alignment distance over runes: Levenshtein
+// plus one edit for swapping two adjacent characters, the commonest typo.
+func typoDistance(a, b string) int {
+	ar, br := []rune(a), []rune(b)
+	d := make([][]int, len(ar)+1)
+	for i := range d {
+		d[i] = make([]int, len(br)+1)
+		d[i][0] = i
+	}
+	for j := range d[0] {
+		d[0][j] = j
+	}
+	for i := 1; i <= len(ar); i++ {
+		for j := 1; j <= len(br); j++ {
+			cost := 1
+			if ar[i-1] == br[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(min(d[i-1][j]+1, d[i][j-1]+1), d[i-1][j-1]+cost)
+			if i > 1 && j > 1 && ar[i-1] == br[j-2] && ar[i-2] == br[j-1] {
+				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+			}
+		}
+	}
+	return d[len(ar)][len(br)]
+}
+
+// --- lens review (`khub review --record`) ---------------------------------------
+
+// InvalidReply is `invalid_reply`: a `review --record` reply that is not the
+// documented shape, {"verdicts": [{id, lens, rev, q, verdict, note?}]}. reason
+// says what is wrong and where.
+func InvalidReply(reason string) *Located {
+	return &Located{
+		Code: "invalid_reply",
+		Message: "The reply is not {\"verdicts\": [{\"id\", \"lens\", \"rev\", \"q\", \"verdict\", \"note\"}]}: " +
+			reason + "; nothing was recorded",
+	}
+}
+
+// InvalidVerdict is `invalid_verdict`: a verdict that is neither pass nor fail.
+func InvalidVerdict(i int, value string) *Located {
+	return &Located{
+		Code:     "invalid_verdict",
+		Message:  fmt.Sprintf("In verdicts[%d], the verdict is '%s'; use pass or fail. Nothing was recorded", i, value),
+		Field:    "verdict",
+		Target:   value,
+		Expected: []string{"pass", "fail"},
+	}
+}
+
+// NoteRequired is `note_required`: a fail verdict with no note, which would
+// tell the author nothing about what to change.
+func NoteRequired(i int, id, lens string) *Located {
+	return &Located{
+		Code: "note_required",
+		Message: fmt.Sprintf("In verdicts[%d], the fail of lens '%s' on %s has no note; a fail must say what to change. "+
+			"Nothing was recorded", i, lens, id),
+		Field:  "note",
+		Target: id,
+	}
+}
+
+// LensNotApplicable is `lens_not_applicable`: a verdict for a lens the entity's
+// template does not declare, or whose `when` does not hold for it now.
+// applicable lists the codes that do apply, in template order.
+func LensNotApplicable(i int, lens, id string, applicable []string) *Located {
+	which := "none"
+	if len(applicable) > 0 {
+		which = strings.Join(applicable, ", ")
+	}
+	return &Located{
+		Code: "lens_not_applicable",
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' does not apply to %s (applicable: %s); "+
+			"run khub review for the current lenses. Nothing was recorded", i, lens, id, which),
+		Field:    "lens",
+		Target:   lens,
+		Expected: applicable,
+	}
+}
+
+// StaleReply is `stale_reply` on `rev`: the reviewer saw a revision of the
+// content that is no longer current, so the verdict would answer a body that
+// has changed.
+func StaleReply(i int, id, saw, now string) *Located {
+	return &Located{
+		Code: "stale_reply",
+		Message: fmt.Sprintf("In verdicts[%d], %s was read at rev %s, and its content is now rev %s; "+
+			"run khub review again and answer the current body. Nothing was recorded", i, id, saw, now),
+		Field:  "rev",
+		Target: id,
+	}
+}
+
+// StaleQuestion is `stale_reply` on `q`: the lens question changed after the
+// reviewer read it, so the verdict would answer a question nobody asked.
+func StaleQuestion(i int, id, lens, saw, now string) *Located {
+	return &Located{
+		Code: "stale_reply",
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' on %s answers question %s, and the question is now %s; "+
+			"run khub review again and answer the current question. Nothing was recorded", i, lens, id, saw, now),
+		Field:  "q",
+		Target: id,
+	}
+}
+
+// DuplicateVerdict is `duplicate_verdict`: a reply that answers one lens of
+// one entity twice, so which verdict holds would depend on list order.
+func DuplicateVerdict(i, first int, id, lens string) *Located {
+	return &Located{
+		Code: "duplicate_verdict",
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' on %s is answered again (first in verdicts[%d]); "+
+			"send one verdict per lens. Nothing was recorded", i, lens, id, first),
+		Field:  "lens",
+		Target: id,
+	}
+}
+
+// InVerdict places a refusal of a verdict's id (`lookup_error`, an ambiguous
+// slug or alias) at its position in the reply. The code and fields are kept.
+func InVerdict(i int, l *Located) *Located {
+	out := *l
+	out.Message = fmt.Sprintf("In verdicts[%d]: %s. Nothing was recorded", i, l.Message)
+	return &out
+}
+
+// ReviewWriteFailed is `review_write_failed`: a write of `review --record`
+// failed, and restoring the files the batch already wrote failed too. left
+// lists the files still holding the new verdicts. A batch that restored
+// everything reports the write's own OS error instead.
+func ReviewWriteFailed(path, cause string, left []string) *Located {
+	path = filepath.ToSlash(path)
+	return &Located{
+		Code: "review_write_failed",
+		Message: fmt.Sprintf("Recording stopped: writing %s failed (%s), and these files could not be restored, "+
+			"so inspect them before retrying: %s", path, cause, strings.Join(left, ", ")),
 		Target: path,
 	}
 }

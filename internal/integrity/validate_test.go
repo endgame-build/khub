@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -99,11 +101,12 @@ func TestValidateScalarTypeChecks(t *testing.T) {
 }
 
 // TS-INT-001-U04 (REQ-INT001-03): --strict rejects an undeclared key the open
-// schema passes.
+// schema passes. An `x-` key is an OKF extension key (§4.1), which it allows.
 func TestValidateStrictRejectsUndeclared(t *testing.T) {
 	root := freshWS(t)
 	seed(t, root, "clients/initech.md", kv{"type", "client"}, kv{"name", "Initech"},
-		kv{"vibe", "high"}, kv{"created", "2026-06-01"}, kv{"updated", "2026-06-01"})
+		kv{"vibe", "high"}, kv{"x-khub-lenses", []any{om("by", "human:ana")}}, kv{"x-other", 1},
+		kv{"created", "2026-06-01"}, kv{"updated", "2026-06-01"})
 
 	if open := mustValidate(t, root, nil, false); !open.OK() {
 		t.Fatalf("the open schema rejected an extension: %v", open.Errors)
@@ -118,8 +121,8 @@ func TestValidateStrictRejectsUndeclared(t *testing.T) {
 			found = true
 		}
 	}
-	if !found {
-		t.Fatalf("no error on the undeclared `vibe`: %v", strict.Errors)
+	if !found || len(strict.Errors) != 1 {
+		t.Fatalf("want one error, on the undeclared `vibe`: %v", strict.Errors)
 	}
 }
 
@@ -253,7 +256,7 @@ func TestDirectoryAtEntityPathRefusesValidation(t *testing.T) {
 // order; a body missing one is a `body` finding on that entity.
 func TestValidateBodyStructureContract(t *testing.T) {
 	root := wsFor(t, "build-hub")
-	create(t, root, "adr", "ad-2026-01-15-x", "title", "X", "status", "proposed")
+	create(t, root, "adr", "ad-2026-01-15-x", "title", "X", "decision", "proposed")
 	// Replace the templated body with prose that satisfies no heading.
 	path := "knowledge/decisions/ad-2026-01-15-x.md"
 	front, _, _ := strings.Cut(readRaw(t, root, path), "\n---\n")
@@ -315,7 +318,7 @@ func TestIdGateThreeArms(t *testing.T) {
 	root := wsFor(t, "build-hub")
 	adr := func(slug, title string) {
 		seed(t, root, "knowledge/decisions/"+slug+".md", kv{"type", "adr"}, kv{"title", title},
-			kv{"status", "proposed"}, kv{"created", "2026-01-15"})
+			kv{"decision", "proposed"}, kv{"created", "2026-01-15"})
 	}
 	cmp := func(slug, title string) {
 		seed(t, root, "knowledge/components/"+slug+".md", kv{"type", "component"}, kv{"title", title},
@@ -374,7 +377,7 @@ func TestIdGateDeviceSlug(t *testing.T) {
 	const reason = "slug is a reserved device name on Windows — rename it with `git mv`, then fix references to it"
 	file := wsFor(t, "build-hub")
 	seed(t, file, "knowledge/decisions/con.md", kv{"type", "adr"}, kv{"title", "Con"},
-		kv{"status", "proposed"}, kv{"created", "2026-01-15"})
+		kv{"decision", "proposed"}, kv{"created", "2026-01-15"})
 	folder := wsFor(t, "firm-ops")
 	seed(t, folder, "projects/nul/_index.md", kv{"type", "project"}, kv{"title", "Nul"},
 		kv{"updated", "2026-01-15"})
@@ -389,7 +392,7 @@ func TestIdGateDeviceSlug(t *testing.T) {
 // A collection row is not a file, so a device-named slug passes the id gate.
 func TestIdGateExemptsCollectionDeviceSlug(t *testing.T) {
 	root := collectionWS(t)
-	create(t, root, "repo", "nul", "repo", "acme/nul", "status", "active")
+	create(t, root, "repo", "nul", "repo", "acme/nul")
 	if report := mustValidate(t, root, nil, false); len(report.Errors) != 0 {
 		t.Fatalf("errors = %v", report.Errors)
 	}
@@ -464,4 +467,40 @@ func writePresetDir(t *testing.T, name, doc string) string {
 		}
 	}
 	return dir
+}
+
+// validate names `khub upgrade` only for a value upgrade migrates: a retired
+// status it maps, bare `sources` entries and lens verdicts in `verified`. A typo gets the plain enum
+// error, and an object entry beside bare ones keeps its own index. A
+// date-only `stale_after` is an OKF 0.3 timestamp, so it raises nothing.
+func TestValidateNamesUpgradeOnlyForWhatItMigrates(t *testing.T) {
+	root := cleanWS(t)
+	dated := []kv{{"created", "2026-06-01"}, {"updated", "2026-06-01"}}
+	seed(t, root, "clients/legacy.md", append([]kv{{"type", "client"}, {"name", "L"}, {"status", "active"}}, dated...)...)
+	seed(t, root, "clients/typo.md", append([]kv{{"type", "client"}, {"name", "T"}, {"status", "stabel"}}, dated...)...)
+	seed(t, root, "clients/mixed.md", append([]kv{{"type", "client"}, {"name", "M"}, {"sources", []any{
+		"initech", om("resource", "https://ok.example"), om("id", "s3")}}}, dated...)...)
+	seed(t, root, "clients/expiring.md", append([]kv{{"type", "client"}, {"name", "E"}, {"stale_after", "2026-12-31"}}, dated...)...)
+	seed(t, root, "clients/soon.md", append([]kv{{"type", "client"}, {"name", "S"}, {"stale_after", "soon"}}, dated...)...)
+	seed(t, root, "clients/lensed.md", append([]kv{{"type", "client"}, {"name", "V"}, {"verified", []any{
+		om("by", "human:ana"), om("by", "agent/x", "lens", "rule"), om("by", "agent/x", "lens", "other")}}}, dated...)...)
+	var got []string
+	for _, e := range mustValidate(t, root, nil, false).Errors {
+		if e.Type == "client" {
+			got = append(got, e.Slug+" "+e.Field+": "+e.Reason)
+		}
+	}
+	pat := `(\d{4}-\d{2}-\d{2}([Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2}))?)`
+	want := []string{
+		"legacy status: 'active' is not a valid status (draft, stable, deprecated) — run `khub upgrade` to migrate a legacy status",
+		"lensed verified: verified holds lens verdicts (2) — run `khub upgrade` to move them to x-khub-lenses",
+		"mixed sources: sources holds bare entries ('initech') — run `khub upgrade` to move them to references",
+		"mixed sources: sources[2].resource is required",
+		"soon stale_after: 'soon' does not match the pattern for stale_after " + pat,
+		"typo status: 'stabel' is not a valid status (draft, stable, deprecated)",
+	}
+	sort.Strings(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("got\n%s", strings.Join(got, "\n"))
+	}
 }

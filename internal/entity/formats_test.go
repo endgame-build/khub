@@ -21,8 +21,7 @@ func addNonMDTypes(t *testing.T, ws string) {
 	op := filepath.Join(ws, ".khub", "ontology.yaml")
 	ontDoc := loadYAML(t, op)
 	ontAny, _ := ontDoc.Get("ontology")
-	entitiesAny, _ := ontAny.(*omap.Map).Get("entities")
-	entities := entitiesAny.(*omap.Map)
+	concepts := ontAny.([]any)
 	stp := filepath.Join(ws, ".khub", "storage.yaml")
 	stDoc := loadYAML(t, stp)
 	storageAny, _ := stDoc.Get("storage")
@@ -32,12 +31,7 @@ func addNonMDTypes(t *testing.T, ws string) {
 		{"jnote", "json", "jnotes"},
 		{"ynote", "yaml", "ynotes"},
 	} {
-		attrs := omap.New()
-		attrs.Set("when", kv("type", "datetime"))
-		attrs.Set("day", kv("type", "date"))
-		decl := omap.New()
-		decl.Set("attributes", attrs)
-		entities.Set(spec.name, decl)
+		concepts = append(concepts, ossieEntity(spec.name, ossieOne("when", "DateTime"), ossieOne("day", "Date")))
 
 		stDecl := omap.New()
 		stDecl.Set("layout", "file")
@@ -45,6 +39,7 @@ func addNonMDTypes(t *testing.T, ws string) {
 		stDecl.Set("path", spec.path)
 		storage.Set(spec.name, stDecl)
 	}
+	ontDoc.Set("ontology", concepts)
 	text, err := canon.DumpWide(ontDoc)
 	requireNoError(t, err)
 	writeFile(t, op, text)
@@ -65,7 +60,10 @@ func TestJSONEntityBytes(t *testing.T) {
 		"  \"type\": \"jnote\",\n" +
 		"  \"created\": \"" + today().ISO + "\",\n" +
 		"  \"updated\": \"" + today().ISO + "\",\n" +
-		"  \"draft\": false,\n" +
+		"  \"generated\": {\n" +
+		"    \"by\": \"khub\",\n" +
+		"    \"at\": \"2026-01-15T00:00:00Z\"\n" +
+		"  },\n" +
 		"  \"when\": \"2026-06-19T10:00:00\",\n" +
 		"  \"day\": \"2026-06-19\",\n" +
 		"  \"body\": \"prose\"\n" +
@@ -86,7 +84,7 @@ func TestYAMLEntityBytes(t *testing.T) {
 	want := "type: ynote\n" +
 		"created: " + today().ISO + "\n" +
 		"updated: " + today().ISO + "\n" +
-		"draft: false\n" +
+		stamped("") +
 		"when: 2026-06-19 10:00:00\n" +
 		"day: 2026-06-19\n" +
 		"body: prose\n"
@@ -121,7 +119,7 @@ func TestNonMDEditRoundTrip(t *testing.T) {
 	if got := readFile(t, res.Path); got != "type: ynote\n"+
 		"created: "+today().ISO+"\n"+
 		"updated: "+today().ISO+"\n"+
-		"draft: false\n"+
+		stamped("")+
 		"day: 2026-07-01\n"+
 		"body: prose\n" {
 		t.Fatalf("after edit:\n%s", got)

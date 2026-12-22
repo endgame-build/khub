@@ -1,0 +1,1 @@
+{"error": {"code": "invalid_reply", "message": "The reply is not {\"verdicts\": [{\"id\", \"lens\", \"rev\", \"q\", \"verdict\", \"note\"}]}: verdicts[0].q is missing or not a non-empty string; nothing was recorded"}}

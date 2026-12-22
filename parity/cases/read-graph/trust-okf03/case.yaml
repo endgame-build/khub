@@ -1,0 +1,21 @@
+# OKF 0.3 §5.3 and §7, on concepts another tool wrote (no `rev`). A review
+# counts only when its `at` is at or after `generated.at`: an older one saw
+# other content, reads as no review, and is listed in
+# `superseded_verifications` with reason `generated` (informational). A
+# review at the same instant counts. Any `<scheme>:<id>` is an actor, and
+# every scheme but `human:` is non-human, so a `team:` review makes the tier
+# machine, raises no validate gap, and `verify --by team:…` is accepted.
+# Human mode, so the text `check` prints its own sentence for the reason.
+mode: human
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: requirement\ntitle: Stale review\nkind: functional\ncreated: 2026-01-10\nupdated: 2026-01-12\ngenerated: {by: reference_agent/x, at: "2026-01-12T00:00:00Z"}\nverified: {by: "human:ext", at: "2026-01-10T00:00:00Z"}\n---\nBody.\n' > knowledge/requirements/req-stale-review.md
+    printf -- '---\ntype: requirement\ntitle: Team review\nkind: functional\ncreated: 2026-01-10\nupdated: 2026-01-12\ngenerated: {by: reference_agent/x, at: "2026-01-12T00:00:00Z"}\nverified:\n- {by: "team:finance-fpa", at: "2026-01-13T09:00:00Z"}\n---\nBody.\n' > knowledge/requirements/req-team-review.md
+    printf -- '---\ntype: requirement\ntitle: Same instant\nkind: functional\ncreated: 2026-01-10\nupdated: 2026-01-12\ngenerated: {by: reference_agent/x, at: "2026-01-12T00:00:00Z"}\nverified:\n- {by: "human:ext", at: "2026-01-12T01:00:00+01:00"}\n---\nBody.\n' > knowledge/requirements/req-same-instant.md
+- argv: ["query", "--type", "requirement", "--format", "json"]
+- argv: ["check", "--format", "json"]
+- argv: ["check"]
+- argv: ["validate", "requirement/req-team-review", "--format", "json"]
+- argv: ["verify", "req-stale-review", "--by", "team:qa", "--format", "json"]
+- argv: ["query", "--type", "requirement", "--format", "json"]

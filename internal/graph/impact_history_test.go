@@ -284,24 +284,24 @@ func TestHistoryCyclicChainTerminates(t *testing.T) {
 
 // --- walk entries / _require_predicate ---------------------------------------
 
-// walk_history's default `supersedes` is absent on firm-ops — a located error,
-// not a silent one-node chain.
+// A predicate the schema does not declare is a located error, not a silent
+// one-node chain. (The default `supersedes` is a base relation, on every type.)
 func TestWalkHistoryUnknownPredicate(t *testing.T) {
 	ws := nws(t)
-	_, err := WalkHistory(ws, "initech", "supersedes", nil)
+	_, err := WalkHistory(ws, "initech", "succeeds", nil)
 	var located *errs.Located
 	ok := errors.As(err, &located)
 	if !ok || located.Code != "unknown_predicate" {
 		t.Fatalf("want unknown_predicate, got %#v", err)
 	}
-	if located.Relation != "supersedes" {
+	if located.Relation != "succeeds" {
 		t.Fatalf("want the predicate located, got %q", located.Relation)
 	}
-	if !strings.HasPrefix(located.Message, "No predicate 'supersedes' in the schema. Declared predicates: ") {
+	if !strings.HasPrefix(located.Message, "No predicate 'succeeds' in the schema. Declared predicates: ") {
 		t.Fatalf("message drift: %q", located.Message)
 	}
 	// The declared list is sorted, comma-space joined.
-	tail := strings.TrimPrefix(located.Message, "No predicate 'supersedes' in the schema. Declared predicates: ")
+	tail := strings.TrimPrefix(located.Message, "No predicate 'succeeds' in the schema. Declared predicates: ")
 	parts := strings.Split(tail, ", ")
 	if !sort.StringsAreSorted(parts) {
 		t.Fatalf("declared predicates must be sorted: %v", parts)
@@ -419,5 +419,45 @@ func TestCyclesOverPredicate(t *testing.T) {
 	}
 	if len(Cycles(g, "related")) != 0 {
 		t.Fatal("no `related` cycles exist")
+	}
+}
+
+// query --under: the nodes that reach the anchor over the predicate, with hop
+// counts, never the anchor itself — even when a cycle leads back to it.
+func TestUnderReachesAnchorTransitively(t *testing.T) {
+	idx := buildIdx(t, impactWS(t))
+	g := BuildGraph(idx)
+	got := Under(g, index.Node{Type: "client", Slug: "node-c"}, "depends_on")
+	want := map[string]int{"node-b": 1, "node-a": 2}
+	if len(got) != len(want) {
+		t.Fatalf("want %v, got %v", want, got)
+	}
+	for n, d := range got {
+		if want[n.Slug] != d {
+			t.Fatalf("want %v, got %v", want, got)
+		}
+	}
+	cyc := Under(g, index.Node{Type: "client", Slug: "node-x"}, "depends_on")
+	if _, self := cyc[index.Node{Type: "client", Slug: "node-x"}]; self || len(cyc) != 2 {
+		t.Fatalf("a cycle must not put the anchor under itself; got %v", cyc)
+	}
+	if leaf := Under(g, index.Node{Type: "client", Slug: "node-a"}, "depends_on"); len(leaf) != 0 {
+		t.Fatalf("nothing reaches node-a; got %v", leaf)
+	}
+}
+
+// UnderInverse walks the stored edges forward from the anchor, only through
+// the pairs the caller says declare the inverse.
+func TestUnderInverseWalksDeclaringEdgesForward(t *testing.T) {
+	g := BuildGraph(buildIdx(t, impactWS(t)))
+	all := UnderInverse(g, index.Node{Type: "client", Slug: "node-a"},
+		func(sourceType, predicate string) bool { return sourceType == "client" && predicate == "depends_on" })
+	if len(all) != 2 || all[index.Node{Type: "client", Slug: "node-c"}] != 2 {
+		t.Fatalf("want node-b at 1 and node-c at 2, got %v", all)
+	}
+	none := UnderInverse(g, index.Node{Type: "client", Slug: "node-a"},
+		func(sourceType, predicate string) bool { return sourceType == "person" })
+	if len(none) != 0 {
+		t.Fatalf("no declaring pair, no scope; got %v", none)
 	}
 }

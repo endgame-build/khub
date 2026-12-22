@@ -58,7 +58,7 @@ ontology:
       attributes:
         title:
           required: true
-        status:
+        decision:
           enum:
           - proposed
           - accepted
@@ -77,7 +77,7 @@ ontology:
       attributes:
         title:
           required: true
-        status:
+        decision:
           enum:
           - proposed
           - accepted
@@ -217,7 +217,7 @@ ontology:
           type: text
           required: true
           pattern: ^[a-z0-9._-]+/[a-z0-9._-]+$
-        status:
+        state:
           enum:
           - active
           - archived
@@ -233,7 +233,7 @@ ontology:
           - events
           - data
           required: true
-        status:
+        stage:
           enum:
           - proposed
           - active
@@ -266,11 +266,11 @@ ontology:
         component:
           to: component
     feature-spec:
-      when: work is proposed, started, finished, or dropped — record at proposed, then edit `status`
+      when: work is proposed, started, finished, or dropped — record at proposed, then edit `progress`
       attributes:
         title:
           required: true
-        status:
+        progress:
           enum:
           - planned
           - active
@@ -302,7 +302,7 @@ ontology:
       attributes:
         title:
           required: true
-        status:
+        progress:
           enum:
           - planned
           - active

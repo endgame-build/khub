@@ -10,7 +10,7 @@
   - alpha
   - beta
   repo: org/name
-  status: active
+  state: active
   x_note: café — ß straße
   body: "Body line one.\n\nSecond — paragraph 0.\n"
 002-caf-stra-e:
@@ -25,7 +25,7 @@
   - alpha
   - beta
   repo: org/name
-  status: archived
+  state: archived
   x_note: "a: colon and # hash and 'quote'"
 003-a-colon-and-hash-and-quote:
   created: 2026-01-15
@@ -39,6 +39,6 @@
   - alpha
   - beta
   repo: org/name
-  status: active
+  state: active
   x_note: 'word word word word word word word word word word word word word word word
     word word word word word word word word word word word word word word word '

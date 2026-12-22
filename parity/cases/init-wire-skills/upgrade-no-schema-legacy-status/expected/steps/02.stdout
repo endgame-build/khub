@@ -1,0 +1,1 @@
+{"error": {"code": "schema_error", "message": "Type 'api' redeclares status with 'proposed', 'active', outside the lifecycle values draft, stable, deprecated. Run `khub upgrade --no-schema`, which renames the type's attribute to `state` and moves each value there, or rename it in the ontology yourself first to choose the name", "field": "status"}}

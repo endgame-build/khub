@@ -1,0 +1,2 @@
+storage:
+  note: { layout: file, path: notes }

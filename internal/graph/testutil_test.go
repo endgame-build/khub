@@ -13,6 +13,7 @@ import (
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -57,7 +58,7 @@ func wsFromSchema(t *testing.T, presetYAML string) string {
 	mkdirAll(t, khub)
 	// The doc carries its layer blocks directly (one file, three blocks); the
 	// base arrives embedded via LoadSchema, exactly as in a live workspace.
-	writeFile(t, filepath.Join(khub, "ontology.yaml"), presetYAML)
+	introspecttest.WriteSchema(t, khub, presetYAML)
 	writeConfig(t, khub, "fixture", "0.0.0")
 	return root
 }

@@ -40,7 +40,7 @@ func qws(t *testing.T) string {
 		{"active", true}, {"team", []any{"noor"}},
 	}, recent...)...)
 	seed(t, ws, "projects/no-owner/_index.md", append([]kv{
-		{"type", "project"}, {"client", "initech"}, {"draft", true},
+		{"type", "project"}, {"client", "initech"}, {"status", "draft"},
 	}, recent...)...)
 	// an orphan (no edges) and a stale (old, but edged) client for the flag filters
 	seed(t, ws, "clients/orphan-client.md", append([]kv{{"type", "client"}, {"name", "Orphan"}}, recent...)...)
@@ -190,7 +190,9 @@ func TestQueryTagMatchesMembership(t *testing.T) {
 	}
 }
 
-// A many-valued relation matches on membership; a bool matches case-insensitively.
+// A many-valued relation matches on membership; a bool matches
+// case-insensitively; an unwritten attribute matches its schema default
+// (`active` defaults true, so no-owner, which never wrote it, is active).
 func TestQueryMatchesListAndBoolFields(t *testing.T) {
 	ws := qws(t)
 	team := mustQuery(t, ws, Filters{Type: ptr("project"), Fields: fields("team", "noor")})
@@ -198,13 +200,42 @@ func TestQueryMatchesListAndBoolFields(t *testing.T) {
 		t.Fatalf("got %v", slugs(team))
 	}
 	active := mustQuery(t, ws, Filters{Type: ptr("project"), Fields: fields("active", "true")})
-	if !eq(slugs(active), []string{"has-owner"}) {
+	if !eq(slugs(active), []string{"has-owner", "no-owner"}) {
 		t.Fatalf("got %v", slugs(active))
 	}
 	// YAML True renders "True"; the compare lowercases both sides.
 	upper := mustQuery(t, ws, Filters{Type: ptr("project"), Fields: fields("active", "TRUE")})
-	if !eq(slugs(upper), []string{"has-owner"}) {
+	if !eq(slugs(upper), []string{"has-owner", "no-owner"}) {
 		t.Fatalf("got %v", slugs(upper))
+	}
+}
+
+// A plain `no` is text and matches as written. In a `bool` attribute a word
+// YAML 1.2 loads as text still filters as the boolean it stands for.
+func TestQueryReadsPlainWordsByYAML12(t *testing.T) {
+	ws := qws(t)
+	for rel, text := range map[string]string{
+		"clients/plain.md":         "---\ntype: client\nname: Plain\nindustry: no\n---\n",
+		"clients/octal.md":         "---\ntype: client\nname: Octal\nindustry: 0777\n---\n",
+		"projects/off/_index.md":   "---\ntype: project\nactive: off\n---\n",
+		"projects/quote/_index.md": "---\ntype: project\nactive: 'no'\n---\n",
+	} {
+		seedRaw(t, ws, rel, text)
+	}
+	for _, c := range []struct {
+		typ, field, wanted string
+		want               []string
+	}{
+		{"client", "industry", "no", []string{"plain"}},
+		{"client", "industry", "false", []string{}},
+		{"client", "industry", "777", []string{"octal"}},
+		{"project", "active", "false", []string{"off", "quote"}},
+		{"project", "active", "off", []string{"off"}},
+	} {
+		got := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr(c.typ), Fields: fields(c.field, c.wanted)}))
+		if !eq(got, c.want) {
+			t.Errorf("%s %s=%s: got %v, want %v", c.typ, c.field, c.wanted, got, c.want)
+		}
 	}
 }
 
@@ -275,6 +306,24 @@ func TestQueryLimit(t *testing.T) {
 	}
 }
 
+// QueryCounted counts every match before --limit cuts the set, so a caller
+// can tell a capped result from a complete one (`query --receipt`).
+func TestQueryCountedCountsBeforeLimit(t *testing.T) {
+	ws := qws(t)
+	for _, tc := range []struct {
+		limit       *int
+		total, kept int
+	}{{nil, 3, 3}, {ptr(2), 3, 2}, {ptr(5), 3, 3}, {ptr(0), 3, 0}, {ptr(-1), 3, 2}} {
+		got, total, err := QueryCounted(ws, Filters{Type: ptr("opportunity"), Limit: tc.limit}, now)
+		if err != nil {
+			t.Fatalf("QueryCounted: %v", err)
+		}
+		if total != tc.total || len(got) != tc.kept {
+			t.Errorf("limit %v: total %d kept %d, want %d and %d", tc.limit, total, len(got), tc.total, tc.kept)
+		}
+	}
+}
+
 // Results are ordered by the (type, slug) tuple compare, never a joined string.
 func TestQueryOrderIsTupleCompare(t *testing.T) {
 	got := mustQuery(t, qws(t), Filters{})
@@ -315,7 +364,7 @@ ontology:
   entities:
     adr:
       attributes:
-        status: { enum: [proposed, accepted, rejected] }
+        decision: { enum: [proposed, accepted, rejected] }
       relations:
         supersedes: { to: adr, inverse: superseded, acyclic: true }
     repo: {}
@@ -327,10 +376,10 @@ storage:
 func inverseWS(t *testing.T) string {
 	t.Helper()
 	ws := wsFromSchema(t, inversePreset)
-	seed(t, ws, "adrs/first.md", kv{"type", "adr"}, kv{"title", "First"}, kv{"status", "rejected"})
+	seed(t, ws, "adrs/first.md", kv{"type", "adr"}, kv{"title", "First"}, kv{"decision", "rejected"})
 	seed(t, ws, "adrs/second.md",
-		kv{"type", "adr"}, kv{"title", "Second"}, kv{"status", "accepted"}, kv{"supersedes", "first"})
-	seed(t, ws, "adrs/live.md", kv{"type", "adr"}, kv{"title", "Live"}, kv{"status", "accepted"})
+		kv{"type", "adr"}, kv{"title", "Second"}, kv{"decision", "accepted"}, kv{"supersedes", "first"})
+	seed(t, ws, "adrs/live.md", kv{"type", "adr"}, kv{"title", "Live"}, kv{"decision", "accepted"})
 	return ws
 }
 
@@ -408,14 +457,111 @@ func TestMissingSkipsTypesThatCannotCarryTheName(t *testing.T) {
 // absent, null, or empty counts as a gap.
 func TestHasAndMissingOverAnAttribute(t *testing.T) {
 	ws := inverseWS(t)
-	seed(t, ws, "adrs/blank.md", kv{"type", "adr"}, kv{"title", "Blank"}, kv{"status", ""})
-	seed(t, ws, "adrs/nullish.md", kv{"type", "adr"}, kv{"title", "Nullish"}, kv{"status", nil})
-	has := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("adr"), Has: ptr("status")}))
+	seed(t, ws, "adrs/blank.md", kv{"type", "adr"}, kv{"title", "Blank"}, kv{"decision", ""})
+	seed(t, ws, "adrs/nullish.md", kv{"type", "adr"}, kv{"title", "Nullish"}, kv{"decision", nil})
+	has := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("adr"), Has: ptr("decision")}))
 	if !eq(has, []string{"first", "live", "second"}) {
 		t.Fatalf("got %v", has)
 	}
-	missing := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("adr"), Missing: ptr("status")}))
+	missing := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("adr"), Missing: ptr("decision")}))
 	if !eq(missing, []string{"blank", "nullish"}) {
 		t.Fatalf("got %v", missing)
+	}
+}
+
+// A legacy `draft: true` with no lifecycle status reads as draft everywhere
+// query looks: `--draft`, and `--status draft` rather than the stable default.
+func TestQueryReadsTheEffectiveStatus(t *testing.T) {
+	ws := freshWS(t)
+	recent := []kv{{"created", date("2026-06-01")}}
+	seed(t, ws, "clients/legacy.md", append([]kv{{"type", "client"}, {"name", "Legacy"}, {"draft", true}}, recent...)...)
+	seed(t, ws, "clients/retired.md", append([]kv{
+		{"type", "client"}, {"name", "Retired"}, {"status", "rejected"}, {"draft", true}}, recent...)...)
+	seed(t, ws, "clients/plain.md", append([]kv{{"type", "client"}, {"name", "Plain"}}, recent...)...)
+	client := ptr("client")
+	for _, c := range []struct {
+		f    Filters
+		want []string
+	}{
+		{Filters{Type: client, Fields: fields("status", "draft")}, []string{"legacy", "retired"}},
+		{Filters{Type: client, Fields: fields("status", "stable")}, []string{"plain"}},
+		{Filters{Type: client, DraftOnly: true}, []string{"legacy", "retired"}},
+	} {
+		if got := sortedSlugs(mustQuery(t, ws, c.f)); !eq(got, c.want) {
+			t.Fatalf("%+v: got %v, want %v", c.f, got, c.want)
+		}
+	}
+}
+
+// --- --under / --via containment scope ---------------------------------------
+
+// A parent-stored hierarchy: folders list their children. `parent` is the
+// declared inverse of folder.children only; doc.children declares none.
+const treePreset = `
+version: "0.1.0"
+ontology:
+  entities:
+    folder:
+      relations:
+        children: { to: [folder, doc], many: true, inverse: parent }
+    doc:
+      relations:
+        children: { to: doc, many: true }
+storage:
+  folder: { layout: file, path: folders }
+  doc:    { layout: file, path: docs }
+`
+
+func treeWS(t *testing.T) string {
+	t.Helper()
+	ws := wsFromSchema(t, treePreset)
+	seed(t, ws, "folders/root.md", kv{"type", "folder"}, kv{"title", "Root"}, kv{"children", []any{"sub", "readme"}})
+	seed(t, ws, "folders/sub.md", kv{"type", "folder"}, kv{"title", "Sub"}, kv{"children", []any{"spec"}})
+	seed(t, ws, "docs/readme.md", kv{"type", "doc"}, kv{"title", "Readme"})
+	seed(t, ws, "docs/spec.md", kv{"type", "doc"}, kv{"title", "Spec"}, kv{"children", []any{"annex"}})
+	seed(t, ws, "docs/annex.md", kv{"type", "doc"}, kv{"title", "Annex"})
+	return ws
+}
+
+// A stored predicate walks from the entity up to the anchor: over `children`,
+// the entities under `spec` are the ones whose children reach it.
+func TestUnderStoredPredicateWalksUpward(t *testing.T) {
+	got := sortedSlugs(mustQuery(t, treeWS(t), Filters{Under: ptr("spec"), Via: ptr("children")}))
+	if !eq(got, []string{"root", "sub"}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// A declared inverse walks the parent-stored edges down from the anchor, and
+// only the (source type, predicate) pairs that declare it: doc.children has no
+// `parent` inverse, so annex is not under root.
+func TestUnderDeclaredInverseWalksDownward(t *testing.T) {
+	ws := treeWS(t)
+	got := sortedSlugs(mustQuery(t, ws, Filters{Under: ptr("root"), Via: ptr("parent")}))
+	if !eq(got, []string{"readme", "spec", "sub"}) {
+		t.Fatalf("got %v", got)
+	}
+	docs := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("doc"), Under: ptr("root"), Via: ptr("parent")}))
+	if !eq(docs, []string{"readme", "spec"}) {
+		t.Fatalf("got %v", docs)
+	}
+}
+
+// Half a pair is refused rather than ignored, and an unknown --via lists the
+// declared inverses beside the stored predicates.
+func TestUnderRefusals(t *testing.T) {
+	ws := treeWS(t)
+	for _, f := range []Filters{{Under: ptr("root")}, {Via: ptr("parent")}} {
+		_, err := Query(ws, f, now)
+		var located *errs.Located
+		if !errors.As(err, &located) || located.Code != "filter_error" {
+			t.Fatalf("half pair %+v: want filter_error, got %#v", f, err)
+		}
+	}
+	_, err := Query(ws, Filters{Under: ptr("root"), Via: ptr("bogus")}, now)
+	var located *errs.Located
+	if !errors.As(err, &located) || located.Code != "unknown_predicate" ||
+		!strings.Contains(located.Message, "parent") {
+		t.Fatalf("want unknown_predicate listing the inverse, got %#v", err)
 	}
 }

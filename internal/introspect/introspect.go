@@ -69,9 +69,42 @@ func LayerFiles(root string) ([]string, error) {
 // so policy/storage without it is a half-workspace, not an empty one — quietly
 // resolving it to zero types would make every gate pass over a corpus the
 // schema no longer sees. A workspace with none of the three files gets the
-// ordinary schema_error naming ontology.yaml. There is no other layout: khub
-// supports no backward compatibility, so nothing else is detected or advised.
+// ordinary schema_error naming ontology.yaml. The three files are the one
+// layout. The ontology in them is an Ossie document. One still in khub's own
+// vocabulary is refused (schema_needs_upgrade), also when it redeclares
+// `status` outside the lifecycle rules, since upgrade renames that attribute;
+// only upgrade and init read it, through LoadSchemaAnyVocabulary.
 func LoadSchemaLayers(root string) (*schema.ResolvedSchema, []string, error) {
+	resolved, layers, err := loadSchemaLayers(root)
+	if (err == nil && resolved.KhubVocabulary) || (errs.IsStatusRedeclared(err) && inKhubVocabulary(root)) {
+		return nil, nil, errs.SchemaNeedsUpgrade(".khub/" + presets.OntologyFile)
+	}
+	return resolved, layers, err
+}
+
+// inKhubVocabulary reports whether the workspace ontology parses as a
+// document in khub's own vocabulary. A file that is missing or does not parse
+// is not.
+func inKhubVocabulary(root string) bool {
+	path := filepath.Join(root, ".khub", presets.OntologyFile)
+	raw, err := fsio.ReadFile(root, path)
+	if err != nil {
+		return false
+	}
+	doc, err := schema.ParseDoc(".khub/"+presets.OntologyFile, string(raw))
+	return err == nil && schema.InKhubVocabulary(doc)
+}
+
+// LoadSchemaAnyVocabulary is LoadSchema that also reads an ontology in khub's
+// own vocabulary. `khub upgrade` reads it to convert it, and `khub init`
+// reads it to repair a workspace before the upgrade, as when its config.yaml
+// is gone.
+func LoadSchemaAnyVocabulary(root string) (*schema.ResolvedSchema, error) {
+	resolved, _, err := loadSchemaLayers(root)
+	return resolved, err
+}
+
+func loadSchemaLayers(root string) (*schema.ResolvedSchema, []string, error) {
 	layers, err := LayerFiles(root)
 	if err != nil {
 		return nil, nil, err
@@ -137,6 +170,9 @@ var embeddedBase = sync.OnceValues(func() (*omap.Map, error) {
 	return schema.ParseDoc(presets.CorePath, string(raw))
 })
 
+// EmbeddedBase returns the base block document khub ships in the binary.
+func EmbeddedBase() (*omap.Map, error) { return embeddedBase() }
+
 // TypesList returns the declared type names in declaration order.
 func TypesList(resolved *schema.ResolvedSchema) []string { return resolved.Types.Keys() }
 
@@ -183,7 +219,32 @@ func SchemaView(resolved *schema.ResolvedSchema, provenance *omap.Map) *omap.Map
 		types = append(types, typeView(resolved, rtype))
 	}
 	out.Set("types", types)
+	if rows := UnevaluatedView(resolved); len(rows) > 0 {
+		out.Set("unevaluated", rows)
+	}
 	return out
+}
+
+// UnevaluatedView renders what an Ossie ontology carries that khub keeps as
+// written and does not act on, in document order. A construct on the document
+// has a null concept, and one on a concept has a null relationship.
+func UnevaluatedView(resolved *schema.ResolvedSchema) []any {
+	orNull := func(s string) any {
+		if s == "" {
+			return nil
+		}
+		return s
+	}
+	rows := make([]any, 0, len(resolved.Unevaluated))
+	for _, u := range resolved.Unevaluated {
+		row := omap.New()
+		row.Set("concept", orNull(u.Concept))
+		row.Set("relationship", orNull(u.Relationship))
+		row.Set("rule", u.Rule)
+		row.Set("reason", u.Reason)
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // EdgesView renders the relation vocabulary: one row per DISTINCT declaration.
@@ -211,7 +272,7 @@ func EdgesView(resolved *schema.ResolvedSchema) []any {
 	for _, tname := range resolved.Types.Keys() {
 		rtype, _ := resolved.Types.Get(tname)
 		for _, p := range rtype.Relations.Keys() {
-			if resolved.BaseRelations.Has(p) {
+			if resolved.Inherited(tname, p) {
 				continue
 			}
 			rel, _ := rtype.Relations.Get(p)
@@ -335,6 +396,14 @@ func typeView(resolved *schema.ResolvedSchema, rtype *schema.ResolvedType) *omap
 	v.Set("id_shape", nullIfEmpty(rtype.IDShape()))
 	v.Set("required", rtype.Required)
 	v.Set("orphan", rtype.Orphan)
+	// Only when declared, like `path_refs`: a schema with no retention rule
+	// reads exactly as it did before the policy key existed.
+	if r := rtype.Retention; r != nil {
+		rv := omap.New()
+		rv.Set("days", r.Days)
+		rv.Set("no_outbound", r.NoOutbound)
+		v.Set("retention", rv)
+	}
 	v.Set("when", strPtr(rtype.When))
 	fields := []any{}
 	for _, name := range rtype.Attributes.Keys() {
@@ -377,6 +446,21 @@ func attrView(a *schema.ResolvedAttribute) *omap.Map {
 	}
 	f.Set("pattern", strPtr(a.Pattern))
 	f.Set("default", a.Default)
+	// Only when declared, so a schema that nests nothing renders (and
+	// snapshots) exactly as before. An element is anonymous: it has no name.
+	if a.Fields != nil {
+		fields := []any{}
+		for _, name := range a.Fields.Keys() {
+			sub, _ := a.Fields.Get(name)
+			fields = append(fields, attrView(sub))
+		}
+		f.Set("fields", fields)
+	}
+	if a.Items != nil {
+		items := attrView(a.Items)
+		items.Delete("name")
+		f.Set("items", items)
+	}
 	return f
 }
 

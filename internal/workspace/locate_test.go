@@ -108,12 +108,18 @@ func TestProvenanceMissingKeysReadEmpty(t *testing.T) {
 	}
 }
 
-func TestProvenanceMissingConfigErrors(t *testing.T) {
-	// Python raises FileNotFoundError; here the *os.PathError reaches the
-	// CLI's os_error boundary.
-	_, err := Provenance(t.TempDir())
-	if err == nil || !os.IsNotExist(err) {
-		t.Fatalf("want not-exist error, got %v", err)
+// A missing config.yaml is the located config_missing refusal, for every
+// reader of it.
+func TestMissingConfigIsConfigMissing(t *testing.T) {
+	root := t.TempDir()
+	_, perr := Provenance(root)
+	_, serr := StaleDays(root)
+	_, xerr := PresetSource(root)
+	for _, err := range []error{perr, serr, xerr} {
+		var le *errs.Located
+		if !errors.As(err, &le) || le.Code != "config_missing" {
+			t.Fatalf("want config_missing, got %v", err)
+		}
 	}
 }
 
@@ -150,5 +156,25 @@ func TestStaleDaysRejectsNonNumericString(t *testing.T) {
 	writeConfig(t, root, "defaults:\n  stale_days: soon\n")
 	if _, err := StaleDays(root); err == nil {
 		t.Fatal("want error for non-numeric stale_days, got nil")
+	}
+}
+
+// The name is the one init recorded; a config without one, or no config at
+// all, reads as the directory's name, init's own default.
+func TestName(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "acme-hub")
+	if err := os.MkdirAll(filepath.Join(root, ".khub"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Name(root); err != nil || got != "acme-hub" {
+		t.Errorf("Name without a config = %q, %v", got, err)
+	}
+	writeConfig(t, root, "preset: build-hub\nname: Acme\n")
+	if got, err := Name(root); err != nil || got != "Acme" {
+		t.Errorf("Name = %q, %v", got, err)
+	}
+	writeConfig(t, root, "preset: build-hub\n")
+	if got, err := Name(root); err != nil || got != "acme-hub" {
+		t.Errorf("Name without one = %q, %v", got, err)
 	}
 }

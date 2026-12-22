@@ -117,8 +117,11 @@ func TestFlattenWritesOneSchema(t *testing.T) {
 	if strings.Contains(text, "base:") {
 		t.Error("the base block was copied into the workspace")
 	}
-	if !strings.Contains(text, "    note:\n") {
+	if !strings.Contains(text, "- concept: note\n") {
 		t.Error("no preset entity")
+	}
+	if !strings.HasPrefix(text, "# khub-preset: note@9.9.9\nversion: 0.3.0.dev0\nname: note\n") {
+		t.Errorf("a preset in khub's vocabulary did not land as an Ossie ontology:\n%s", text)
 	}
 	if !strings.Contains(readFile(t, filepath.Join(ws, ".khub", "storage.yaml")), "note:") {
 		t.Error("no storage decl")
@@ -808,7 +811,7 @@ func TestGoldenEmptyPresetWritesNothing(t *testing.T) {
 func presetVersion(preset string) string {
 	switch presets.Canonical(preset, presets.Embedded()) {
 	case "build-hub":
-		return "0.6.0"
+		return "0.7.0"
 	case "firm-ops":
 		return "0.3.0"
 	}

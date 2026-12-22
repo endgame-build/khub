@@ -1,1 +1,1 @@
-{"error": {"code": "invalid_schema", "message": "Invalid pattern at ontology.entities.repo.attributes.repo: error parsing regexp: invalid or unsupported Perl syntax: `(?=`"}}
+{"error": {"code": "invalid_schema", "message": "Invalid schema at ontology.RepoRepo.requires.0: Value error, invalid pattern: error parsing regexp: invalid or unsupported Perl syntax: `(?=`"}}
