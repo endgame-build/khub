@@ -3,5 +3,7 @@
 # init-wire-skills/upgrade-locked walks the unlock path.
 steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
-- sh: "printf '    ritual:\\n      when: a team ritual is set up\\n' >> .khub/ontology.yaml && printf '  ritual: { locked: true }\\n' >> .khub/policy.yaml"
+- sh: |
+    printf -- '- concept: ritual\n  type: EntityType\n  annotations:\n    khub:\n      when: a team ritual is set up\n' >> .khub/ontology.yaml
+    printf '  ritual: { locked: true }\n' >> .khub/policy.yaml
 - argv: ["upgrade", "--format", "json"]

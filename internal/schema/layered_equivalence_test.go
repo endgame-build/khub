@@ -32,7 +32,7 @@ ontology:
         depends_on: { to: domain, many: true, acyclic: true }
     adr:
       attributes:
-        status: { enum: [proposed, accepted], required: true }
+        decision: { enum: [proposed, accepted], required: true }
         seq:    { type: number, default: 1 }
         slugish: { type: text, pattern: '^[a-z]+$' }
       relations:
@@ -58,7 +58,7 @@ storage:
   adr:
     layout: folder
     path: knowledge/decisions
-    id_prefix: { by: status, map: { proposed: prop, accepted: acc } }
+    id_prefix: { by: decision, map: { proposed: prop, accepted: acc } }
     id_date: true
   repo:   { layout: collection, path: knowledge/repos.yaml }
   prd:    { layout: singleton,  path: knowledge/prd.md }

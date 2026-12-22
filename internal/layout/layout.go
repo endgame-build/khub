@@ -1088,7 +1088,7 @@ func checkFindings(r *integrity.CheckReport) []string {
 	}
 	if r.StaleGate {
 		for _, s := range r.Expired {
-			add("expired", s)
+			add("expired", s.ID)
 		}
 	}
 	for _, f := range r.BelowGate() {

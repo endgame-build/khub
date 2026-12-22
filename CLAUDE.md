@@ -4,11 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What khub is
 
-Schema-bound, agent-facing context management. Entities live in git as Markdown
-(YAML frontmatter + body), as `.json`/`.yaml` documents, or as rows of a
-single-file collection. A khub schema (authored in khub's own vocabulary) is the
-contract; the core packages do schema-validated CRUD and graph queries; the CLI
-is a thin adapter over them.
+An Open Knowledge Format (OKF) implementation that adds an ontology, a knowledge
+graph and an integrity gate to plain files in git. Its primary user is an AI
+agent. Entities live in git as Markdown (YAML frontmatter + body), as
+`.json`/`.yaml` documents, or as rows of a single-file collection.
+A khub schema (an Apache Ossie ontology plus khub's own policy and storage
+files) is the contract; the core packages do schema-validated CRUD and graph
+queries; the CLI is a thin adapter over them.
 
 khub is a single static Go binary. It was a Python package through 0.18.0; that
 implementation was retired at the Go cutover and is recoverable from git history.
@@ -93,12 +95,20 @@ thin, schema-introspecting adapter with zero per-type code.**
 1. **Truth** — Markdown + YAML frontmatter in git. One entity = one file (or one
    collection row). No database is ever the source of truth.
 2. **Ontology** — `internal/schema/resolve.go` merges the three authored layers
-   (`.khub/ontology.yaml` — the domain; `policy.yaml` — workspace gates;
+   (`.khub/ontology.yaml` — the domain, an Apache Ossie ontology;
+   `policy.yaml` — workspace gates;
    `storage.yaml` — layouts/paths/prefixes/templates) with the base block
    EMBEDDED in the binary (`presets/core/ontology.yaml`, never copied into a
    workspace; an authored `ontology.base` is rejected — a type overrides a base
    attribute by redeclaring it) into a `ResolvedSchema`
-   (`internal/schema/model.go`). Layers merge on top-level key, not filename.
+   (`internal/schema/model.go`). `policy` and `storage` merge on top-level key,
+   not filename. `ossie_read.go` reads the Ossie ontology and `vocab.go` reads
+   khub's own vocabulary, which the embedded base and a workspace not yet
+   upgraded are written in. Both produce the same declarations, and
+   `ossie_write.go` translates the second into the first for `init` and
+   `upgrade`. A workspace in khub's own vocabulary is read only by `upgrade` and
+   `init` (`introspect.LoadSchemaAnyVocabulary`); every other command refuses
+   it.
 3. **Core** — the write verbs (`internal/entity/`), integrity
    (`internal/integrity/{validate,check}.go`), graph walks (`internal/graph/`),
    query/search (`internal/query/`, `internal/search/`), git-derived history
@@ -140,8 +150,9 @@ comes back, with zero per-type code and no logic of its own. See
   (not `status: draft`) subgraph: required-completeness, orphans, dangling edges,
   strays, cycles. Don't collapse them.
 - **`status: draft` is a manual publish flag**, never derived from completeness.
-  An absent status reads as `stable` and is never written; read rows keep a
-  derived `draft` flag. No verb auto-promotes/demotes.
+  An absent status reads as `stable` and is never written; a value outside
+  `draft | stable | deprecated` reads as unpublished (OKF 0.3); read rows keep
+  a derived `draft` flag. No verb auto-promotes/demotes.
 - **Capture is never blocked.** Referential integrity hard-fails on write; a
   missing required field just leaves the entity incomplete for `check` to report.
 - **Writes are workspace-serialized and atomic.** One stable
@@ -163,7 +174,8 @@ resolution split. This is a property of **khub's file format**, not a leftover o
 the Python implementation: entities must stay diff-stable for git and readable by
 anything else that touches them. It deviates where ruamel would corrupt a value:
 a plain scalar never breaks after a run of spaces, a simple key never wraps,
-and a value holding NEL, LS or PS is double-quoted rather than single-quoted.
+a value holding NEL, LS or PS is double-quoted rather than single-quoted, and
+a string YAML 1.1 reads as another type (`yes`, `1:30`) is quoted.
 
 `parity/yamlgate` is the standing regression for it (`go run ./parity/yamlgate
 parity/corpus`), and `parity/tools/gen_*_cases.py` regenerate its corpora.
@@ -174,9 +186,11 @@ See `.claude/rules/yaml.md`.
 `presets/core/ontology.yaml` (the `base` block — embedded, supplied to every
 resolve, never copied into a workspace) + one preset DIRECTORY per domain
 (`<preset>/{ontology,policy,storage}.yaml` + optional
-`<preset>/templates/*.yaml` body templates). `khub init` copies a preset's three
-layer files into an engagement's `.khub/` and the templates to
-`.khub/templates/`. The tree is embedded into the binary by `embed.go` at the
+`<preset>/templates/*.yaml` body templates). A preset's `ontology.yaml` is an
+Ossie ontology. `parity/corpus/legacy-presets/` keeps each shipped preset as it
+was in khub's own vocabulary, and a test holds the two resolving to one schema.
+`khub init` copies a preset's three layer files into an engagement's `.khub/`
+and the templates to `.khub/templates/`. The tree is embedded into the binary by `embed.go` at the
 module root (a `//go:embed` pattern cannot contain `..`, so the embed cannot live
 under `internal/`).
 

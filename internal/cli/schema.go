@@ -181,6 +181,13 @@ func schemaFull(format string) error {
 		}
 		printTable(fmt.Sprintf("schema: %v@%v", preset, ver),
 			[]string{"type", "fields", "relations", "layout"}, rows)
+		if len(resolved.Unevaluated) > 0 {
+			kept := [][]string{}
+			for _, u := range resolved.Unevaluated {
+				kept = append(kept, []string{u.Concept, u.Relationship, u.Rule, u.Reason})
+			}
+			printTable("kept, not evaluated", []string{"concept", "relationship", "rule", "reason"}, kept)
+		}
 	})
 }
 

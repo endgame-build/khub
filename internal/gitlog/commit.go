@@ -1,9 +1,7 @@
 package gitlog
 
 import (
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -19,7 +17,7 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // file holds every row, so any change at all), and git must be able to sign,
 // proven by signing a throwaway commit object that no ref points at.
 func CommitPreflight(root, relpath string, collection bool) error {
-	top, code, err := runGit(root, "rev-parse", "--show-toplevel")
+	top, code, err := runCommit(root, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return err
 	}
@@ -29,7 +27,7 @@ func CommitPreflight(root, relpath string, collection bool) error {
 	if !inside(strings.TrimSpace(top), filepath.Join(root, relpath)) {
 		return errs.CommitRefused(relpath + " is outside the git work tree")
 	}
-	status, _, err := runGit(root, "status", "--porcelain", "--", relpath)
+	status, _, err := runCommit(root, "status", "--porcelain", "--", literal(relpath))
 	if err != nil {
 		return err
 	}
@@ -37,13 +35,13 @@ func CommitPreflight(root, relpath string, collection bool) error {
 		return errs.CommitRefused(relpath + " has uncommitted changes, which the commit would sweep in; " +
 			"commit or discard them first")
 	}
-	if key, _, err := runGit(root, "config", "user.signingkey"); err != nil {
+	if key, _, err := runCommit(root, "config", "user.signingkey"); err != nil {
 		return err
 	} else if strings.TrimSpace(key) == "" {
 		return errs.CommitRefused("git has no user.signingkey, so the commit could not be signed; " +
 			"configure signing (SSH or GPG) or drop --commit")
 	}
-	if out, code, err := runGit(root, "commit-tree", "-S", "-m", "khub signing probe", emptyTree); err != nil {
+	if out, code, err := runCommit(root, "commit-tree", "-S", "-m", "khub signing probe", emptyTree); err != nil {
 		return err
 	} else if code != 0 {
 		return errs.CommitRefused("git could not sign a commit (" + strings.TrimSpace(out) + "); " +
@@ -56,17 +54,17 @@ func CommitPreflight(root, relpath string, collection bool) error {
 // returns the new commit's hash. A failure unstages the file again, so the
 // caller can restore it and leave the work tree as it found it.
 func CommitSigned(root, relpath, message string) (string, error) {
-	if out, code, err := runGit(root, "add", "--", relpath); err != nil {
+	if out, code, err := runCommit(root, "add", "--", literal(relpath)); err != nil {
 		return "", err
 	} else if code != 0 {
 		return "", errs.CommitRefused("git add failed: " + strings.TrimSpace(out))
 	}
-	out, code, err := runGit(root, "commit", "-S", "-q", "-m", message, "--", relpath)
+	out, code, err := runCommit(root, "commit", "-S", "-q", "-m", message, "--", literal(relpath))
 	if err == nil && code == 0 {
-		sha, _, err := runGit(root, "rev-parse", "HEAD")
+		sha, _, err := runCommit(root, "rev-parse", "HEAD")
 		return strings.TrimSpace(sha), err
 	}
-	if _, _, rerr := runGit(root, "reset", "-q", "--", relpath); rerr != nil {
+	if _, _, rerr := runCommit(root, "reset", "-q", "--", literal(relpath)); rerr != nil {
 		return "", rerr
 	}
 	if err != nil {
@@ -75,21 +73,17 @@ func CommitSigned(root, relpath, message string) (string, error) {
 	return "", errs.CommitRefused("git commit failed: " + strings.TrimSpace(out))
 }
 
-// runGit runs git with stderr folded into the output and nothing to prompt
-// from: stdin is empty and GIT_TERMINAL_PROMPT=0, so khub never waits on a
-// question. err is non-nil only when git could not start.
-func runGit(root string, args ...string) (string, int, error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
-			return "", 0, err
-		}
-		return string(out), exit.ExitCode(), nil
+// literal is path as a pathspec that matches that one file, whatever characters
+// its name holds. The option --literal-pathspecs would do the same, but git
+// hands it to the hooks, where it changes what their `git add '*.md'` means.
+// A user who sets it in the environment has turned the prefix off, and then the
+// bare path is literal already.
+func literal(path string) string {
+	switch strings.ToLower(os.Getenv("GIT_LITERAL_PATHSPECS")) {
+	case "", "0", "false", "no", "off":
+		return ":(literal)" + path
 	}
-	return string(out), 0, nil
+	return path
 }
 
 // inside reports whether path lies under top, both resolved through symlinks.

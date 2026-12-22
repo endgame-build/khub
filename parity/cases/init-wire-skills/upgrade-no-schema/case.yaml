@@ -3,6 +3,8 @@
 # replacing them; --no-wire leaves that tail null.
 steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
-- sh: "perl -0pi -e 's/^    adr:\\n(?:(?: {6}.*)?\\n)*//m' .khub/ontology.yaml && perl -0pi -e 's/^  adr:\\n(?:    .*\\n)*//m' .khub/storage.yaml"
+- sh: |
+    perl -0pi -e 's/^- concept: adr\n(?:  .*\n)*//m' .khub/ontology.yaml
+    perl -0pi -e 's/^  adr:\n(?:    .*\n)*//m' .khub/storage.yaml
 - argv: ["upgrade", "--no-schema", "--no-wire", "--format", "json"]
 - argv: ["status", "--format", "json"]

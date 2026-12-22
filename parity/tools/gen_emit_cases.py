@@ -4,6 +4,16 @@ Each line: {"name": …, "value": <tagged>, "rt": <ruamel RT dump>, "safe": <rua
 safe/4096 dump>}. `value` is JSON with dates tagged {"__date__": "…"} and key
 order significant (the Go runner parses it order-preserving). Deterministic:
 seeded RNG, fixed zoo.
+
+khub deviates from ruamel in one place this generator reproduces: a string
+that YAML 1.1 would read as something else (yes, no, on, off, 1:30, 017) is
+quoted, as OKF 0.3 §4 asks, because khub's scan altitude and every PyYAML
+reader would otherwise read it back as a bool or a number. ruamel quotes by
+its 1.2 resolvers alone, so both dumpers here get a str representer that asks
+PyYAML's 1.1 resolver (the one khub's Mode11 is pinned to, see
+gen_load_cases.py) and requests single quotes when it types the string as
+anything else. The emitter still falls back to double quotes where single
+ones cannot hold the value, exactly as khub's chooseStyle does.
 """
 
 from __future__ import annotations
@@ -14,7 +24,26 @@ from datetime import date
 from io import StringIO
 from pathlib import Path
 
+import yaml as pyyaml
 from ruamel.yaml import YAML
+
+_STR = "tag:yaml.org,2002:str"
+_RESOLVER_11 = pyyaml.resolver.Resolver()
+
+
+def ambiguous_11(s: str) -> bool:
+    """YAML 1.1 (PyYAML) would type the plain scalar s as no string."""
+    return _RESOLVER_11.resolve(pyyaml.ScalarNode, s, (True, False)) != _STR
+
+
+def quoting(base):
+    def represent_str(self, data):
+        if ambiguous_11(data):
+            return self.represent_scalar(_STR, data, style="'")
+        return base(self, data)
+
+    return represent_str
+
 
 rt = YAML()
 rt.default_flow_style = False
@@ -24,6 +53,9 @@ safe = YAML(typ="safe")
 safe.default_flow_style = False
 safe.representer.sort_base_mapping_type_on_output = False
 safe.width = 4096
+
+rt.representer.add_representer(str, quoting(type(rt.representer).represent_str))
+safe.representer.add_representer(str, quoting(type(safe.representer).represent_str))
 
 
 def dump(y: YAML, data) -> str:

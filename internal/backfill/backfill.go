@@ -14,7 +14,6 @@
 package backfill
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -68,6 +67,7 @@ func (c BackfillChange) ID() string { return c.Type + "/" + c.Slug }
 type BackfillReport struct {
 	Changes            []BackfillChange
 	GitAvailable       bool
+	Unread             bool // git failed to read some history, so a date may be missing
 	DryRun             bool
 	SkippedCollections []string
 	// InferType is whether strays were considered at all; Strays the ones
@@ -159,6 +159,11 @@ func backfill(root string, typeName *string, inferType, dryRun bool) (*BackfillR
 		return nil, err
 	}
 
+	unread := false
+	for _, d := range dates {
+		unread = unread || d.Unread
+	}
+
 	changes := []BackfillChange{}
 	skipped := map[string]bool{}
 	for _, node := range nodes {
@@ -190,6 +195,7 @@ func backfill(root string, typeName *string, inferType, dryRun bool) (*BackfillR
 	return &BackfillReport{
 		Changes:            changes,
 		GitAvailable:       gitOK,
+		Unread:             unread,
 		DryRun:             dryRun,
 		SkippedCollections: sortedKeys(skipped),
 		InferType:          inferType,
@@ -416,10 +422,7 @@ func apply(root, path string, adds *additionSet) error {
 		// blank line above the new key.
 		text, err = canon.Render(meta, body, fmtName)
 	} else {
-		text, err = canon.SpliceDoc(text, meta, body, fmtName, readDocMode(fmtName))
-	}
-	if errors.Is(err, canon.ErrNoSplice) {
-		text, err = canon.Render(meta, body, fmtName)
+		text, err = canon.SpliceOrRender(text, meta, body, fmtName, readDocMode(fmtName))
 	}
 	if err != nil {
 		return err

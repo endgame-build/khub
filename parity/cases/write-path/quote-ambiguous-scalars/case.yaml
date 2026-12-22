@@ -1,0 +1,16 @@
+# A string YAML 1.1 would read as something else — yes, no, on, off, a
+# sexagesimal like 1:30, a 1.1 octal like 017 — is written quoted, as OKF 0.3
+# §4 asks, so khub's own scan reads it back as the string it was given (it
+# was written plain and read back as true and 90). An edit quotes the value
+# it writes, and leaves a hand-written plain value it does not touch as it is.
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- argv: ["add", "client", "--name", "yes", "--industry", "1:30"]
+- argv: ["get", "client/yes", "--format", "raw"]
+- argv: ["get", "client/yes", "--format", "json"]
+- sh: |
+    printf -- '---\ntype: client\ncreated: 2026-01-15\nupdated: 2026-01-15\nname: Hand\nindustry: on\n---\n' > clients/hand.md
+- argv: ["edit", "client/hand", "name", "off"]
+- argv: ["get", "client/hand", "--format", "raw"]
+- argv: ["edit", "client/hand", "industry", "017"]
+- argv: ["get", "client/hand", "--format", "raw"]

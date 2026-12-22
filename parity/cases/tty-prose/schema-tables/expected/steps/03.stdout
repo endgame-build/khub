@@ -18,6 +18,7 @@
 │ supersedes   │ adr         │ adr        │ one  │          │ inverse          │
 │              │             │            │      │          │ superseded;      │
 │              │             │            │      │          │ acyclic          │
+│ supersedes   │ any         │ any        │ many │          │ acyclic          │
 │ system       │ component   │ system     │ one  │          │                  │
 │ use_cases    │ requirement │ use-case   │ many │          │                  │
 │ consumed_by  │ api         │ component  │ many │          │ inverse consumes │

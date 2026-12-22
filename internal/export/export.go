@@ -1,4 +1,4 @@
-// Package export renders a workspace as an OKF 0.2 bundle: `khub export --okf`.
+// Package export renders a workspace as an OKF 0.3 bundle: `khub export --okf`.
 //
 // The bundle holds the workspace's entities and nothing else. It is built from
 // the scan, never from the file tree, so `.khub/`, the agent wiring files
@@ -17,11 +17,23 @@
 //     long scalar stays on one line, which a foreign parser was seen to lose
 //     when folded) and its `body` as the body.
 //
+// Two things differ from the workspace copy, each spliced into an md
+// entity's frontmatter so its other bytes stay: a deprecated entity another
+// one `supersedes` gains OKF `superseded_by` (§5.4), over any value it held,
+// and the lens verdicts a workspace not yet upgraded keeps in `verified` move
+// to `x-khub-lenses`, since another OKF reader would count them as reviews of
+// the concept (§5.3). An md entity whose frontmatter only the scan's looser
+// split reads refuses the export as malformed_entity.
+//
 // The type's declared relations are appended as one `# Related` section of
 // bundle-absolute links (§6.1). A value that resolves to no concept is listed
 // as plain text, since OKF tolerates broken links; inverse edges are derived,
-// never stored, so they are not written. Every directory gets an §8 index.md,
-// and the root one declares `okf_version`. No log.md is written.
+// never stored, so they are not written. Every directory gets an §8 index.md.
+// The root one carries the workspace's bundle metadata, the frontmatter of
+// its own index.md as reindex keeps it (§8.1), plus `x-khub-ontology` naming
+// the workspace's Ossie ontology, copied byte for byte to `ontology.yaml` at
+// the bundle root. That copy is the domain alone: the base block every type
+// inherits is embedded in khub and is not in it. No log.md is written.
 //
 // The bundle is built in a staging directory beside the target and swapped
 // in at the end, so a failed export leaves the target as it was. A hidden
@@ -33,6 +45,7 @@ package export
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -47,8 +60,10 @@ import (
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/mdlink"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/presets"
 	"github.com/endgame-build/khub/internal/reindex"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/trust"
 	"github.com/endgame-build/khub/internal/values"
 )
 
@@ -58,6 +73,13 @@ const OKFVersion = reindex.OKFVersion
 
 const indexName = "index.md"
 
+// ontologyAsset is where the bundle carries the workspace's Ossie ontology,
+// and ontologyKey the root index.md key that names it.
+const (
+	ontologyAsset = presets.OntologyFile
+	ontologyKey   = "x-khub-ontology"
+)
+
 // Options controls one export. Force replaces a non-empty target that holds
 // a previous export and nothing else. DryRun plans the bundle and writes
 // nothing.
@@ -66,7 +88,8 @@ type Options struct {
 }
 
 // Result lists what an export wrote, or would write: bundle-relative,
-// slash-separated paths, concepts in scan order and indexes sorted.
+// slash-separated paths, concepts in scan order and indexes sorted. Assets
+// are the bundle's other files: the workspace's Ossie ontology.
 // SkippedStrays lists the workspace-relative files the scan read as strays.
 // CleanupLeft lists the replaced bundle when --force swapped in the new one
 // but could not delete the old: the export succeeded, and that directory is
@@ -74,6 +97,7 @@ type Options struct {
 type Result struct {
 	Concepts      []string
 	Indexes       []string
+	Assets        []string
 	SkippedStrays []string
 	CleanupLeft   []string
 }
@@ -111,10 +135,19 @@ func Export(root, target string, opt Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	indexes, err := planIndexes(resolved, idx, concepts)
+	rootFront, err := bundleRootFront(root)
 	if err != nil {
 		return nil, err
 	}
+	indexes, err := planIndexes(resolved, idx, concepts, rootFront)
+	if err != nil {
+		return nil, err
+	}
+	ontology, err := fsio.ReadFile(root, filepath.Join(root, ".khub", presets.OntologyFile))
+	if err != nil {
+		return nil, err
+	}
+	assets := []file{{path: ontologyAsset, text: string(ontology)}}
 	// A target that is a link is replaced where it points, so the swap
 	// replaces the bundle and leaves the link as it was.
 	if info, err := os.Lstat(target); err == nil && fsio.IsLink(info) {
@@ -127,7 +160,8 @@ func Export(root, target string, opt Options) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{
-		Concepts: []string{}, Indexes: []string{}, SkippedStrays: strayPaths(scanned, strays), CleanupLeft: []string{},
+		Concepts: []string{}, Indexes: []string{}, Assets: []string{},
+		SkippedStrays: strayPaths(scanned, strays), CleanupLeft: []string{},
 	}
 	for _, f := range concepts {
 		res.Concepts = append(res.Concepts, f.path)
@@ -135,10 +169,13 @@ func Export(root, target string, opt Options) (*Result, error) {
 	for _, f := range indexes {
 		res.Indexes = append(res.Indexes, f.path)
 	}
+	for _, f := range assets {
+		res.Assets = append(res.Assets, f.path)
+	}
 	if opt.DryRun {
 		return res, nil
 	}
-	files := append(concepts, indexes...)
+	files := append(append(concepts, indexes...), assets...)
 	mark, err := marker(files)
 	if err != nil {
 		return nil, err
@@ -361,6 +398,7 @@ func planConcepts(root string, resolved *schema.ResolvedSchema, idx *index.Index
 		owner[p] = node
 		paths[node] = p
 	}
+	replacements := superseders(resolved, idx, paths)
 	var out []file
 	for _, node := range idx.Order {
 		p, ok := paths[node]
@@ -368,7 +406,13 @@ func planConcepts(root string, resolved *schema.ResolvedSchema, idx *index.Index
 			continue
 		}
 		rtype, _ := resolved.Types.Get(node.Type)
-		text, err := conceptText(root, rtype, idx, node)
+		supersededBy := ""
+		if by := replacements[node]; len(by) == 1 && rtype.EffectiveStatus(idx.Meta[node]) == values.StatusDeprecated {
+			supersededBy = mdlink.LinkDest("/" + paths[by[0]])
+		}
+		text, err := conceptText(root, rtype, idx, node, func(meta *omap.Map) bool {
+			return bundleFront(meta, supersededBy)
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -383,13 +427,69 @@ func planConcepts(root string, resolved *schema.ResolvedSchema, idx *index.Index
 	return out, nil
 }
 
-// conceptText is the concept as written: an md entity's file, or a json,
-// yaml or row entity materialized as md.
-func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node index.Node) (string, error) {
-	if rtype.Storage.Fmt == "md" {
-		return canon.ReadTextIn(root, filepath.Join(root, filepath.FromSlash(idx.Paths[node])))
+// superseders maps each exported entity to the exported entities whose
+// `supersedes` names it, each once, in scan order: the derived inverse OKF writes on the
+// replaced concept as `superseded_by` (§5.4).
+func superseders(resolved *schema.ResolvedSchema, idx *index.Index, paths map[index.Node]string) map[index.Node][]index.Node {
+	out := map[index.Node][]index.Node{}
+	for _, n := range idx.Order {
+		rtype, _ := resolved.Types.Get(n.Type)
+		rel, ok := rtype.Relations.Get(schema.Supersedes)
+		if _, exported := paths[n]; !ok || !exported {
+			continue
+		}
+
+		// Two spellings of one target (`[x, adr/x]`) count n once.
+		seen := map[index.Node]bool{}
+		for _, v := range values.Items(idx.Meta[n].Value(schema.Supersedes)) {
+			if !values.Present(v) {
+				continue
+			}
+			for t := range idx.ResolveTarget(rel, values.Str(v)) {
+				if _, exported := paths[t]; exported && t != n && !seen[t] {
+					seen[t] = true
+					out[t] = append(out[t], n)
+				}
+			}
+		}
 	}
-	front, err := canon.DumpWide(idx.Meta[node])
+	return out
+}
+
+// conceptText is the concept as written: an md entity's file, or a json,
+// yaml or row entity materialized as md. front turns the entity's frontmatter
+// into the bundle's and reports whether it changed anything; an md entity
+// takes the change through the splice, so every other byte of its
+// frontmatter stays as written, and one it leaves alone is copied byte for
+// byte.
+func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node index.Node,
+	front func(*omap.Map) bool) (string, error) {
+	if rtype.Storage.Fmt == "md" {
+		rel := idx.Paths[node]
+		text, err := canon.ReadTextIn(root, filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			return text, err
+		}
+
+		// The scan's split is looser than the edit split (a `----` fence, or
+		// one with trailing spaces). A file only the scan reads cannot take the bundle's changes,
+		// and copied as written it would carry lens verdicts into the bundle.
+		meta, body, err := canon.ReadDoc(text, "md")
+		if err != nil {
+			return "", errs.New("malformed_entity", fmt.Sprintf(
+				"Refusing to export %s: its frontmatter does not parse (%s)", rel, err.Error()))
+		}
+		if !front(meta) {
+			return text, nil
+		}
+		return canon.SpliceOrRender(text, meta, body, "md", canon.Mode12)
+	}
+	meta := omap.New()
+	for _, k := range idx.Meta[node].Keys() {
+		meta.Set(k, idx.Meta[node].Value(k))
+	}
+	front(meta)
+	yamlText, err := canon.DumpWide(meta)
 	if err != nil {
 		return "", err
 	}
@@ -400,7 +500,56 @@ func conceptText(root string, rtype *schema.ResolvedType, idx *index.Index, node
 			body += "\n"
 		}
 	}
-	return canon.RenderMD(front, body), nil
+	return canon.RenderMD(yamlText, body), nil
+}
+
+// bundleFront turns an entity's frontmatter into its concept's, and reports
+// whether it changed anything. supersededBy, when set, is written as
+// `superseded_by` over any value the entity holds: the edge khub derives is
+// the current one, and a value written by hand or kept from an import may name
+// a concept that no longer replaces this one. Lens verdicts a
+// workspace not yet upgraded keeps in `verified` move to the end of
+// `x-khub-lenses`, in their order, and a `verified` left empty is dropped:
+// OKF §5.3 reads every `verified` entry as a review of the concept, which a
+// verdict on one review question is not.
+func bundleFront(meta *omap.Map, supersededBy string) bool {
+	changed := false
+	if supersededBy != "" && meta.Value(schema.SupersededBy) != supersededBy {
+		meta.Set(schema.SupersededBy, supersededBy)
+		changed = true
+	}
+	keep, lenses := trust.SplitLegacyLenses(meta.Value(trust.ReviewKey))
+	if len(lenses) == 0 {
+		return changed
+	}
+	if len(keep) == 0 {
+		meta.Delete(trust.ReviewKey)
+	} else {
+		meta.Set(trust.ReviewKey, keep)
+	}
+	meta.Set(trust.LensKey, trust.AppendLenses(meta.Value(trust.LensKey), lenses))
+	return true
+}
+
+// bundleRootFront is the frontmatter of the bundle's root index.md: the one a
+// reindex of the workspace would write (its bundle metadata, okf_version
+// stamped), plus `x-khub-ontology` naming the ontology asset unless it names
+// something already. Frontmatter that does not parse refuses as
+// malformed_index, as reindex does.
+func bundleRootFront(root string) (string, error) {
+	block, err := reindex.Front(root)
+	if err != nil {
+		return "", err
+	}
+	meta, body, err := canon.ReadDoc(block, "md")
+	if err != nil {
+		return "", err
+	}
+	if _, has := meta.Get(ontologyKey); has {
+		return block, nil
+	}
+	meta.Set(ontologyKey, "/"+ontologyAsset)
+	return canon.SpliceOrRender(block, meta, body, "md", canon.Mode12)
 }
 
 // related lists the entity's declared relations as `- <predicate>: <target>`,
@@ -439,8 +588,8 @@ func related(rtype *schema.ResolvedType, idx *index.Index, node index.Node, path
 
 // planIndexes writes an §8 index.md in every directory the bundle holds: its
 // concepts grouped under their type in schema order, then its subdirectories.
-// Only the root one carries frontmatter, the `okf_version` it declares.
-func planIndexes(resolved *schema.ResolvedSchema, idx *index.Index, concepts []file) ([]file, error) {
+// Only the root one carries frontmatter: rootFront, the bundle's metadata.
+func planIndexes(resolved *schema.ResolvedSchema, idx *index.Index, concepts []file, rootFront string) ([]file, error) {
 	here := map[string][]file{}
 	subdirs := map[string]map[string]bool{"": {}}
 	for _, c := range concepts {
@@ -489,13 +638,7 @@ func planIndexes(resolved *schema.ResolvedSchema, idx *index.Index, concepts []f
 		if dir != "" {
 			p = dir + "/" + indexName
 		} else {
-			front := omap.New()
-			front.Set("okf_version", OKFVersion)
-			y, err := canon.DumpWide(front)
-			if err != nil {
-				return nil, err
-			}
-			text = canon.RenderMD(y, text)
+			text = rootFront + text
 		}
 		out = append(out, file{path: p, text: text})
 	}

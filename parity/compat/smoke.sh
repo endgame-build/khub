@@ -23,18 +23,30 @@
 # reads. That half only reports. A miss prints WARN and never fails the run,
 # because a format change NEW makes is one OLD cannot read by design.
 #
-# Before the upgrade, NEW reads the raw OLD tree as it is — the common case,
-# a user who bumped the npm pin and never ran `upgrade`. When OLD knows
+# Before the upgrade, NEW reads a raw tree in Ossie as it is — the common
+# case, a user who bumped the npm pin and never ran `upgrade`. When OLD knows
 # `schema snapshot` (0.27 and later) it takes the snapshot, and NEW's
 # `schema diff` must then report nothing pending.
 #
 # A tree whose entities still carry the retired `draft` key predates OKF 0.2
-# and migrates. There the raw `validate` fails with errors that each name
-# `khub upgrade`, the upgrade rewrites exactly the entity files its
-# `migrated` names, and the schema diffs against OLD's snapshot print an
-# uncounted note, because the base block moved. The authoring vocabulary is
-# read from the scaffolded ontology (build-hub 0.7.0 records an adr's choice
+# and migrates. The upgrade rewrites exactly the entity files its `migrated`
+# names, and the schema diff against OLD's snapshot prints an uncounted
+# note, because the base block moved. The authoring vocabulary is
+# read from the schema OLD resolves (build-hub 0.7.0 records an adr's choice
 # in `decision`), never from `--version`.
+#
+# Where the binary has `review --record` (0.37.0 and later), the build-hub
+# set also records one lens verdict. One OLD wrote before 0.38.0 sits in
+# `verified`, so the tree migrates: validate names it before the upgrade,
+# the report moves it to `x-khub-lenses`, and NEW then reads it as a pass.
+#
+# A tree OLD wrote before 0.36.0 carries its ontology in khub's own
+# vocabulary. NEW refuses every raw read there with `schema_needs_upgrade`,
+# and the upgrade rewrites it as an Ossie ontology with the original as
+# `.khub/ontology.yaml.bak`, under `--no-schema` too, where a type's own
+# `status` (0.27.0 to 0.30.0 ship one on adr, api and repo) is renamed to
+# `state` first. The types that need it come from OLD's schema, so a tree
+# whose rename went missing fails at the dry run.
 #
 # Env pinned exactly as parity/runner does: KHUB_PARITY_NOW, the git identity,
 # GIT_CONFIG_GLOBAL/SYSTEM, TTY_COMPATIBLE=0 (every call is a pipe). Needs
@@ -64,6 +76,20 @@ say() { printf '\n== %s\n' "$*"; }
 pass() { CASES=$((CASES + 1)); printf '  ok   %s\n' "$1"; }
 # note <text> — prints, never counts: a value a check cannot hold this run.
 note() { printf '  ..   %s\n' "$1"; }
+# base_moved: OLD and NEW embed different base blocks, so a schema diff
+# against OLD's snapshot reports the move as pending (0.38.0 widened the OKF
+# timestamp pattern and added the `supersedes` edge). OLD's base is read once,
+# by old_base, in a tree OLD wrote: after the upgrade converts the ontology to
+# Ossie, a binary before 0.36 cannot read the workspace, and a failed read
+# would pass for "not moved". Run in a workspace.
+OLD_BASE=
+old_base() { OLD_BASE=$("$OLD" schema base --format json 2>/dev/null) || OLD_BASE=; }
+base_moved() {
+  local b
+  [ -n "$OLD_BASE" ] || return 1
+  b=$("$NEW" schema base --format json 2>/dev/null) || return 1
+  [ "$OLD_BASE" != "$b" ]
+}
 fail() {
   CASES=$((CASES + 1))
   if [ "$REPORT_ONLY" = 1 ]; then WARNED=$((WARNED + 1)); printf '  WARN %s\n       %s\n' "$1" "${2:-}"
@@ -98,7 +124,10 @@ author() {
   mkdir -p "$dir"; cd "$dir" || exit 1
   ok 0 "init $preset ($($bin --version))" "$bin" init "$preset" . "$@"
   local okf=0
-  grep -qE '^ +decision:' .khub/ontology.yaml 2>/dev/null && okf=1
+  # Asked of the schema OLD resolved, never read from the file's text: the
+  # ontology is khub's vocabulary before 0.36.0 and an Ossie document after.
+  "$bin" schema show adr --format json 2>/dev/null |
+    jq -e '[.fields[].name]|index("decision")!=null' >/dev/null 2>&1 && okf=1
   case $preset in
     build-hub)
       if [ "$okf" = 1 ]; then
@@ -120,6 +149,13 @@ author() {
       ok 0 "link affects"     "$bin" link ad-2026-01-15-use-stripe affects cmp-public-api
       ok 0 "link depends_on"  "$bin" link cmp-public-api depends_on cmp-stripe
       ok 0 "link supersedes"  "$bin" link ad-2026-01-15-drop-stripe supersedes ad-2026-01-15-use-stripe
+      if [ "$(printf '%s\n0.37.0\n' "$("$bin" --version)" | sort -V | head -1)" = "0.37.0" ]; then
+        ok 0 "get requirement path" "$bin" get req-pay-by-card --format json
+        local rpath; rpath=$(printf '%s' "$OUT" | jq -r .path)
+        ok 0 "review prompt" "$bin" review --changed "$rpath" --format json
+        printf '%s' "$OUT" | jq -c '.entities[0] as $e | {verdicts: [$e.lenses[0] | {id: $e.id, lens: .code, rev: $e.rev, q, verdict: "pass"}]}' > "$WORK/reply.json"
+        ok 0 "review --record a lens verdict" "$bin" review --record "$WORK/reply.json" --by human:ana --format json
+      fi
       AUTHORED=6 ANCHOR=cmp-public-api ANCHOR_EDGES=2 LINKED=req-pay-by-card STORAGE='^knowledge/' ;;
     firm-ops)
       ok 0 "add person"      "$bin" add person --name "Ada Lovelace" --role consultant
@@ -151,6 +187,12 @@ author() {
     | while read -r f; do if grep -qE '^[ -]*draft: |"draft": ' "$f"; then echo "$f"; fi; done)
   MIGRATES=0
   [ -n "$legacy" ] && MIGRATES=1
+  # A lens verdict under `verified` (written before 0.38.0) migrates too.
+  LENSED=0
+  # shellcheck disable=SC2016 # an awk program, not a shell expansion
+  find . -type f -name '*.md' ! -path './.git/*' ! -path './.khub/*' -print0 |
+    xargs -0 awk 'FNR == 1 { key = "" } /^[^ -]/ { key = $1 } key == "verified:" && /^  lens: / { found = 1 } END { exit !found }' 2>/dev/null &&
+    LENSED=1 MIGRATES=1
   return 0
 }
 
@@ -168,6 +210,14 @@ backward() {
   local dir="$WORK/back-$preset"
   say "$preset: $OLDV writes, $NEWV upgrades and reads"
   author "$preset" "$dir" "$OLD" "$@"
+  old_base
+  # The types whose own `status` holds a value outside the OKF lifecycle, as
+  # OLD resolves them: `upgrade --no-schema` must rename each one to `state`.
+  local own_status
+  own_status=$("$OLD" schema --format json 2>/dev/null | jq -c '[.types[]
+    | select(any(.fields[]?; .name=="status" and ((.enum // []) | any(. as $v | ["draft","stable","deprecated"] | index($v) | not))))
+    | .name] | sort')
+  [ -n "$own_status" ] || own_status='[]'
   disturb
   # OLD records the schema it wrote under, where it can (0.27+).
   local old_snapshot=0
@@ -179,27 +229,43 @@ backward() {
   local before_cfg; before_cfg=$(cat .khub/config.yaml)
   local singletons_glob='knowledge/arc42.md'
 
-  # ---- read without upgrading: the common case
-  if [ "$MIGRATES" = 1 ]; then
-    ok 1 "raw tree: validate fails on the legacy shapes" "$NEW" validate --format json
-    jq_eq "raw tree: every error names khub upgrade" '[.errors[]|select(.reason|test("khub upgrade")|not)]' '[]'
+  # ---- read without upgrading: refused in khub's own vocabulary, else the common case
+  local own_vocabulary=0
+  grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml && own_vocabulary=1
+  if [ "$own_vocabulary" = 1 ]; then
+    local calls=("validate" "check" "query" "get $ANCHOR --edges" "status") call
+    [ "$old_snapshot" = 1 ] && calls+=("schema diff")
+    for call in "${calls[@]}"; do
+      # shellcheck disable=SC2086 # each entry is a command and its arguments
+      ok 2 "raw tree: $call refuses" "$NEW" $call --format json
+      jq_eq "raw tree: $call refuses as schema_needs_upgrade" '.error.code' '"schema_needs_upgrade"'
+      jq_eq "raw tree: $call names khub upgrade" '.error.message|test("khub upgrade")' 'true'
+    done
   else
-    ok 0 "raw tree: validate" "$NEW" validate --format json
-    jq_eq "raw tree: no errors" '.errors' '[]'
-  fi
-  ok 0 "raw tree: check" "$NEW" check --format json
-  jq_eq "raw tree: check passed" '.passed' 'true'
-  ok 0 "raw tree: query" "$NEW" query --format json
-  jq_eq "raw tree: query sees the authored set" 'length' "$((AUTHORED + $(find . -path ./.git -prune -o -name '*.md' -print | grep -cE '^\./(knowledge/(prd|arc42)|charter)\.md$' || true)))"
-  ok 0 "raw tree: get --edges" "$NEW" get "$ANCHOR" --edges --format json
-  jq_eq "raw tree: anchor edges" '[.edges[]|select(.derived==false)]|length' "$ANCHOR_EDGES"
-  ok 0 "raw tree: status" "$NEW" status --format json
-  if [ "$old_snapshot" = 1 ]; then
-    ok 0 "raw tree: schema diff against OLD's snapshot" "$NEW" schema diff --format json
-    if [ "$MIGRATES" = 1 ]; then
-      note "raw tree: base block moved, schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
+    # Only a tree in khub's own vocabulary carries legacy entity shapes, so
+    # this tree's reads pass as written, but for a lens verdict in
+    # `verified`, which validate names until the upgrade moves it.
+    if [ "$LENSED" = 1 ]; then
+      ok 1 "raw tree: validate names the lens verdict" "$NEW" validate --format json
+      jq_eq "raw tree: every error is a lens verdict upgrade moves" '[.errors[]|.field=="verified" and (.reason|test("khub upgrade"))]|unique' '[true]'
     else
-      jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
+      ok 0 "raw tree: validate" "$NEW" validate --format json
+      jq_eq "raw tree: no errors" '.errors' '[]'
+    fi
+    ok 0 "raw tree: check" "$NEW" check --format json
+    jq_eq "raw tree: check passed" '.passed' 'true'
+    ok 0 "raw tree: query" "$NEW" query --format json
+    jq_eq "raw tree: query sees the authored set" 'length' "$((AUTHORED + $(find . -path ./.git -prune -o -name '*.md' -print | grep -cE '^\./(knowledge/(prd|arc42)|charter)\.md$' || true)))"
+    ok 0 "raw tree: get --edges" "$NEW" get "$ANCHOR" --edges --format json
+    jq_eq "raw tree: anchor edges" '[.edges[]|select(.derived==false)]|length' "$ANCHOR_EDGES"
+    ok 0 "raw tree: status" "$NEW" status --format json
+    if [ "$old_snapshot" = 1 ]; then
+      ok 0 "raw tree: schema diff against OLD's snapshot" "$NEW" schema diff --format json
+      if base_moved; then
+        note "the base block moved: schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
+      else
+        jq_eq "raw tree: nothing pending across versions" '.pending' 'false'
+      fi
     fi
   fi
   [ -z "$(git status --porcelain)" ] && pass "reads moved nothing" || fail "a read moved files" "$(git status --porcelain)"
@@ -211,9 +277,23 @@ backward() {
   printf '       plan: %s -> %s config=%s singletons=%s wire=%s index=%s\n' "$(printf '%s' "$OUT" | jq -r .version_from)" "$(printf '%s' "$OUT" | jq -r .version_to)" "$(printf '%s' "$OUT" | jq -c '[.config[]|.action+" "+.name]')" "$(printf '%s' "$OUT" | jq -c .singletons_created)" "$(printf '%s' "$OUT" | jq -c '[.wire[].action]')" "$(printf '%s' "$OUT" | jq -r .index)"
   [ -z "$(git status --porcelain)" ] && pass "dry-run moved nothing (git status clean)" || fail "dry-run moved files" "$(git status --porcelain)"
   [ -z "$(ls -d .khub/generated/upgrade-* 2>/dev/null)" ] && pass "dry-run left no journal" || fail "dry-run left a journal"
+  # An ontology in khub's vocabulary is converted to Ossie even here, where
+  # the workspace keeps its own types. A type whose own `status` holds values
+  # outside the OKF lifecycle (an older preset's adr or api) has it renamed to
+  # `state` first, with the original kept as the .bak; the conversion then
+  # keeps that .bak. Those are the only changes --no-schema plans.
+  local backup='".khub/ontology.yaml.bak"'
   ok 0 "upgrade --no-schema --dry-run" "$NEW" upgrade --no-schema --dry-run --format json
+  jq_eq "--no-schema renames status to state on exactly the types OLD gave their own ($own_status)" \
+    '[.config[]|select(.action=="renamed" and .name==".khub/ontology.yaml")|.types[]]|sort' "$own_status"
+  jq_eq "each renamed file keeps its original as its .bak" \
+    '[.config[]|select(.action=="renamed")|select(.backup!=.name+".bak")]' '[]'
+  [ "$own_status" != '[]' ] && backup=null
+  local wants_conversion='[]'
+  grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml &&
+    wants_conversion='[{"name":".khub/ontology.yaml","action":"converted","backup":'"$backup"'}]'
   jq_eq "--no-schema reports no drift (same preset types)" '.schema_drift' '[]'
-  jq_eq "--no-schema replaces no layer file" '.config' '[]'
+  jq_eq "--no-schema converts the ontology's language and replaces no layer file" '[.config[]|select(.action!="renamed")]' "$wants_conversion"
 
   # ---- the upgrade
   ok 0 "upgrade" "$NEW" upgrade --format json
@@ -237,6 +317,12 @@ backward() {
     jq_eq "no migration conflicts" '.migration_conflicts' '[]'
   else
     [ -z "$migrated" ] && pass "nothing to migrate" || fail "migrated a current tree" "$migrated"
+  fi
+  if [ "$LENSED" = 1 ]; then
+    jq_eq "upgrade moves the lens verdict to x-khub-lenses" '[.migrated[].changes[]|select(.op=="move_entries" and .field=="verified")|.to]' '["x-khub-lenses"]'
+    local lpath; lpath=$(printf '%s' "$report" | jq -r '[.migrated[]|select(any(.changes[]; .field=="verified"))|.path][0]')
+    ok 0 "NEW reads the moved verdict" "$NEW" review --changed "$lpath" --format json
+    jq_eq "the moved verdict passes" '[.entities[0].lenses[]|select(.state=="pass")]|length' '1'
   fi
   # git status within what the report names
   local allowed='^(\.khub/(ontology|policy|storage)\.yaml(\.bak)?|\.khub/templates/.*|\.khub/config\.yaml|index\.md|CLAUDE\.md|AGENTS\.md)$'
@@ -294,7 +380,7 @@ backward() {
   ok 0 "schema" "$NEW" schema --format json
   if [ "$old_snapshot" = 1 ]; then
     ok 0 "schema diff after upgrade" "$NEW" schema diff --format json
-    if [ "$MIGRATES" = 0 ] && [ "$(printf '%s' "$report" | jq -r '.version_from')" = "$(printf '%s' "$report" | jq -r '.version_to')" ]; then
+    if [ "$MIGRATES" = 0 ] && [ "$(printf '%s' "$report" | jq -r '.version_from')" = "$(printf '%s' "$report" | jq -r '.version_to')" ] && ! base_moved; then
       jq_eq "preset version unchanged: nothing pending" '.pending' 'false'
     else
       note "preset or base moved: schema diff reports pending=$(printf '%s' "$OUT" | jq -r .pending)"
@@ -331,7 +417,14 @@ forward() {
   jq_eq "OLD anchor edges" '[.edges[]|select(.derived==false)]|length' "$ANCHOR_EDGES"
   ok 0 "OLD status" "$OLD" status --format json
   ok 0 "OLD reindex --dry-run" "$OLD" reindex --dry-run
-  [ "$OUT" = "index.md is up to date" ] && pass "OLD agrees NEW's index is current" || fail "OLD would rewrite NEW's index" "$(echo "$OUT" | head -5)"
+  if [ "$OUT" = "index.md is up to date" ]; then
+    pass "OLD agrees NEW's index is current"
+  elif [ "$(printf '%s\n0.38.0\n' "$OLDV" | sort -V | head -1)" != "0.38.0" ]; then
+    # Before 0.38.0 reindex stamped OKF 0.2 and kept no root frontmatter.
+    note "OLD stamps index.md for OKF 0.2, so it would rewrite NEW's 0.3 index"
+  else
+    fail "OLD would rewrite NEW's index" "$(echo "$OUT" | head -5)"
+  fi
   ok 0 "OLD upgrade --dry-run" "$OLD" upgrade --dry-run --format json
   printf '       OLD upgrade would: config=%s wire=%s index=%s extra=%s\n' \
     "$(printf '%s' "$OUT" | jq -c .config)" "$(printf '%s' "$OUT" | jq -c '[.wire[].action]')" "$(printf '%s' "$OUT" | jq -r .index)" \

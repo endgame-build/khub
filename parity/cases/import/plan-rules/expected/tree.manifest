@@ -2,7 +2,7 @@
 290d41f8f26f2aec08afa67e820d56cd16cad220221f791ed3e86bd30833e15d - bh-bundle/components/search.md
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - bh/.gitignore
 efb0603935ba00525fa9b1021978702d4bd6618d47995cc89142a4daeb2c42ac - bh/.khub/config.yaml
-2fa0f3ab5215af8958adc07d1d5e0144f9cfa23c1dd5b9afd4dfe488cbf72b82 - bh/.khub/ontology.yaml
+6a5000df846df22e0e9365c46aad0ecca462750236eee77f089c554ef9fe56c8 - bh/.khub/ontology.yaml
 69c5ac9a113b5765d667b4d3964ae769a18b688bad35a62b2e82def3db019ee6 - bh/.khub/policy.yaml
 520de6a935606d4f72962af413e25ea63ff96d42c5a99997f721b78b015a9f8d - bh/.khub/storage.yaml
 13302f518dd54c2b269538bc49d9a3ac7f73c88d51b5f6b765d8d86aee55222f - bh/.khub/templates/actor.yaml
@@ -16,7 +16,7 @@ f39215929ad512e3a09ba46b9c1e6f15a8724e41e6141149a30417c4fa99889a - bh/.khub/temp
 667bbf37016fafe178f933d77933e9ce8faceb6dff3b152aad46ef6963460e87 - bh/.khub/templates/requirement.yaml
 c60c8074374c44720397bcfcec717005c492fbdd794357027e7212a21df46ca9 - bh/.khub/templates/system.yaml
 7de7c7d270e148f1b17e86d012191fc63062804528cb15ba228e1d30c80c87e1 - bh/.khub/templates/use-case.yaml
-e24145bbf6d762099c3a0f31a13d8fa123b6cd90c3e061a1156fc0766fd66978 - bh/index.md
+62c14a0e18f183fef5fd32f7b753af13519467b16adb7e1fa1ab60d2869902ac - bh/index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - bh/knowledge/arc42.md
 bfd13bbde943a8fb0f9ea7370e9591b50fd65ff0b8980a0ed6bc874d8c97335d - bh/knowledge/components/cmp-queue.md
 5f50f5e2220bbb35824ce7e53e1a435741bb773061b1ae92974f905426a2b241 - bh/knowledge/components/cmp-search.md
@@ -31,11 +31,11 @@ c7a9217fc83642fa69382c15da7f4fa976f511b33b90e6c2bab49ff2a9aea547 - bh/knowledge/
 3228b4e79188ee956cd31680db8a35f8b7b4e991808aca991d8ddb376cb83c8c - bundle/projects/build.md
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - hub/.gitignore
 6f1b76449db3cd3bf87223e3e0da14dcdf22f7fa529790987edf7744726f4169 - hub/.khub/config.yaml
-9e955546a5a14d36778ee5f4e7c20c5b74d69918fa397be16c11e2d6f4187d19 - hub/.khub/ontology.yaml
+8f8360dad645050a2bcd901d188dcfac3acad561182de127a70a075c42e706d4 - hub/.khub/ontology.yaml
 76629fff2015030f6a83dcb14431b97f8ce59ce2aa3466090988c6b50393493a - hub/.khub/policy.yaml
 43ce315ae557b40874e2042d324295ae9dbabfb9b3e116083fc122e7370a494c - hub/.khub/storage.yaml
 a2c31cd93628c7fbf444ce7882249a36be92119dd6c5ff009ec1e2ac45cc41ae - hub/clients/acme.md
 0a7ee752bea1dd6e9c52d6da14e006f1072e010837179f7a2cb88485bfb930d8 - hub/clients/globex.md
 f45956dd7f09252168c8d38a17170c3212b402bbf56b4b0dba3a7cd8634ac478 - hub/identity/team/noor.md
-518e855654bea5413bcb16f2dda56fa7a815f163eea40a741e01c440be86d781 - hub/index.md
+f8cc5689983f7081e9e9c091bb9920503989a44ffa7cac417fb2851676ef3228 - hub/index.md
 5455e3e89a68cc2e3279914a363fd04a8a414a364de550ff42d902d1b07d37ce - hub/projects/build/_index.md

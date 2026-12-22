@@ -55,7 +55,7 @@ Never hardcode a type or a field: the first four rows read the live schema.
 | check the whole graph before you finish | `khub check --format json` | fix the findings your change caused |
 | refresh the generated `index.md` | `khub reindex` (human text, no `--format`) | — |
 
-The schema lives at `.khub/ontology.yaml` (the domain model) with `.khub/policy.yaml` and `.khub/storage.yaml` beside it; the active preset (`firm-ops` or `build-hub`; `build-lite` is an alias that `init` resolves and records as `build-hub`) is recorded in `.khub/config.yaml`. `khub wire` links the schema into the agent context files (`CLAUDE.md`, `AGENTS.md`), so the ontology may already be in your context.
+The schema lives at `.khub/ontology.yaml` (the domain model) with `.khub/policy.yaml` and `.khub/storage.yaml` beside it. The domain model is an Apache Ossie ontology; read it through `khub schema`, never by parsing the file. A refusal with `schema_needs_upgrade` means the workspace predates khub 0.36.0, and `khub upgrade` converts it (`khub upgrade --no-schema` when it declares types of its own). The active preset (`firm-ops` or `build-hub`; `build-lite` is an alias that `init` resolves and records as `build-hub`) is recorded in `.khub/config.yaml`. `khub wire` links the schema into the agent context files (`CLAUDE.md`, `AGENTS.md`), so the ontology may already be in your context.
 
 ## Retrieve: exact first, then the graph, then text
 
@@ -142,9 +142,10 @@ lists in `inbound` the edges a `--force` would leave dangling. `import` brings a
   conflict. Mint a separate draft only when your evidence is a different kind of record.
 - **Verify only a review that happened.** `verify --by` names who reviewed:
   `human:<name>` for a person who confirmed the content, `process:<name>` for a check that
-  ran. Never verify as `human:` on your own say-so. A later content or status edit
-  supersedes the review; reads show it in `trust`, and `khub check --require-verified
-  [--tier human]` fails on active entities below the tier.
+  ran; any other `<scheme>:<id>` reads as machine. Never verify as `human:` on your own
+  say-so. A later content or status edit supersedes the review; reads show it in
+  `trust`, and `khub check --require-verified [--tier human]` fails on active entities
+  below the tier.
 - **Exit 0 or it did not happen.** Claim a write only on exit 0 with an `id` in the JSON.
   Exit 2 is a refusal: read `error.code` and correct the call. Nothing was written, with
   three exceptions: `write_durability_uncertain` means the write published, so do not run
@@ -216,9 +217,10 @@ it left, with the reason.
   own directory and case-exact; a link that leaves the workspace is not checked. Legal,
   and it fails no gate. Fix the ones your change caused; leave the ones that were already
   there.
-- **`body` and `lenses`** — no finding at all. Word counts per section, and the review
-  questions the type declares, filtered to this entity's frontmatter (a lens may apply only
-  to one `kind` or `status`). khub computes and asks; the judgement is yours.
+- **`body` and `lenses`** — no finding in `validate`. Word counts per section, and the
+  review questions the type declares, filtered to this entity's frontmatter (a lens may
+  apply only to one `kind` or `status`). khub computes and asks; the judgement is yours.
+  Only `check --require-lenses` turns an unanswered lens into a failing finding.
 
 **Answer the lenses out loud** when you have just written or substantially changed a
 document. One line each, naming what you actually looked at:
@@ -226,6 +228,11 @@ document. One line each, naming what you actually looked at:
 > `single`: one statement — "the API returns 401 on an expired token". No "and".
 > `measurable`: **fails.** Body says "responds quickly". No number, no measurement point.
 > Rewriting as "p99 under 200 ms at the API edge".
+
+**Record the verdicts** when the workspace gates on them. `khub review --changed <path>...
+--format text` prints a prompt with each open lens, its `q`, the body and the reply shape;
+answer it, then `khub review --record <reply.json> --by <actor>`. A verdict goes stale when
+the body or the question changes. Record only what you judged, never a pass to clear a gate.
 
 **Evidence discipline.** Never assert what you did not verify. If a lens asks something you
 cannot check from what is in front of you — whether a component really depends on a
@@ -314,7 +321,8 @@ relation vocabulary in `khub schema`, and route on them:
 The declared types are a deliberate floor, not a limit anyone forgot to raise. When a rule
 needs a named enforcement mechanism the schema cannot hold, **say so** — that is a schema
 change someone has to make deliberately, and `.khub/ontology.yaml` (with `storage.yaml`
-for where the type lands) is where it happens; a preset's docs carry the order to add
-types back in. Do not improvise the missing type in the meantime: a file naming a type the
+for where the type lands) is where it happens: copy the block of a type the file
+already declares, in the form the file is written in, then run `khub wire`. A preset's
+docs carry the order to add types back in. Do not improvise the missing type in the meantime: a file naming a type the
 schema does not declare is a `stray` inside a layout and invisible outside one — either
 way it is not an entity, and `check` says so.

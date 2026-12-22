@@ -180,7 +180,7 @@ func newRoot() *cobra.Command {
 	cobra.EnableCommandSorting = false
 	root := &cobra.Command{
 		Use:           "khub",
-		Short:         "khub — schema-bound context management.",
+		Short:         "khub — OKF plus an ontology, a knowledge graph and an integrity gate, in git.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		// Click parses a group's own options at the group and does NOT forward
@@ -233,6 +233,7 @@ func newRoot() *cobra.Command {
 	registerUnlink(root)
 	registerRemove(root)
 	registerVerify(root)
+	registerReview(root)
 	registerQuery(root)
 	registerRun(root)
 	registerSearch(root)

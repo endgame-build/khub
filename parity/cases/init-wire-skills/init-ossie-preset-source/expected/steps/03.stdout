@@ -1,0 +1,1 @@
+{"error": {"code": "enum_violation", "message": "'angry' is not a valid mood (calm, loud)", "field": "mood", "expected": ["calm", "loud"]}}

@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"github.com/endgame-build/khub/internal/omap"
@@ -67,7 +66,7 @@ func LoadDocMode(text string, mode ResolveMode) (any, error) {
 		return nil, fmt.Errorf("unacceptable character #x%04x: control characters are not allowed\n"+
 			"  in \"<unicode string>\", position %d", ch, i)
 	}
-	f, err := parser.ParseBytes([]byte(text), 0)
+	f, err := parseYAML(text)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +330,8 @@ func foldPlain(origin, value string) (string, bool) {
 		}
 	}
 	folded := b.String()
-	want, got := strings.Fields(folded), strings.Fields(value)
+	// goccy drops a tab inside the scalar (see lexYAML), so neither side counts one.
+	want, got := strings.Fields(strings.ReplaceAll(folded, "\t", "")), strings.Fields(strings.ReplaceAll(value, "\t", ""))
 	if len(want) == 0 || len(want) > len(got) {
 		return "", false
 	}

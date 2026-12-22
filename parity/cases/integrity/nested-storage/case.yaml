@@ -8,7 +8,7 @@
 # relation, a missing one dangles. `id_ordinal` accepts a `NNN-` slug.
 steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
-- sh: "rm -rf .khub/templates knowledge && printf 'ontology:\\n  entities:\\n    epic: {}\\n    story: {}\\n    spec: {}\\n    adr: {}\\n' > .khub/ontology.yaml && printf 'policy:\\n  story: {path_refs: true}\\n' > .khub/policy.yaml && printf 'storage:\\n  epic: {layout: file, path: [\"work/{slug}/{slug}.md\", \"projects/{project}/work/{slug}/{slug}.md\"]}\\n  story: {layout: file, path: [\"work/{epic}/{slug}.md\", \"projects/{project}/work/{epic}/{slug}.md\"]}\\n  spec: {layout: file, path: \"spokes/{slug}/spec.md\"}\\n  adr: {layout: file, path: decisions, id_ordinal: true}\\n' > .khub/storage.yaml"
+- sh: "rm -rf .khub/templates knowledge && printf 'version: 0.3.0.dev0\\nname: demo\\nontology:\\n  - { concept: epic, type: EntityType }\\n  - { concept: story, type: EntityType }\\n  - { concept: spec, type: EntityType }\\n  - { concept: adr, type: EntityType }\\n' > .khub/ontology.yaml && printf 'policy:\\n  story: {path_refs: true}\\n' > .khub/policy.yaml && printf 'storage:\\n  epic: {layout: file, path: [\"work/{slug}/{slug}.md\", \"projects/{project}/work/{slug}/{slug}.md\"]}\\n  story: {layout: file, path: [\"work/{epic}/{slug}.md\", \"projects/{project}/work/{epic}/{slug}.md\"]}\\n  spec: {layout: file, path: \"spokes/{slug}/spec.md\"}\\n  adr: {layout: file, path: decisions, id_ordinal: true}\\n' > .khub/storage.yaml"
 - argv: ["schema", "--format", "json"]
 - argv: ["add", "epic", "--title", "Hub", "--id", "ep-1", "--format", "json"]
 - argv: ["add", "epic", "--title", "Proj", "--id", "ep-2", "--project", "p1", "--format", "json"]

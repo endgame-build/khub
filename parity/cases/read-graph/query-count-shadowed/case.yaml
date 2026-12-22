@@ -6,7 +6,9 @@
 # it, and the message says so. A bound that parses is always the edge count.
 steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
-- sh: "perl -pi -e 's/^(\\s+)tier:$/$1count: { type: number }\\n$1in_count: { type: number }\\n$1tier:/' .khub/ontology.yaml && grep -c 'count:' .khub/ontology.yaml"
+- sh: |
+    perl -0pi -e 's/(  - name: tier\n)/  - { name: count, roles: [{ concept: Decimal }], multiplicity: ManyToOne, verbalizes: ["{component} has count {Decimal}"] }\n  - { name: in_count, roles: [{ concept: Decimal }], multiplicity: ManyToOne, verbalizes: ["{component} has in count {Decimal}"] }\n$1/' .khub/ontology.yaml
+    grep -c 'name: count' .khub/ontology.yaml
 - argv: ["add", "component", "--title", "API", "--kind", "service", "--count", "3", "--in-count", "1"]
 - argv: ["query", "--type", "component", "--count", "3"]
 - argv: ["query", "--type", "component", "--in-count", "one"]

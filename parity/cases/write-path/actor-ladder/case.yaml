@@ -24,7 +24,8 @@ steps:
 - sh: |
     printf -- '---\ntype: requirement\ntitle: Hand\nkind: functional\ncreated: 2026-01-15\ngenerated: {by: Ilya Pukhalski, at: 2026-01-15T00:00:00Z}\n---\n' > knowledge/requirements/req-hand.md
 - argv: ["validate", "requirement/req-hand", "--format", "json"]
-- sh: "printf '    memo:\\n      attributes:\\n        by: { type: text }\\n' >> .khub/ontology.yaml"
+- sh: |
+    printf -- '- concept: memo\n  type: EntityType\n  relationships:\n  - { name: by, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ["{memo} is by {String}"] }\n' >> .khub/ontology.yaml
 - argv: ["add", "requirement", "--title", "Third", "--kind", "functional", "--by", "human:ilya", "--format", "json"]
 - argv: ["add", "memo", "--title", "Note", "--format", "json"]
 - argv: ["add", "memo", "--title", "Other", "--by", "human:ilya", "--format", "json"]

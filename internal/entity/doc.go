@@ -152,13 +152,10 @@ func mutateCollection(
 	}
 	// Comment-preserving write first: a hand-maintained yaml collection
 	// carries a header, inter-row and trailing comments that ruamel keeps
-	// across an edit (docs/collections-design.md). canon.ErrNoSplice means
-	// this particular change is not expressible in place — re-emit the whole
-	// file, which is byte-correct but drops the comments.
-	dumped, dumpErr := canon.SpliceCollection(text, rows, rtype.Storage.Fmt)
-	if errors.Is(dumpErr, canon.ErrNoSplice) {
-		dumped, dumpErr = canon.DumpCollection(rows, rtype.Storage.Fmt)
-	}
+	// across an edit (docs/collections-design.md). A change not expressible
+	// in place re-emits the whole file, which is byte-correct but drops the
+	// comments.
+	dumped, dumpErr := canon.SpliceOrDumpCollection(text, rows, rtype.Storage.Fmt)
 	if dumpErr != nil {
 		return false, dumpErr
 	}
@@ -188,6 +185,11 @@ func readDoc(root, path string) (*omap.Map, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	return parseDoc(path, text)
+}
+
+// parseDoc is readDoc over text the caller already read from path.
+func parseDoc(path, text string) (*omap.Map, string, error) {
 	if canon.FmtOf(path) != "md" {
 		return canon.Parse(text, canon.FmtOf(path))
 	}
@@ -223,10 +225,7 @@ func writeDoc(root, path string, out sink, meta *omap.Map, body string) (bool, e
 	if readErr != nil {
 		return false, readErr
 	}
-	text, err := canon.SpliceDoc(old, meta, body, fmtName, canon.Mode12)
-	if errors.Is(err, canon.ErrNoSplice) {
-		text, err = canon.Render(meta, body, fmtName)
-	}
+	text, err := canon.SpliceOrRender(old, meta, body, fmtName, canon.Mode12)
 	if err != nil {
 		return false, err
 	}

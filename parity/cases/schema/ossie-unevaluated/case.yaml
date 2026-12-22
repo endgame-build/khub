@@ -1,0 +1,51 @@
+# An Ossie ontology that carries constructs khub does not act on. The file
+# loads, a value type still types its attribute (step 3 refuses a word for a
+# number), and `schema` lists every kept construct under `unevaluated` with
+# the reason. A rule in another form, a
+# derivation, a supertype, a relationship among three concepts and a
+# relationship on a value type are each kept. `check` is unaffected.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    rm -rf .khub/templates knowledge .khub/policy.yaml .khub/storage.yaml
+    cat > .khub/ontology.yaml <<'DOC'
+    version: 0.3.0.dev0
+    name: demo
+    requires:
+      - invoice.total > 0
+    ontology:
+      - concept: Amount
+        type: ValueType
+        extends: [Decimal, Integer]
+        requires:
+          - Amount >= 0
+        relationships:
+          - { name: currency, roles: [{ concept: String }], verbalizes: ['{Amount} is in {String}'] }
+      - concept: party
+        type: EntityType
+      - concept: invoice
+        type: EntityType
+        extends: [party]
+        identify_by: [number]
+        requires:
+          - invoice.title
+          - invoice.paid_at >= invoice.issued_at
+          - invoice.sold_to_on
+        relationships:
+          - name: title
+            roles: [{ concept: String }]
+            multiplicity: ManyToOne
+            verbalizes: ['{invoice} is titled {String}']
+          - name: total
+            roles: [{ concept: Amount }]
+            multiplicity: ManyToOne
+            derived_by: ['invoice.net + invoice.tax']
+            verbalizes: ['{invoice} totals {Amount}']
+          - name: sold_to_on
+            roles: [{ concept: party }, { concept: Date }]
+            verbalizes: ['{invoice} was sold to {party} on {Date}']
+    DOC
+- argv: ["schema", "--format", "json"]
+- argv: ["add", "invoice", "--title", "March", "--total", "twelve"]
+- argv: ["add", "invoice", "--title", "March", "--total", "12"]
+- argv: ["check", "--format", "json"]

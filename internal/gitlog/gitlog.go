@@ -8,45 +8,10 @@
 package gitlog
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 )
-
-// run is gitlog._git: `git -C <root> <args>` with text capture, never failing
-// on a non-zero exit (Python's check=False). The returned code is the
-// process's returncode.
-//
-// Python builds no env, so subprocess.run inherits os.environ untouched — no
-// scrub, no locale pin, no GIT_* suppression. exec.Cmd with a nil Env inherits
-// the same way, so the port is the absence of code, deliberately.
-//
-// err is non-nil only when the git binary could not be started at all, which
-// is where Python raises FileNotFoundError (an OSError, rendered by the CLI
-// boundary as code os_error).
-func run(root string, args ...string) (stdout string, code int, err error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	var out, errOut bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errOut
-	return finish(cmd, &out)
-}
-
-// finish runs cmd and reads its outcome for run and runOffline.
-func finish(cmd *exec.Cmd, out *bytes.Buffer) (stdout string, code int, err error) {
-	runErr := cmd.Run()
-	if runErr != nil {
-		var exit *exec.ExitError
-		if !errors.As(runErr, &exit) {
-			return "", 0, runErr // could not spawn git at all
-		}
-		return out.String(), exit.ExitCode(), nil
-	}
-	return out.String(), 0, nil
-}
 
 // HasGitHistory is gitlog.has_git_history: whether root is a git repo with at
 // least one commit. An unborn HEAD reads the same as a non-repo — neither has
@@ -100,19 +65,23 @@ func Probe(root string) (Repo, error) {
 // None). Committer date, not author date, so one commit reads the same here
 // and anywhere else khub renders history.
 func LastCommitDate(root, relpath string) (d time.Time, ok bool, err error) {
+	d, _, err = lastCommitDate(root, relpath)
+	return d, !d.IsZero(), err
+}
+
+// lastCommitDate is LastCommitDate with a zero date for none, and whether git
+// read the history it asked for.
+func lastCommitDate(root, relpath string) (d time.Time, read bool, err error) {
 	stdout, code, err := run(root, "log", "-1", "--format=%cd", "--date=short", "--", relpath)
 	if err != nil {
 		return time.Time{}, false, err
 	}
 	out := strings.TrimSpace(stdout)
 	if code != 0 || out == "" {
-		return time.Time{}, false, nil
+		return time.Time{}, code == 0, nil
 	}
 	d, err = parseShortDate(out)
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	return d, true, nil
+	return d, true, err
 }
 
 // FirstCommitDate is gitlog.first_commit_date: the committer date of the FIRST
@@ -124,19 +93,21 @@ func LastCommitDate(root, relpath string) (d time.Time, ok bool, err error) {
 // tail; lift to `git log --diff-filter=A` if a merge-heavy history mis-dates
 // `created`.
 func FirstCommitDate(root, relpath string) (d time.Time, ok bool, err error) {
+	d, _, err = firstCommitDate(root, relpath)
+	return d, !d.IsZero(), err
+}
+
+func firstCommitDate(root, relpath string) (d time.Time, read bool, err error) {
 	stdout, code, err := run(root, "log", "--format=%cd", "--date=short", "--", relpath)
 	if err != nil {
 		return time.Time{}, false, err
 	}
 	lines := splitLines(strings.TrimSpace(stdout))
 	if code != 0 || len(lines) == 0 {
-		return time.Time{}, false, nil
+		return time.Time{}, code == 0, nil
 	}
 	d, err = parseShortDate(lines[len(lines)-1])
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	return d, true, nil
+	return d, true, err
 }
 
 // splitLines is str.splitlines() over already-stripped git output: the argv
@@ -171,7 +142,13 @@ type DateRequest struct {
 }
 
 // Dates holds available committer dates. Zero values mean no matching commit.
-type Dates struct{ First, Last time.Time }
+type Dates struct {
+	First, Last time.Time
+
+	// Unread marks a path whose history git failed to read, as in a partial
+	// clone, where khub fetches nothing. A zero date is then not an answer.
+	Unread bool
+}
 
 // CommitDates batches multiple paths on linear history. Merge history retains
 // the per-path helpers' history simplification and ordering semantics.
@@ -255,22 +232,18 @@ func CommitDates(root string, requests []DateRequest) (map[string]Dates, error) 
 	for _, request := range requests {
 		var dates Dates
 		if request.First {
-			d, ok, err := FirstCommitDate(root, request.Path)
+			d, read, err := firstCommitDate(root, request.Path)
 			if err != nil {
 				return nil, err
 			}
-			if ok {
-				dates.First = d
-			}
+			dates.First, dates.Unread = d, dates.Unread || !read
 		}
 		if request.Last {
-			d, ok, err := LastCommitDate(root, request.Path)
+			d, read, err := lastCommitDate(root, request.Path)
 			if err != nil {
 				return nil, err
 			}
-			if ok {
-				dates.Last = d
-			}
+			dates.Last, dates.Unread = d, dates.Unread || !read
 		}
 		out[request.Path] = dates
 	}

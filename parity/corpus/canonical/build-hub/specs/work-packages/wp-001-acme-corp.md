@@ -10,7 +10,7 @@ resource: Acme Corp
 tags:
 - alpha
 - beta
-status: planned
+progress: planned
 x_note: café — ß straße
 ---
 Body line one.

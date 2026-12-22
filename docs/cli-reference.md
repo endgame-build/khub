@@ -7,7 +7,7 @@ Do not edit by hand — regenerate instead.
 $ khub --help
 Usage: khub [OPTIONS] COMMAND [ARGS]...
 
-khub — schema-bound context management.
+khub — OKF plus an ontology, a knowledge graph and an integrity gate, in git.
 
 Options:
   --workspace, -C <path>  Operate on this workspace instead of the working directory.
@@ -26,6 +26,7 @@ Commands:
   unlink  Remove a relation: khub unlink initech-pov partner northwind.
   remove  Remove an entity, guarded by inbound edges: khub remove old-fragment [--force].
   verify  Record a review: khub verify ad-2026-01-15-use-jwt --by human:ilya.
+  review  Prompt for the open review lenses, or record the answers: khub review --changed <path>...
   query  Filter entities: khub query --type opportunity --stage prospect --format json.
   run  Run a saved query: khub run open-prospects --format json.
   search  Full-text search: khub search modernization --type transcript --format json.
@@ -38,7 +39,7 @@ Commands:
   stale  List entities past the `updated` threshold, oldest first: khub stale [--days N].
   recent  List entities touched within the window, newest first: khub recent [--days N].
   reindex  Regenerate the OKF index.md from the graph: khub reindex [--dry-run | --check].
-  export  Write the workspace as an OKF 0.2 bundle: khub export --okf DIR.
+  export  Write the workspace as an OKF 0.3 bundle: khub export --okf DIR.
   import  Read an OKF bundle into the workspace as drafts: khub import --okf DIR.
   viz  Render the typed graph to a self-contained Cytoscape HTML: khub viz [--out F] [--open] [--type T] [--aspect A].
   serve  Serve a read-only graph view on loopback: khub serve [--port 7777] [--aspect A].
@@ -84,11 +85,11 @@ Usage: khub upgrade [OPTIONS]
 
 Refresh an existing workspace: the shipped schema and templates, new scaffolds, the wire block.
 
-Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
+Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
 
 Options:
   --dry-run  Preview core and tail outcomes without changing the workspace.
-  --no-schema  Keep this workspace's .khub/ files — schema and templates — as they are; report what the shipped ontology has that they do not.
+  --no-schema  Keep this workspace's own schema and templates, converting only the ontology's language; report what the shipped ontology has that they do not.
   --no-wire  Skip re-wiring CLAUDE.md and AGENTS.md.
   --unlock <str>  Let the upgrade remove a locked type, or a locked predicate as type.predicate; repeatable.
   --format <str>  text confirmation (default); json emits every step's outcome. [default: text]
@@ -144,7 +145,7 @@ Options:
   --body <str>  Body prose as a string.
   --body-file <str>  Read the body from a file ('-' for stdin).
   --no-template  Start with an empty body. Refused on a type whose template has a required heading, since the result would fail validate; use --body to supply your own sections.
-  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
   --format <str>  text or json (emits the written record). [default: text]
   --help  Show this message and exit.
@@ -187,7 +188,7 @@ Options:
   --strict  Reject fields the schema does not declare.
   --body <str>  Replace the body with this string ('' clears it).
   --body-file <str>  Replace the body from a file ('-' for stdin).
-  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
   --format <str>  text or json (emits the updated record). [default: text]
   --help  Show this message and exit.
@@ -208,7 +209,7 @@ Arguments:
   TARGET <str>
 
 Options:
-  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
   --format <str>  text or json (emits the edge record). [default: text]
   --help  Show this message and exit.
@@ -229,7 +230,7 @@ Arguments:
   TARGET <str>
 
 Options:
-  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
   --format <str>  text or json (emits the edge record). [default: text]
   --help  Show this message and exit.
@@ -264,10 +265,28 @@ Usage: khub verify [OPTIONS] [ID]
 Record a review: khub verify ad-2026-01-15-use-jwt --by human:ilya.
 
 Options:
-  --by <str>  Who reviewed it (required): human:<name>, process:<name>, or <producer>[/<version>].
+  --by <str>  Who reviewed it (required): <scheme>:<id> such as human:<name> or process:<name>, or <producer>[/<version>].
   --at <str>  When, as ISO 8601 with a T and an offset; default now.
   --commit  Also make a signed git commit of the entity's file; refused when signing is not configured.
   --format <str>  text or json (emits the recorded event). [default: text]
+  --help  Show this message and exit.
+
+```
+
+## khub review
+
+```console
+$ khub review --help
+Usage: khub review [OPTIONS] [PATH]...
+
+Prompt for the open review lenses, or record the answers: khub review --changed <path>...
+
+Options:
+  --changed  Review only the entities stored at the paths that follow, resolved as get --path does; none given reviews nothing.
+  --record <str>  Record a reply from this file (- for stdin): {"verdicts": [{id, lens, rev, q, verdict, note}]}.
+  --by <str>  Who answered (required with --record): <scheme>:<id> such as human:<name> or process:<name>, or <producer>[/<version>].
+  --dry-run  With --record: check the reply and print what would be recorded; write nothing.
+  --format <str>  text (the prompt) or json. [default: text]
   --help  Show this message and exit.
 
 ```
@@ -462,6 +481,8 @@ Options:
   --stale  Fail the gate on active entities whose stale_after has passed.
   --require-verified  Fail the gate on active entities below --tier.
   --tier <str>  The review tier --require-verified asks for: machine or human. [default: machine]
+  --require-lenses  Fail the gate on applicable review lenses of active entities not in state pass (see khub review).
+  --changed  With --require-lenses: judge only the entities stored at the paths that follow.
   --mentions  Also suggest edges for entities a body names but no relation links (informational; never written).
   --format <str>  text (Rich on a TTY) or json. [default: text]
   --help  Show this message and exit.
@@ -520,9 +541,9 @@ Options:
 $ khub export --help
 Usage: khub export [OPTIONS]
 
-Write the workspace as an OKF 0.2 bundle: khub export --okf DIR.
+Write the workspace as an OKF 0.3 bundle: khub export --okf DIR.
 
-One md concept per entity at a path mirroring the workspace; json, yaml and collection rows are materialized as md. Declared relations become a `# Related` section of bundle-absolute links. Every directory gets an index.md, and the root one declares okf_version. Only entities are exported: .khub/, agent files and ignored paths stay out, and strays are listed. The bundle is built beside the target and swapped in, so a failed export changes nothing. A .khub-export file at the bundle root lists the files the export wrote. The target must be empty or absent, and must not overlap the workspace. --force replaces a target only when it holds that file, holds no .khub/ and no .git/, and holds nothing the file does not list.
+One md concept per entity at a path mirroring the workspace; json, yaml and collection rows are materialized as md. Declared relations become a `# Related` section of bundle-absolute links. Lens verdicts still in verified move to x-khub-lenses. Every directory gets an index.md, and the root one carries the workspace index.md's frontmatter, okf_version stamped. The workspace's Ossie ontology is copied to ontology.yaml. Only entities are exported: .khub/, agent files and ignored paths stay out, and strays are listed. The bundle is built beside the target and swapped in, so a failed export changes nothing. A .khub-export file at the bundle root lists the files the export wrote. The target must be empty or absent, and must not overlap the workspace. --force replaces a target only when it holds that file, holds no .khub/ and no .git/, and holds nothing the file does not list.
 
 Options:
   --okf <str>  The bundle directory to write (required).
@@ -546,7 +567,7 @@ Every `.md` concept in the bundle except index.md and log.md lands as a draft in
 Options:
   --okf <str>  The bundle directory to read (required).
   --type-map <str>  A YAML file mapping OKF types to this workspace's types.
-  --by <str>  Who `generated.by` records on a concept that has no `generated`. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub.
+  --by <str>  Who `generated.by` records on a concept that has no `generated`. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Plan the import and write nothing.
   --format <str>  text or json (every imported and skipped concept). [default: text]
   --help  Show this message and exit.

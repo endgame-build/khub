@@ -20,6 +20,14 @@ type schemaDoc struct {
 		Version string `json:"version"`
 	} `json:"provenance"`
 	Types []typeDef `json:"types"`
+	// Unevaluated is present for an Ossie ontology that carries constructs
+	// khub does not act on. No shipped preset has one, so nothing renders it.
+	Unevaluated []struct {
+		Concept      *string `json:"concept"`
+		Relationship *string `json:"relationship"`
+		Rule         string  `json:"rule"`
+		Reason       string  `json:"reason"`
+	} `json:"unevaluated"`
 }
 
 type baseDoc struct {

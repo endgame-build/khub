@@ -101,11 +101,12 @@ func TestValidateScalarTypeChecks(t *testing.T) {
 }
 
 // TS-INT-001-U04 (REQ-INT001-03): --strict rejects an undeclared key the open
-// schema passes.
+// schema passes. An `x-` key is an OKF extension key (§4.1), which it allows.
 func TestValidateStrictRejectsUndeclared(t *testing.T) {
 	root := freshWS(t)
 	seed(t, root, "clients/initech.md", kv{"type", "client"}, kv{"name", "Initech"},
-		kv{"vibe", "high"}, kv{"created", "2026-06-01"}, kv{"updated", "2026-06-01"})
+		kv{"vibe", "high"}, kv{"x-khub-lenses", []any{om("by", "human:ana")}}, kv{"x-other", 1},
+		kv{"created", "2026-06-01"}, kv{"updated", "2026-06-01"})
 
 	if open := mustValidate(t, root, nil, false); !open.OK() {
 		t.Fatalf("the open schema rejected an extension: %v", open.Errors)
@@ -120,8 +121,8 @@ func TestValidateStrictRejectsUndeclared(t *testing.T) {
 			found = true
 		}
 	}
-	if !found {
-		t.Fatalf("no error on the undeclared `vibe`: %v", strict.Errors)
+	if !found || len(strict.Errors) != 1 {
+		t.Fatalf("want one error, on the undeclared `vibe`: %v", strict.Errors)
 	}
 }
 
@@ -469,8 +470,9 @@ func writePresetDir(t *testing.T, name, doc string) string {
 }
 
 // validate names `khub upgrade` only for a value upgrade migrates: a retired
-// status it maps, bare `sources` entries, and a date-only `stale_after`. A typo gets the plain enum
-// error, and an object entry beside bare ones keeps its own index.
+// status it maps, bare `sources` entries and lens verdicts in `verified`. A typo gets the plain enum
+// error, and an object entry beside bare ones keeps its own index. A
+// date-only `stale_after` is an OKF 0.3 timestamp, so it raises nothing.
 func TestValidateNamesUpgradeOnlyForWhatItMigrates(t *testing.T) {
 	root := cleanWS(t)
 	dated := []kv{{"created", "2026-06-01"}, {"updated", "2026-06-01"}}
@@ -480,17 +482,18 @@ func TestValidateNamesUpgradeOnlyForWhatItMigrates(t *testing.T) {
 		"initech", om("resource", "https://ok.example"), om("id", "s3")}}}, dated...)...)
 	seed(t, root, "clients/expiring.md", append([]kv{{"type", "client"}, {"name", "E"}, {"stale_after", "2026-12-31"}}, dated...)...)
 	seed(t, root, "clients/soon.md", append([]kv{{"type", "client"}, {"name", "S"}, {"stale_after", "soon"}}, dated...)...)
+	seed(t, root, "clients/lensed.md", append([]kv{{"type", "client"}, {"name", "V"}, {"verified", []any{
+		om("by", "human:ana"), om("by", "agent/x", "lens", "rule"), om("by", "agent/x", "lens", "other")}}}, dated...)...)
 	var got []string
 	for _, e := range mustValidate(t, root, nil, false).Errors {
 		if e.Type == "client" {
 			got = append(got, e.Slug+" "+e.Field+": "+e.Reason)
 		}
 	}
-	pat := `(\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2}))`
+	pat := `(\d{4}-\d{2}-\d{2}([Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2}))?)`
 	want := []string{
-		"expiring stale_after: '2026-12-31' does not match the pattern for stale_after " + pat +
-			" — run `khub upgrade` to make a date-only stale_after a datetime",
 		"legacy status: 'active' is not a valid status (draft, stable, deprecated) — run `khub upgrade` to migrate a legacy status",
+		"lensed verified: verified holds lens verdicts (2) — run `khub upgrade` to move them to x-khub-lenses",
 		"mixed sources: sources holds bare entries ('initech') — run `khub upgrade` to move them to references",
 		"mixed sources: sources[2].resource is required",
 		"soon stale_after: 'soon' does not match the pattern for stale_after " + pat,

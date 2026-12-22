@@ -29,8 +29,400 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   leaves `status` as it is. `storage.yaml` keeps
   every other byte: the type's entry is spliced in place, CRLF included.
   `khub layout` lists where every type lands.
-- The Claude Code plugin (0.1.12) reads `khub layout migrate --execute` as a
+- The Claude Code plugin (0.1.15) reads `khub layout migrate --execute` as a
   write, so the band refreshes after a migration.
+
+### Security
+
+- **Reading a workspace no longer runs a program that git configuration
+  names.** `khub recent`, `stale`, `backfill` and `serve` ask git for history,
+  and in a repository from someone else the config could make git run a program
+  of its choice. Every read now overrules those settings, fetches nothing, and
+  refuses a repository found inside another one's files (git 2.38 and later).
+  `khub verify --commit` refuses such a repository too. It still runs the hooks,
+  filters and signing program `git commit` runs. khub 0.38.0 and earlier
+  are affected.
+
+### Fixed
+
+- **`log.showSignature=true` in the user's git config no longer breaks the
+  dates `recent`, `stale` and `backfill` read.** With signed commits they failed
+  or came back empty.
+- **`recent`, `stale` and `backfill` say when git could not read the whole
+  history**, in a note on stderr, and leave out what only git can date. A partial
+  clone made with `--filter=tree:0`
+  is the usual case, since khub no longer fetches what the clone lacks.
+  `git fetch --refetch --no-filter` gets the rest.
+- **A `*`, `?` or `[` in a file's name is part of the name when khub reads its
+  dates**, so a file no longer takes the date of others it would match.
+- **`khub verify --commit` commits the one file it verified** when the file's
+  name holds a `*`, `?` or `[`. The name was a pattern, so the signed commit also
+  took a new file it matched, such as `acme.md` for `ac[m]e.md`.
+
+### Changed
+
+- The README, the design memo and the npm package describe khub as an OKF
+  implementation that adds an ontology, a knowledge graph and an integrity gate
+  to plain files in git. Apache Ossie is still the format of `ontology.yaml`,
+  and the README covers it under Schema. The npm package gains the `okf`,
+  `open-knowledge-format` and `ontology` keywords.
+- The tagline `khub --help` prints is now "OKF plus an ontology, a knowledge
+  graph and an integrity gate, in git." It was "schema-bound context
+  management."
+
+### Fixed
+
+- **A key that ends in `<<` reads as an ordinary key.** khub took the last two
+  characters of a plain key such as `note<<` for a YAML merge key. A mapping
+  under it was merged into its parent and the key was lost, and any other value
+  made the file malformed, so `khub edit <id> --'note<<' x` wrote a file khub
+  could not read back.
+- **A tab inside an unquoted YAML value or key is kept.** `note: b<tab>c` read
+  as `bc`. khub writes such a value in double quotes, so only hand-written
+  files were affected. An entity holding one reads differently now, so a review
+  of it can read as superseded.
+
+## [0.38.0] — 2026-12-06
+
+khub follows [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md),
+finalized on 18 November 2026, as producer and consumer. A review counts
+toward `trust` only while it is current, any `<scheme>:<id>` is an actor, a
+date alone is a timestamp, an unknown `status` is not current, and a type can
+no longer give `status` values of its own. `reindex`
+keeps the bundle metadata on the root `index.md`, and `export --okf` carries
+it, the ontology, and OKF's `superseded_by` from a new base `supersedes` edge.
+Lens verdicts move out of `verified` to `x-khub-lenses`, where no OKF reader
+counts them as reviews. `khub upgrade` re-stamps the root `index.md` once and
+moves recorded lens verdicts; see Migration for the gates that can read
+existing content differently. CI checks the bundles `khub export`
+writes with the OKF 0.3 reference checker (`validate.py --strict`) and
+cross-checks khub's trust against the reference parser.
+
+### Added
+
+- **A base `supersedes` relation on every type, for OKF 0.3's `superseded_by`
+  (§5.4).** It is stored on the replacement, `to: any`, many and acyclic, so
+  the graph keeps one forward edge and `khub history` walks it with no flag. A
+  type may redeclare it, as build-hub's adr does. validate reports a gap while
+  a superseded entity is not `status: deprecated`, since OKF reads it as
+  current until then; that covers a type's own `supersedes` too, so a
+  build-hub adr that replaced one still stable gains a gap.
+  `khub export --okf` writes `superseded_by: /<path>.md` on a deprecated
+  entity exactly one other supersedes, over any value the entity carries, and
+  `khub import` turns a deprecated concept's `superseded_by` into
+  `supersedes` on the replacement and drops the key, which khub derives.
+  Every type gains the relation in `schema`, so `schema` and `viz` output
+  count one more edge.
+- **`khub export --okf` carries bundle metadata and the ontology, and keeps
+  lens verdicts out of `verified`.** The bundle's root `index.md` keeps the
+  frontmatter of the workspace's own `index.md` (`title`, `license`, extension
+  keys, comments), `okf_version` stamped, and gains `x-khub-ontology:
+  /ontology.yaml`; the workspace's `.khub/ontology.yaml` is copied byte for
+  byte to `ontology.yaml` at the bundle root and listed in the JSON's new
+  `assets`. Frontmatter there that does not parse refuses as `malformed_index`,
+  and an md entity whose frontmatter only the scan reads (a `----` fence, or
+  one with trailing spaces) refuses as `malformed_entity` rather than being
+  copied unconverted.
+  `x-khub-lenses` is copied as written, and a lens verdict a workspace not yet
+  upgraded keeps in `verified` moves after the ones there, since another OKF
+  0.3 reader would count it as a review (§5.3).
+- The plugin (0.1.14) ships the `khub` skill that says any `<scheme>:<id>`
+  verifier other than `human:` reads as machine.
+
+### Changed
+
+- **Lens verdicts live in `x-khub-lenses`, not `verified` (OKF 0.3 §5.3).**
+  OKF reads every `verified` entry as a review of the whole concept, and
+  `reindex` stamps the workspace as an OKF 0.3 bundle, so another reader
+  counted each verdict as a review. `khub review --record` now appends to
+  `x-khub-lenses`, an undeclared OKF extension key (§4.1), so recording a
+  verdict still moves no `rev` and stamps no `generated`, and needs no
+  `verified` declared on the type. `review` and `check --require-lenses` read
+  verdicts from there only; one left in `verified` counts for nothing, and
+  `validate` names it with `run khub upgrade`, which moves it.
+  `superseded_verifications` indexes `verified`, which now holds reviews
+  only. `validate --strict` accepts every `x-` key, and `serve` no longer
+  lists `x-khub-lenses` as an attribute.
+- **Only a current review counts toward `trust` (OKF 0.3 §5.3).** A
+  `verified` event counts only when its `at` is at or after the entity's
+  `generated.at`, as well as matching its `rev` when it records one. An event
+  another tool wrote, with no `rev`, no longer holds forever: once the content
+  changes after it, it reads as no review. A tier can only go down under this
+  rule. `check`'s `superseded_verifications` rows gain `reason` (`rev` or
+  `generated`), and `rev` is null for an event that recorded none.
+- **Any `<scheme>:<id>` is an actor (OKF 0.3 §7).** `team:fpa` and other
+  schemes are accepted by `verify --by` and `review --record --by`, raise no
+  validate gap, and count toward the `machine` tier; only `human:` makes it
+  `human`.
+- **A date alone is an OKF timestamp (OKF 0.3 §5).** `generated.at`,
+  `verified[].at`, `stale_after`, a source's `last_modified` and the
+  `usage_window` bounds accept `YYYY-MM-DD`, quoted or a YAML date, meaning the
+  start of that day in UTC, and validate no longer reports it. khub still
+  writes a review as a date-time: `verify --at 2026-01-14` refuses as before.
+  `khub upgrade` no longer rewrites a date-only `stale_after`.
+- **A `stale_after` that does not parse is never fresh (OKF 0.3 §5.5).** It
+  counts as expired in `status`, `stale`, `check --stale` and `serve`; the
+  last two name the value (`its stale_after, "soon", does not parse`), and
+  name the date of one that has passed. A null or empty one is no date. A
+  past date-only `stale_after` now expires too.
+- **A `status` outside `draft | stable | deprecated` is not current (OKF 0.3
+  §5.4).** It was read as `stable`. It is now kept as written and read as
+  unpublished: `draft: true` in rows, outside `check`'s active set, and matched
+  as written by `query --status`. validate still reports it.
+- **`status` takes the OKF lifecycle values only (OKF 0.3 §5.4).** A type
+  that redeclares `status` with a value outside `draft | stable | deprecated`,
+  as another type, or with a default outside those values is refused by every
+  command, `upgrade --no-schema` included, as a `schema_error` (exit 2). Its
+  values used to read as stable. A type may still narrow the enum or make
+  `status` required. The error names the fix: `khub upgrade --no-schema`
+  renames the type's own attribute to `state` in the ontology, and in the
+  storage path templates, by-value id prefix and template lenses that read
+  it, editing only those tokens, reports each file as a `renamed` change
+  with its original as the `.bak`, and moves each value there. Renaming it
+  by hand first picks another name; a type that already declares `state`, or
+  a lens that mixes lifecycle values with the type's own, must be renamed by
+  hand. A workspace still in
+  khub's own vocabulary refuses as `schema_needs_upgrade` first. A lifecycle
+  value a narrowed enum lacks never moves to another field, so a
+  `status: draft` stays a draft.
+- **`status` judges OKF 0.3 conformance (§11.1).** A `.md` file without
+  frontmatter or without a `type` is no concept and no longer breaks it, so a
+  `README.md` or a `docs/` page leaves `okf_conformant` true. A file breaks it
+  when its frontmatter does not parse as a mapping (a scalar, a list, YAML
+  that does not parse, a fence never closed), or when it is an `index.md` or
+  `log.md` out of shape. The root `index.md` may carry bundle metadata
+  (`title`, `description`, `license`, extension keys) beside `okf_version`.
+- **Link destinations are percent-encoded URI references (OKF 0.3 §6).** The
+  links `reindex`, `export` and `wire` write encode every byte outside the
+  RFC 3986 unreserved set and `/` (`my docs/a.md` is `my%20docs/a.md`), where
+  a path with a space or a parenthesis was wrapped in `<…>` before.
+- **`khub reindex` keeps the root `index.md` frontmatter and stamps OKF 0.3
+  (§8.1).** The frontmatter is the bundle's metadata: every key, comment and
+  quoting is kept, and `okf_version` is set to `'0.3'` in place (appended when
+  absent), where reindex used to rewrite it to `okf_version` alone. Frontmatter
+  that does not parse refuses as `malformed_index` (exit 2) under `reindex`
+  and `reindex --check`, instead of being dropped; `--dry-run` previews over
+  it. `init`, `upgrade` and `export --okf` stamp `0.3` too, so an upgrade
+  rewrites the stamp once. A `khub` before 0.38.0 would stamp `0.2` back.
+- **The default actor is `khub/<version>` (OKF 0.3 §7).** A write nothing
+  else names is stamped `generated.by: khub/0.38.0`, the `<producer>/<version>`
+  form OKF gives a tool, where it was a bare `khub`. `--by`, `KHUB_ACTOR` and
+  `agent/claude-code` under Claude Code still come first.
+
+### Fixed
+
+- **A string YAML 1.1 reads as another type is written quoted (OKF 0.3 §4).**
+  `khub add client --name yes --industry 1:30` wrote `name: yes` and
+  `industry: 1:30`, which khub's own scan, and any PyYAML reader, read back as
+  `true` and `90`. They are now written `'yes'` and `'1:30'`, and the same holds
+  for `no`, `on`, `off` and 1.1 octals like `017`. A plain value already on disk
+  keeps its bytes until it is edited.
+
+### Migration
+
+1. Update the binary everywhere a workspace is written or gated, CI
+   included. A khub before 0.38.0 stamps `okf_version: '0.2'` back on
+   `reindex` and drops the root `index.md` metadata, and its
+   `reindex --check` reads a 0.38.0 index as stale.
+2. If a type redeclares `status` with values of its own, every command
+   refuses the workspace. Run the next step with `--no-schema`: it renames
+   that attribute to `state` (or rename it in `.khub/ontology.yaml` first to
+   choose the name) and moves each value there. A plain `khub upgrade`
+   replaces the ontology with the preset's instead, rename included.
+3. Run `khub upgrade --dry-run`, then `khub upgrade` (with `--no-schema`
+   after step 2). On a 0.37.0 workspace it rewrites the root `index.md`,
+   whose stamp becomes `'0.3'` (`index: updated`), and moves the lens
+   verdicts `khub review --record` wrote to `verified` to the end of
+   `x-khub-lenses` (`migrated` lists each entity, `verified →
+   x-khub-lenses`; a `verified` left empty goes). Apart from those, the
+   ontology step 2 renames and the status values it moves, no file
+   changes. Until it runs, `review` and `check --require-lenses`
+   read those verdicts as missing. An older workspace also takes the
+   migrations it always took.
+4. Run `khub check`, and the gates your CI runs. Four readings can differ
+   from 0.37.0:
+   - A `supersedes:` key an entity carried without its type declaring it is
+     now the base relation. A value that names no entity is a `validate`
+     error and a `dangling` finding, so `check` fails until it is fixed or
+     removed; a value that names one becomes an edge.
+   - `check --require-verified` can fail where a review no longer counts: one
+     another tool wrote, with no `rev`, that predates the last content change;
+     one whose `at` is earlier than `generated.at`, such as
+     `khub verify --at <past date>`; and every review of an entity whose
+     `generated.at` does not parse. Fix `generated.at`, or re-verify the entity.
+   - `check --stale` can fail on a `stale_after` that does not parse or on a
+     past date alone. Fix or extend the date.
+   - An entity whose `status` is outside `draft | stable | deprecated` reads
+     as unpublished and leaves `check`'s active set. Set `stable` to publish
+     it again.
+5. `validate` reports a gap for each entity that `supersedes` one not yet
+   `status: deprecated`, build-hub's adr included. Gaps never fail a gate;
+   deprecate the replaced entity when the replacement is current.
+
+### Known gaps
+
+- khub still reads entity frontmatter at YAML 1.1 for the scan, where OKF 0.3
+  §4 says 1.2, so a plain `yes` or `017` another producer wrote reads as a
+  boolean or a number.
+
+## [0.37.0] — 2026-12-03
+
+Teams use a khub workspace as the knowledge harness of coding agents, and
+templates already carry review questions (lenses) that khub printed but never
+recorded an answer to. `khub review` asks every open lens of the entities a
+change touches as one prompt, `khub review --record` keeps each answer as a
+verdict that goes stale when the content or the question changes, and
+`khub check --require-lenses --changed <path>...` gates a pull request on the
+lenses of what it changed, so old debt elsewhere never fails it. khub calls no
+model: an agent, a person or a script answers. Without the new flags every
+command behaves as before, and the workspace format is unchanged, so no
+`khub upgrade` is needed.
+
+### Added
+
+- **`khub review [--changed <path>...]`.** The open lenses of the entities at
+  those paths (resolved as `get --path` resolves them), or of every active
+  entity with one, as a prompt with each body verbatim, or as JSON: every
+  applicable lens with its question hash `q` and its state (`pass`, `fail`,
+  `stale`, `unreviewed`), and the paths that named no entity with a lens.
+- **`khub review --record <file|-> --by <actor> [--dry-run]`.** Appends one
+  lens verdict `{by, at, rev, lens, verdict, q, note?}` per reply verdict to
+  the entity's `verified` list, all or none. The reply carries the `rev` and
+  `q` the reviewer saw. It refuses the whole batch on an unknown entity, a
+  lens that does not apply (`lens_not_applicable`), a bad verdict
+  (`invalid_verdict`), a fail with no note (`note_required`), a reply that is
+  not the shape (`invalid_reply`), an invalid actor, a lens answered twice
+  (`duplicate_verdict`), or a rev or question that is not current
+  (`stale_reply`). A write that fails is undone, and an undo that fails too
+  refuses with `review_write_failed`, naming the files left. Like `verify`,
+  it bumps no `updated` and stamps no `generated`; it prints the write
+  warnings in a session.
+- **`khub check --require-lenses [--changed <path>...]`.** A `lenses` bucket,
+  `{id, type, slug, lens, state}` per applicable lens of an active entity not
+  in state `pass`, that fails the gate; absent without the flag. A `--changed`
+  path that names no entity is named on stderr; one that names a draft is
+  not judged.
+- `khub serve`: a `mermaid` fence in an entity body is drawn as a diagram,
+  with its source one click below. The diagram is drawn in a sandboxed frame
+  that cannot reach the page, and a source that does not parse or is too long
+  shows why. The binary grows by the vendored mermaid bundle, about 3.5 MB.
+- The plugin (0.1.13) ships the `khub` skill that tells an agent when to
+  record lens verdicts with `khub review`.
+
+### Changed
+
+- **A `verified` event with a `lens` key never counts toward trust.** No tier,
+  `query --trust`, `status` count, `check --require-verified` or
+  `superseded_verifications` row counts a lens verdict, and the served page
+  does not show one as a review. Events without `lens` count as before. An
+  older khub reads a lens verdict, a `fail` included, as a live review: upgrade
+  every binary that reads the workspace before you record one.
+
+## [0.36.0] — 2026-11-29
+
+A workspace's domain layer is now an [Apache Ossie](https://github.com/apache/ossie)
+ontology, a vendor-neutral format other tools read. `khub init` writes one, and
+both shipped presets are authored as one. This release changes the workspace
+format, and `khub upgrade` converts each workspace in place: run it once after
+updating the binary. Until then every other command refuses the workspace and
+names `khub upgrade`. The resolved schema and every entity file are unchanged,
+and so is every command's JSON apart from the two changes under Changed.
+
+### Breaking
+
+- **`.khub/ontology.yaml` is an Ossie ontology.** A type is a concept of type
+  `EntityType`, a field or a relation is a relationship, and `IN`,
+  `REGEXP_LIKE` and presence rules are `enum`, `pattern` and `required`. What
+  Ossie has no word for (the capture cue, an inverse, `acyclic`, a default, a
+  union's targets, an object's fields) sits under `annotations.khub`. khub
+  reads Ossie `0.3.0.dev0`. See
+  [docs/schema.md](docs/schema.md#authoring-a-type).
+- **A workspace not yet upgraded is refused.** While `.khub/ontology.yaml` is
+  in khub's own vocabulary, every command but `khub upgrade` exits 2 with
+  `schema_needs_upgrade`, naming `khub upgrade` and, for a workspace with types
+  of its own, `khub upgrade --no-schema`. `khub doctor` fails its schema check
+  with the same code. `khub init --force` still recreates a missing file, such
+  as `config.yaml`, so the upgrade can run.
+- **An older khub cannot read a converted workspace.** Every command refuses
+  with `schema_error`, `Cannot parse schema: schema file …/.khub/ontology.yaml:
+  'ontology' is not a mapping`, and its `upgrade` would put the old vocabulary
+  back. Move everyone working in a repository to this version together.
+
+### Added
+
+- **`khub upgrade` converts the ontology.** A file in khub's own vocabulary
+  that resolves to the same schema as the shipped ontology is reported as
+  `converted` and leaves no `.bak`, since it held nothing of the workspace's
+  own. Any
+  other is `replaced` by the shipped ontology, as before, with the original
+  kept as `.khub/ontology.yaml.bak`.
+- **`khub upgrade --no-schema` converts too.** It keeps the workspace's own
+  types and moves only the file's language, so it is the path for a
+  hand-written ontology. The original is kept as `.khub/ontology.yaml.bak`.
+  The schema is read before and after, and a difference refuses the run with
+  nothing written (`upgrade_conversion_mismatch`). It used to leave every
+  layer file alone.
+- **`khub upgrade --no-schema` runs without the preset.** A workspace made
+  from a `--preset-source` directory that is not on this machine, as after a
+  clone elsewhere, used to refuse every upgrade (`unknown_preset`). Under
+  `--no-schema` it now converts, reports no `schema_drift`, and prints one
+  note saying the preset was not read. A plain upgrade still needs the preset.
+- **A `--preset-source` preset may stay in khub's own vocabulary.** `khub
+  init` and `khub upgrade` translate it, so the workspace gets an Ossie
+  ontology.
+- **`khub schema` lists what it does not evaluate.** An Ossie rule in another
+  form, a derivation, a supertype and a relationship among three concepts stay
+  in the file as written, and `schema` names each under `unevaluated` with the
+  reason. The key is absent when there is none.
+- **An ontology in another Ossie version is refused, never replaced**
+  (`schema_version_unsupported`, exit 2), by every command and by `upgrade`.
+
+### Changed
+
+- **A pattern RE2 cannot compile is located in the Ossie file.** The refusal
+  reads `Invalid schema at ontology.<ValueType>.requires.<n>: Value error,
+  invalid pattern: …`, where it read `Invalid pattern at
+  ontology.entities.<type>.attributes.<name>: …`. The code is still
+  `invalid_schema`.
+- **`khub upgrade --help`** describes the conversion and what `--no-schema`
+  keeps.
+
+### Fixed
+
+- **`khub reindex --check` reads an index of any size.** On a workspace of
+  tens of thousands of entities khub writes an `index.md` past 4 MiB, and the
+  check refused its own file as `malformed_entity`. The cap guards documents
+  khub parses; `index.md` is only compared.
+
+### Migration
+
+1. Update the binary, then run `khub upgrade --dry-run` in each workspace. It
+   plans `converted .khub/ontology.yaml` and writes nothing.
+2. Run `khub upgrade`. A workspace whose ontology was edited by hand, or that
+   adds types of its own, runs `khub upgrade --no-schema` instead, which keeps
+   those types. Plain `khub upgrade` there puts the shipped ontology in place
+   and reports the workspace's own types as `removed_types`, as it always has.
+3. Commit `.khub/ontology.yaml`. A `.bak` beside it is the file as it was;
+   delete it once the upgrade is committed. The converted file is written
+   whole, so a comment in the old one survives only in the `.bak`. Copy any
+   you want to keep before deleting it.
+
+`--no-schema` refuses four shapes that have no Ossie form, and names the fix:
+a `policy:` or `storage:` block inside `ontology.yaml` (move it to its own
+file), an `ontology:` block inside `policy.yaml` or `storage.yaml` (move its
+types into `ontology.yaml`), a type named like a built-in Ossie concept such
+as `String` or `Date` (rename it), and an empty attribute or relation name.
+
+### Notes
+
+- A preset's own version now sits under `annotations.khub.version` of its
+  `ontology.yaml`, because the top-level `version` is the Ossie
+  specification's. `init` still records it in `.khub/config.yaml`.
+- The base block every type inherits stays embedded in the binary, in khub's
+  own vocabulary. `khub schema base` prints it.
+- Both shipped presets resolve to the schema they did before. Each
+  relationship carries a sentence that reads it (`verbalizes`), such as
+  "{use-case} is served by {component}". khub does not read the sentences yet.
 
 ## [0.35.0] — 2026-11-24
 
