@@ -12,7 +12,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   complete keys and flag a typo'd key or a bad value as you type.
   `ontology.yaml` uses the schema Apache Ossie publishes. See
   [Editor validation](docs/schema.md#editor-validation-json-schema) for both.
-  The plugin (0.1.15) reads the command as a schema view. Closes #19.
+  The plugin (0.1.16) reads the command as a schema view. Closes #19.
+
 ## [0.38.1] — 2026-12-22
 
 ### Security

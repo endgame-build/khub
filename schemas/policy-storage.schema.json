@@ -47,35 +47,90 @@
       "properties": {
         "required": {
           "description": "Singleton only: check reports the type's file when it is missing.",
-          "allOf": [
+          "anyOf": [
             {
-              "$ref": "#/definitions/bool"
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                0,
+                1
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(1|[tT][rR][uU][eE]|[tT]|[yY][eE][sS]|[yY]|[oO][nN]|0|[fF][aA][lL][sS][eE]|[fF]|[nN][oO]|[nN]|[oO][fF][fF])$"
             }
           ]
         },
         "orphan": {
           "description": "When true, an entity of this type with no edges is never reported as an orphan.",
-          "allOf": [
+          "anyOf": [
             {
-              "$ref": "#/definitions/bool"
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                0,
+                1
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(1|[tT][rR][uU][eE]|[tT]|[yY][eE][sS]|[yY]|[oO][nN]|0|[fF][aA][lL][sS][eE]|[fF]|[nN][oO]|[nN]|[oO][fF][fF])$"
             }
           ]
         },
         "path_refs": {
           "description": "When true, this type's relation values may name a workspace file by its path.",
-          "allOf": [
+          "anyOf": [
             {
-              "$ref": "#/definitions/bool"
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                0,
+                1
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(1|[tT][rR][uU][eE]|[tT]|[yY][eE][sS]|[yY]|[oO][nN]|0|[fF][aA][lL][sS][eE]|[fF]|[nN][oO]|[nN]|[oO][fF][fF])$"
             }
           ]
         },
         "retention": {
-          "description": "The end-of-life rule check reports against. khub never deletes an entity.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/retention"
+          "description": "Report an entity whose updated date, else created, is more than days old. khub never deletes one.",
+          "type": "object",
+          "properties": {
+            "days": {
+              "description": "Age in days past which check reports the entity.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "no_outbound": {
+              "description": "When true, report only an entity that also has no outbound edge.",
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "enum": [
+                    0,
+                    1
+                  ]
+                },
+                {
+                  "type": "string",
+                  "pattern": "^(1|[tT][rR][uU][eE]|[tT]|[yY][eE][sS]|[yY]|[oO][nN]|0|[fF][aA][lL][sS][eE]|[fF]|[nN][oO]|[nN]|[oO][fF][fF])$"
+                }
+              ]
             }
-          ]
+          },
+          "required": [
+            "days"
+          ],
+          "additionalProperties": false
         },
         "waive": {
           "description": "Accepted check findings, keyed by the slug of an entity of this type.",
@@ -96,9 +151,19 @@
         },
         "locked": {
           "description": "When true, khub upgrade refuses a schema that drops this type unless --unlock names it.",
-          "allOf": [
+          "anyOf": [
             {
-              "$ref": "#/definitions/bool"
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                0,
+                1
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(1|[tT][rR][uU][eE]|[tT]|[yY][eE][sS]|[yY]|[oO][nN]|0|[fF][aA][lL][sS][eE]|[fF]|[nN][oO]|[nN]|[oO][fF][fF])$"
             }
           ]
         },
@@ -117,29 +182,6 @@
           ]
         }
       },
-      "additionalProperties": false
-    },
-    "retention": {
-      "description": "Report an entity whose updated date, else created, is more than days old.",
-      "type": "object",
-      "properties": {
-        "days": {
-          "description": "Age in days past which check reports the entity.",
-          "type": "integer",
-          "minimum": 1
-        },
-        "no_outbound": {
-          "description": "When true, report only an entity that also has no outbound edge.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/bool"
-            }
-          ]
-        }
-      },
-      "required": [
-        "days"
-      ],
       "additionalProperties": false
     },
     "waiver": {
@@ -240,17 +282,37 @@
         },
         "id_date": {
           "description": "When true, a minted id carries the day it was minted: <prefix>-<YYYY-MM-DD>-<slug>.",
-          "allOf": [
+          "anyOf": [
             {
-              "$ref": "#/definitions/bool"
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                0,
+                1
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(1|[tT][rR][uU][eE]|[tT]|[yY][eE][sS]|[yY]|[oO][nN]|0|[fF][aA][lL][sS][eE]|[fF]|[nN][oO]|[nN]|[oO][fF][fF])$"
             }
           ]
         },
         "id_ordinal": {
           "description": "When true, a slug may open with an NNN- ordinal instead of reporting it.",
-          "allOf": [
+          "anyOf": [
             {
-              "$ref": "#/definitions/bool"
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                0,
+                1
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(1|[tT][rR][uU][eE]|[tT]|[yY][eE][sS]|[yY]|[oO][nN]|0|[fF][aA][lL][sS][eE]|[fF]|[nN][oO]|[nN]|[oO][fF][fF])$"
             }
           ]
         },
@@ -301,24 +363,6 @@
         "map"
       ],
       "additionalProperties": false
-    },
-    "bool": {
-      "description": "A boolean. khub also reads 1, true, t, yes, y, on, 0, false, f, no, n, off, in any case.",
-      "anyOf": [
-        {
-          "type": "boolean"
-        },
-        {
-          "enum": [
-            0,
-            1
-          ]
-        },
-        {
-          "type": "string",
-          "pattern": "^(1|[tT][rR][uU][eE]|[tT]|[yY][eE][sS]|[yY]|[oO][nN]|0|[fF][aA][lL][sS][eE]|[fF]|[nN][oO]|[nN]|[oO][fF][fF])$"
-        }
-      ]
     }
   }
 }

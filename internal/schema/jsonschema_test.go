@@ -80,7 +80,7 @@ var keyLists = []struct {
 }{
 	{"layerDocKeys", layerDocKeys, []string{}, ""},
 	{"policyTypeKeys", policyTypeKeys, []string{"definitions", "policy"}, "applyPolicyDecl"},
-	{"retentionKeys", retentionKeys, []string{"definitions", "retention"}, "buildRetentionDecl"},
+	{"retentionKeys", retentionKeys, []string{"definitions", "policy", "properties", "retention"}, "buildRetentionDecl"},
 	{"WaivableFindings", WaivableFindings, []string{"definitions", "waiver"}, ""},
 	{"storageTypeKeys", storageTypeKeys, []string{"definitions", "storage"}, "applyStorageDecl"},
 	{"idPrefixDeclKeys", idPrefixDeclKeys, []string{"definitions", "id_prefix_by"}, "buildIDPrefixDecl"},
@@ -373,6 +373,83 @@ func TestJSONSchemaKnownGaps(t *testing.T) {
 		if validateDoc(t, s, mustParseDoc(t, text)) != nil {
 			t.Errorf("the JSON Schema now refuses this known gap:\n%s", text)
 		}
+	}
+}
+
+// TestJSONSchemaOnTextKhubReadsAsANumber pins the values docs/schema.md lists
+// as read differently: khub takes an unquoted 1_0 or 0b11 as a number
+// and 2026-01-01 as a date, and an editor takes each as text, which the quoted
+// document stands for.
+func TestJSONSchemaOnTextKhubReadsAsANumber(t *testing.T) {
+	s := compiledSchema(t)
+	for _, c := range []struct {
+		doc          string
+		values       []string
+		khub, editor bool
+	}{
+		{"policy:\n  a: { retention: { days: %s } }\n", []string{"1_0", "0b11"}, true, false},
+		{"policy:\n  a: { orphan: %s }\n", []string{"0b1"}, true, false},
+		{"policy:\n  a: { waive: { x: { orphans: %s } } }\n", []string{"2026-01-01", "1_0", "0b11"}, false, true},
+		{"policy:\n  a: { locked_relations: [%s] }\n", []string{"2026-01-01", "1_0", "0b11"}, false, true},
+		{"storage:\n  a: { layout: file, path: %s }\n", []string{"2026-01-01", "1_0", "0b11"}, false, true},
+		{"storage:\n  a: { layout: file, id_prefix: { by: %s, map: { x: p, y: q } } }\n",
+			[]string{"2026-01-01", "1_0", "0b11"}, false, true},
+	} {
+		for _, value := range c.values {
+			text := fmt.Sprintf(c.doc, value)
+			if reason := walkError(t, text); (reason == "") != c.khub {
+				t.Errorf("khub accepts = %v, want %v (%s):\n%s", reason == "", c.khub, reason, text)
+			}
+			err := validateDoc(t, s, mustParseDoc(t, fmt.Sprintf(c.doc, "'"+value+"'")))
+			if (err == nil) != c.editor {
+				t.Errorf("an editor accepts = %v, want %v (%v):\n%s", err == nil, c.editor, err, text)
+			}
+		}
+	}
+}
+
+// TestEveryBooleanShowsItsOwnMeaning holds each boolean key to its own
+// description beside an inline rule. An editor resolves a $ref first and shows
+// the shared definition's text on hover, in place of the key's.
+func TestEveryBooleanShowsItsOwnMeaning(t *testing.T) {
+	root := committedSchema(t)
+	defs := []string{"definitions", "policy", "properties"}
+	storage := []string{"definitions", "storage", "properties"}
+	seen := map[string]string{}
+	for _, c := range []struct {
+		at         []string
+		key, about string
+	}{
+		{defs, "required", "check reports the type's file when it is missing"},
+		{defs, "orphan", "never reported as an orphan"},
+		{defs, "path_refs", "may name a workspace file by its path"},
+		{defs, "locked", "refuses a schema that drops this type"},
+		{append(slices.Clone(defs), "retention", "properties"), "no_outbound", "no outbound edge"},
+		{storage, "id_date", "carries the day it was minted"},
+		{storage, "id_ordinal", "may open with an NNN- ordinal"},
+	} {
+		property := dig(t, root, append(slices.Clone(c.at), c.key))
+		if keys := strings.Join(property.Keys(), ","); keys != "description,anyOf" {
+			t.Errorf("%s holds %s, want its description beside an inline rule", c.key, keys)
+		}
+		text, _ := property.Value("description").(string)
+		if !strings.Contains(text, c.about) {
+			t.Errorf("%s says %q, want it to mention %q", c.key, text, c.about)
+		}
+		if other, dup := seen[text]; dup {
+			t.Errorf("%s and %s share one description", c.key, other)
+		}
+		seen[text] = c.key
+	}
+	raw, err := os.ReadFile(jsonSchemaFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(raw, []byte(`"type": "boolean"`)); n != len(seen) {
+		t.Errorf("the schema holds %d booleans, this test %d", n, len(seen))
+	}
+	if bytes.Contains(raw, []byte(`"allOf"`)) {
+		t.Error("a $ref is wrapped to carry a description, which an editor does not show")
 	}
 }
 

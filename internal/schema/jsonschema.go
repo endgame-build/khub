@@ -14,7 +14,9 @@ package schema
 // layer block that is falsy but neither a mapping nor null (`policy: false`)
 // loads as empty, and an `ontology` block belongs in ontology.yaml. It is
 // looser where a rule spans fields or files and where JSON Schema cannot say
-// what the loader checks. docs/schema.md ("Editor validation") lists both.
+// what the loader checks. An editor also reads a few unquoted values as text
+// that khub reads as a date or a number, so it judges those differently.
+// docs/schema.md ("Editor validation") lists all of these.
 
 import (
 	"fmt"
@@ -42,28 +44,26 @@ func LayerJSONSchema() *omap.Map {
 	defs.Set("policy", object(
 		"One type's workspace gates.",
 		policyTypeKeys, props{
-			"required": ref("bool", "Singleton only: check reports the type's file when it is missing."),
-			"orphan": ref("bool",
+			"required": laxBool("Singleton only: check reports the type's file when it is missing."),
+			"orphan": laxBool(
 				"When true, an entity of this type with no edges is never reported as an orphan."),
-			"path_refs": ref("bool",
+			"path_refs": laxBool(
 				"When true, this type's relation values may name a workspace file by its path."),
-			"retention": ref("retention",
-				"The end-of-life rule check reports against. khub never deletes an entity."),
+			"retention": object(
+				"Report an entity whose updated date, else created, is more than days old. khub never deletes one.",
+				retentionKeys, props{
+					"days": minimum(typed("integer", "Age in days past which check reports the entity."), 1),
+					"no_outbound": laxBool(
+						"When true, report only an entity that also has no outbound edge."),
+				}, "days"),
 			"waive": nullable(propertyNames(mapOf(ref("waiver"),
 				"Accepted check findings, keyed by the slug of an entity of this type."),
 				pattern(desc(""), nonBlank))),
-			"locked": ref("bool",
+			"locked": laxBool(
 				"When true, khub upgrade refuses a schema that drops this type unless --unlock names it."),
 			"locked_relations": nullable(listOf(str(""),
 				"This type's own predicates that khub upgrade holds the same way.")),
 		}))
-	defs.Set("retention", object(
-		"Report an entity whose updated date, else created, is more than days old.",
-		retentionKeys, props{
-			"days": minimum(typed("integer", "Age in days past which check reports the entity."), 1),
-			"no_outbound": ref("bool",
-				"When true, report only an entity that also has no outbound edge."),
-		}, "days"))
 	defs.Set("waiver", waiver())
 	defs.Set("storage", object(
 		"Where and how one type's bytes land. An entry must state its layout.",
@@ -80,8 +80,8 @@ func LayerJSONSchema() *omap.Map {
 			"id_prefix": nullable(anyOf(
 				"The prefix a minted id starts with: a slug token, or one chosen by the value of an attribute.",
 				pattern(str(""), IDPrefixPattern), ref("id_prefix_by"))),
-			"id_date":    ref("bool", "When true, a minted id carries the day it was minted: <prefix>-<YYYY-MM-DD>-<slug>."),
-			"id_ordinal": ref("bool", "When true, a slug may open with an NNN- ordinal instead of reporting it."),
+			"id_date":    laxBool("When true, a minted id carries the day it was minted: <prefix>-<YYYY-MM-DD>-<slug>."),
+			"id_ordinal": laxBool("When true, a slug may open with an NNN- ordinal instead of reporting it."),
 			"template": nullable(anyOf(
 				"The body template's name under .khub/templates/ (default: the type's own name), "+
 					"or false for none. Per-item and singleton md types only.",
@@ -94,7 +94,6 @@ func LayerJSONSchema() *omap.Map {
 			"map": mapOf(pattern(str(""), IDPrefixPattern),
 				"The prefix for each value of the attribute."),
 		}, "by", "map"))
-	defs.Set("bool", laxBool())
 
 	root := object(
 		"A khub policy or storage file under .khub/. The layers merge on these top-level keys, never on the file name.",
@@ -233,15 +232,11 @@ func mapOf(values *omap.Map, description string) *omap.Map {
 	return m
 }
 
-func ref(def string, description ...string) *omap.Map {
+// ref names a shared definition. It takes no description: an editor shows the
+// definition's own on hover, so a key that needs its own text is written out.
+func ref(def string) *omap.Map {
 	m := omap.New()
 	m.Set("$ref", "#/definitions/"+def)
-	if len(description) > 0 {
-		// Draft-07 ignores siblings of $ref; wrap so the description survives.
-		w := desc(description[0])
-		w.Set("allOf", []any{m})
-		return w
-	}
 	return m
 }
 
@@ -275,7 +270,7 @@ func nullable(s *omap.Map) *omap.Map {
 }
 
 // laxBool is boolLax: a boolean, 0 or 1, or one of its words in any case.
-func laxBool() *omap.Map {
+func laxBool(description string) *omap.Map {
 	words := append(slices.Clone(boolTrueWords), boolFalseWords...)
 	alts := make([]string, len(words))
 	for i, w := range words {
@@ -286,7 +281,7 @@ func laxBool() *omap.Map {
 	n := omap.New()
 	n.Set("enum", []any{0, 1})
 	s := pattern(str(""), "^("+strings.Join(alts, "|")+")$")
-	return anyOf("A boolean. khub also reads "+strings.Join(words, ", ")+", in any case.", b, n, s)
+	return anyOf(description, b, n, s)
 }
 
 // caseless spells a word as a case-insensitive pattern ([tT][rR][uU][eE]):

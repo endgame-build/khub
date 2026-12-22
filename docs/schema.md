@@ -476,9 +476,14 @@ Some mistakes pass in the editor, and the next khub command names them when it l
 
 - A rule that spans fields or files: the layout and format matrix, an entry for a type the ontology does not declare, a `locked_relations` name the type does not declare.
 - A rule on one value that JSON Schema cannot say: a storage path that leaves the workspace or names a reserved file, the placeholders of a path template, a retention `days` written as `30.0`.
+- A value khub reads as a date or a number and the editor reads as text: an unquoted `2026-01-01`, `1_0` or `0b11` as a storage `path`, a waiver reason, a `locked_relations` name or the `by` of an `id_prefix`. Quote it.
 - A key khub does not know under `annotations.khub` in `ontology.yaml`. Ossie leaves annotations open, so its schema accepts `wehn` for `when`.
 
-khub's schema is stricter than khub in two places. It refuses an `ontology` block, which belongs in `ontology.yaml`. It also asks for a mapping or nothing where khub reads a block or a whole file written as `false`, `0`, `''` or an empty list as empty.
+khub's schema is stricter than khub in three places:
+
+- It refuses an `ontology` block, which belongs in `ontology.yaml`.
+- It asks for a mapping or nothing where khub reads a block or a whole file written as `false`, `0`, `''` or an empty list as empty.
+- It flags a number written in binary or with `_`, which the editor reads as text. khub reads `days: 0b11` as 3, `days: 1_0` as 10 and `orphan: 0b1` as true.
 
 ## Open schema and `--strict`
 
