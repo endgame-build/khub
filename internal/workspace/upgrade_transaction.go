@@ -45,8 +45,12 @@ type Journal struct {
 	Code   string
 }
 
-// UpgradeJournal is the journal `khub upgrade` publishes under.
-var UpgradeJournal = Journal{Prefix: "upgrade-", Noun: "Upgrade", Code: "upgrade_recovery_failed"}
+// The journals of the two verbs that publish through PublishChanges: `khub
+// upgrade` and `khub layout migrate --execute`.
+var (
+	UpgradeJournal = Journal{Prefix: "upgrade-", Noun: "Upgrade", Code: "upgrade_recovery_failed"}
+	MigrateJournal = Journal{Prefix: "migrate-", Noun: "Migration", Code: "migrate_recovery_failed"}
+)
 
 // Upgrade preflights in isolation; writers recompute under the workspace lock.
 // A crash leaves a journal for manual inspection, never an automatic recovery claim.
@@ -361,68 +365,22 @@ func sameFileState(a, b *FileState) bool {
 // replacement before the first byte lands. Each path is compared with its
 // staged original before it is touched, so a concurrent edit aborts the
 // publication; a failure restores what was applied and removes only what it
-// created. The caller holds the workspace lock. Recovery that cannot be
-// completed is reported under the journal's Code with the journal retained
-// for manual inspection; khub makes no automatic crash-recovery guarantee.
+// created. SIGINT and SIGTERM count as a failure: they are caught from the
+// first staged byte to the last published one and answered between two files,
+// so the run ends with the tree restored and errs.Interrupted. The caller holds
+// the workspace lock. Recovery that cannot be completed is reported under the
+// journal's Code with the journal retained for manual inspection; after a crash
+// or a kill that cannot be caught, `khub doctor` names the journal.
 func PublishChanges(root string, changes []FileChange, dirs []string, journal Journal) error {
 	if len(changes) == 0 && len(dirs) == 0 {
 		return nil
 	}
+	pending, stop := watchSignals()
+	defer stop()
 	jdir := filepath.Join(root, ".khub", "generated", journal.Prefix+rand.Text())
-	if err := fsio.MkdirAll(root, jdir); err != nil {
-		return err
-	}
-	// Save both generations before publishing anything. A durable manifest maps
-	// numbered blobs to workspace paths and preserves modes and absence.
-	r, rel, err := fsio.OpenPath(root, jdir)
-	if err != nil {
-		return err
-	}
-	dir, err := r.Open(rel)
-	r.Close()
-	if err != nil {
-		return err
-	}
-	err = dir.Chmod(0o700)
-	dir.Close()
-	if err != nil {
-		return err
-	}
-	records := []any{}
-	for i, w := range changes {
-		rec := omap.New()
-		rec.Set("path", filepath.ToSlash(w.Path))
-		rec.Set("existed", w.Before != nil)
-		if w.After != nil {
-			rec.Set("mode", int(w.After.Mode))
-		} else {
-			rec.Set("removed", true)
-		}
-		if w.Before != nil {
-			rec.Set("original_mode", int(w.Before.Mode))
-			if err := fsio.WriteNewIn(root, filepath.Join(jdir, fmt.Sprintf("%d.original", i)), w.Before.Data); err != nil {
-				return err
-			}
-		}
-		if w.After != nil {
-			if err := fsio.WriteNewIn(root, filepath.Join(jdir, fmt.Sprintf("%d.replacement", i)), w.After.Data); err != nil {
-				return err
-			}
-		}
-		records = append(records, rec)
-	}
-	manifest := omap.New()
-	manifest.Set("files", records)
-	dirRecords := make([]any, len(dirs))
-	for i, dir := range dirs {
-		dirRecords[i] = filepath.ToSlash(dir)
-	}
-	manifest.Set("directories", dirRecords)
-	text, err := canon.DumpWide(manifest)
-	if err != nil {
-		return err
-	}
-	if err = fsio.WriteNewIn(root, filepath.Join(jdir, "manifest.yaml"), []byte(text)); err != nil {
+	if err := stage(root, jdir, changes, dirs, journal, pending); err != nil {
+		// Nothing is published yet, so what was staged is of no use.
+		_ = fsio.Remove(root, jdir, true)
 		return err
 	}
 	created := []string{}
@@ -470,6 +428,9 @@ func PublishChanges(root string, changes []FileChange, dirs []string, journal Jo
 		return cause
 	}
 	for _, dir := range dirs {
+		if s := pending(); s != nil {
+			return recoverFailure(interrupted(s, journal))
+		}
 		path := filepath.Join(root, dir)
 		if _, err := fsio.Stat(root, path); err == nil {
 			continue
@@ -482,6 +443,9 @@ func PublishChanges(root string, changes []FileChange, dirs []string, journal Jo
 		created = append(created, dir)
 	}
 	for _, w := range changes {
+		if s := pending(); s != nil {
+			return recoverFailure(interrupted(s, journal))
+		}
 		current, err := ReadFileState(root, w.Path)
 		if err != nil {
 			return recoverFailure(errs.New(journal.Code, fmt.Sprintf("Workspace could not be compared with its staged original at %s (%s); evidence in %s", filepath.ToSlash(w.Path), err, shown)))
@@ -516,4 +480,65 @@ func PublishChanges(root string, changes []FileChange, dirs []string, journal Jo
 		return errs.New(journal.Code, fmt.Sprintf("%s committed; recovery material remains at %s: %s", journal.Noun, shown, err))
 	}
 	return nil
+}
+
+// stage writes both generations of every change into jdir before anything is
+// published. A durable manifest, written last, maps the numbered blobs to
+// workspace paths and preserves modes and absence.
+func stage(root, jdir string, changes []FileChange, dirs []string, journal Journal, pending func() os.Signal) error {
+	if err := fsio.MkdirAll(root, jdir); err != nil {
+		return err
+	}
+	r, rel, err := fsio.OpenPath(root, jdir)
+	if err != nil {
+		return err
+	}
+	dir, err := r.Open(rel)
+	r.Close()
+	if err != nil {
+		return err
+	}
+	err = dir.Chmod(0o700)
+	dir.Close()
+	if err != nil {
+		return err
+	}
+	records := []any{}
+	for i, w := range changes {
+		if s := pending(); s != nil {
+			return interrupted(s, journal)
+		}
+		rec := omap.New()
+		rec.Set("path", filepath.ToSlash(w.Path))
+		rec.Set("existed", w.Before != nil)
+		if w.After != nil {
+			rec.Set("mode", int(w.After.Mode))
+		} else {
+			rec.Set("removed", true)
+		}
+		if w.Before != nil {
+			rec.Set("original_mode", int(w.Before.Mode))
+			if err := fsio.WriteNewIn(root, filepath.Join(jdir, fmt.Sprintf("%d.original", i)), w.Before.Data); err != nil {
+				return err
+			}
+		}
+		if w.After != nil {
+			if err := fsio.WriteNewIn(root, filepath.Join(jdir, fmt.Sprintf("%d.replacement", i)), w.After.Data); err != nil {
+				return err
+			}
+		}
+		records = append(records, rec)
+	}
+	manifest := omap.New()
+	manifest.Set("files", records)
+	dirRecords := make([]any, len(dirs))
+	for i, dir := range dirs {
+		dirRecords[i] = filepath.ToSlash(dir)
+	}
+	manifest.Set("directories", dirRecords)
+	text, err := canon.DumpWide(manifest)
+	if err != nil {
+		return err
+	}
+	return fsio.WriteNewIn(root, filepath.Join(jdir, "manifest.yaml"), []byte(text))
 }

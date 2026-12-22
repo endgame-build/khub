@@ -1292,3 +1292,15 @@ func ReviewWriteFailed(path, cause string, left []string) *Located {
 		Target: path,
 	}
 }
+
+// Interrupted is a run a signal stopped after it had put everything back. Exit
+// is the code a shell gives a process that signal ends. Unwrap keeps the
+// envelope reachable for a caller that knows Located alone.
+type Interrupted struct {
+	Located *Located
+	Exit    int
+}
+
+func (e *Interrupted) Error() string { return e.Located.Error() }
+
+func (e *Interrupted) Unwrap() error { return e.Located }

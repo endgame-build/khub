@@ -1,6 +1,7 @@
 // Package doctor is `khub doctor`: a read-only self-diagnosis of what every
 // other command assumes before it starts — a workspace, git, a schema that
-// resolves, a readable provenance stamp, a lock a write can take, storage
+// resolves, a readable provenance stamp, a lock a write can take, no journal of
+// a half-finished migration or upgrade, storage
 // shaped and writable the way the schema lays it out, and a workspace every
 // file of which `check` can read. `validate` and `check` judge the entities
 // of a working workspace; doctor judges whether the workspace works.
@@ -71,7 +72,7 @@ func (r *Report) Passed() bool {
 }
 
 // Names lists the checks in the order Run reports them.
-var Names = []string{"workspace", "git", "schema", "provenance", "lock", "layout", "read"}
+var Names = []string{"workspace", "git", "schema", "provenance", "lock", "journal", "layout", "read"}
 
 // Run diagnoses the workspace at root. rootErr is what resolving the
 // workspace returned; when it is set, every later check is skipped.
@@ -100,6 +101,7 @@ func Run(root string, rootErr error) *Report {
 	}
 	r.Checks = append(r.Checks, checkProvenance(root))
 	r.Checks = append(r.Checks, checkLock(root))
+	r.Checks = append(r.Checks, checkJournal(root)...)
 	if resolved == nil {
 		r.Checks = append(r.Checks,
 			Check{Name: "layout", Status: Skip, Message: "Skipped: the schema does not resolve"},
@@ -309,6 +311,21 @@ func checkLock(root string) Check {
 		}
 	}
 	return Check{Name: "lock", Status: OK, Message: shown + " can be created"}
+}
+
+// checkJournal looks for the journal of a migration or an upgrade that stopped
+// part way, one row each: the files it lists may be half moved, and the next
+// migration refuses until they are settled.
+func checkJournal(root string) []Check {
+	var out []Check
+	for _, l := range workspace.Leftovers(root) {
+		out = append(out, Check{Name: "journal", Status: Fail, Code: "journal_present", Message: fmt.Sprintf(
+			"%s stopped part way, or is running now; its journal is at %s. %s", l.Journal.Noun, l.Dir, l.WayOut())})
+	}
+	if len(out) == 0 {
+		return []Check{{Name: "journal", Status: OK, Message: "No interrupted migration or upgrade"}}
+	}
+	return out
 }
 
 // probeDir creates one exclusive probe file in dir and removes it, for a
