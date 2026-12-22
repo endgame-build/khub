@@ -68,8 +68,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/lexer"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"github.com/endgame-build/khub/internal/errs"
@@ -195,9 +193,9 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 // rest is "" for a single document. A text whose bytes the lexer cannot
 // rebuild, and that holds more than one document, refuses.
 func firstDocument(text string) (first, rest string, err error) {
-	toks := lexer.Tokenize(text)
+	toks := lexYAML(text)
 	if reconcat(toks, text) != text && !restoreFoldSpaces(toks, text) {
-		if f, perr := parser.ParseBytes([]byte(text), 0); perr == nil && len(f.Docs) > 1 {
+		if f, perr := parseYAML(text); perr == nil && len(f.Docs) > 1 {
 			return "", "", errs.MultipleDocuments()
 		}
 		return text, "", nil
@@ -325,7 +323,7 @@ func spliceMapping(text string, want *omap.Map, mode ResolveMode, renames []Rena
 // spliceable tokenizes text and loads its mapping, refusing a document whose
 // untouched bytes a splice could not guarantee to keep.
 func spliceable(text string, mode ResolveMode) (token.Tokens, *omap.Map, error) {
-	toks := lexer.Tokenize(text)
+	toks := lexYAML(text)
 	// Every document splices, comment-free or not. The emitter would rewrite
 	// untouched values ruamel keeps verbatim (`017` → `17`, `.inf` → `+.Inf`);
 	// the splice keeps them, along with quote style and null spelling, which
@@ -860,7 +858,7 @@ type spliceTarget struct {
 // node, keyed by mapping path. The AST is the map, never the writer: the
 // offsets it reports index the same token stream the lexer produced.
 func scalarTargets(src []byte) (map[string]spliceTarget, error) {
-	f, err := parser.ParseBytes(src, 0)
+	f, err := parseYAML(string(src))
 	if err != nil {
 		return nil, err
 	}
@@ -928,7 +926,7 @@ type keyLoc struct {
 
 // keyLocs walks the AST for every scalar mapping key, keyed by mapping path.
 func keyLocs(text string) (map[string]keyLoc, error) {
-	f, err := parser.ParseBytes([]byte(text), 0)
+	f, err := parseYAML(text)
 	if err != nil {
 		return nil, err
 	}
