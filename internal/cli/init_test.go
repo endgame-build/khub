@@ -119,11 +119,13 @@ func TestUpgradePayloadKeyOrder(t *testing.T) {
 		Migrated: []migrate.Entity{{ID: "note/a", Path: "notes/a.md",
 			Changes: []migrate.Change{{Op: migrate.OpDeleteKey, Field: "draft", From: false}}}},
 		MigrationConflicts: []migrate.Conflict{{ID: "note/b", Path: "notes/b.md", Field: "draft", Reason: "r"}},
+		Reread: []migrate.Entity{{ID: "note/c", Path: "notes/c.md",
+			Changes: []migrate.Change{{Op: migrate.OpMapValue, Field: "area", From: false, To: "no"}}}},
 	}
 	unchanged := "unchanged"
 	payload := upgradePayload(result, tailOf(&wire.Result{}, nil), tailOf(&unchanged, nil))
 	want := []string{"path", "preset", "version_from", "version_to", "config", "carried", "dropped", "singletons_created",
-		"schema_drift", "wire", "index", "dry_run", "removed_types", "migrated", "migration_conflicts"}
+		"schema_drift", "wire", "index", "dry_run", "removed_types", "migrated", "migration_conflicts", "reread"}
 	if !reflect.DeepEqual(payload.Keys(), want) {
 		t.Errorf("keys = %v, want %v", payload.Keys(), want)
 	}
@@ -153,13 +155,17 @@ func TestUpgradePayloadKeyOrder(t *testing.T) {
 	if keys := conflicts.([]any)[0].(keyed).Keys(); !reflect.DeepEqual(keys, []string{"id", "path", "field", "reason"}) {
 		t.Errorf("conflict keys = %v", keys)
 	}
+	reread, _ := payload.Get("reread")
+	if keys := reread.([]any)[0].(keyed).Keys(); !reflect.DeepEqual(keys, []string{"id", "path", "changes"}) {
+		t.Errorf("reread record keys = %v", keys)
+	}
 
 	payload = upgradePayload(result,
 		tailOf[wire.Result](nil, errors.New("wire broke")),
 		tailOf[string](nil, errors.New("index broke")))
 	want = []string{"path", "preset", "version_from", "version_to", "config", "carried", "dropped", "singletons_created",
 		"schema_drift", "wire", "wire_error", "index", "index_error", "dry_run", "removed_types",
-		"migrated", "migration_conflicts"}
+		"migrated", "migration_conflicts", "reread"}
 	if !reflect.DeepEqual(payload.Keys(), want) {
 		t.Errorf("keys = %v, want %v", payload.Keys(), want)
 	}

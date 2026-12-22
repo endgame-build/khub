@@ -1,0 +1,21 @@
+# Frontmatter is read by YAML 1.2 rules, so an unquoted `no` is text and 0777
+# is 777. upgrade lists every value and key that YAML 1.1 rules read as
+# something else, dry run and real run alike, and writes none of them. Quoting
+# a value takes it off the list. A `bool` attribute still filters as a boolean.
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: client\ncreated: 2026-01-15\nupdated: 2026-01-15\nname: Acme\nindustry: no\nmode: 0777  # octal\nshift:\n- 1:30\non: x\n---\n' > clients/acme.md
+    printf -- '---\ntype: client\ncreated: 2026-01-15\nupdated: 2026-01-15\nname: 2026\nindustry: "no"\n---\n' > clients/globex.md
+    printf -- '---\ntype: case-study\ncreated: 2026-01-15\nupdated: 2026-01-15\ntitle: Launch\nclient: acme\npublished: yes\n---\n' > case-studies/launch.md
+- argv: ["query", "--type", "client", "--industry", "no", "--format", "ids"]
+- argv: ["query", "--type", "case-study", "--published", "true", "--format", "ids"]
+- argv: ["get", "client/acme", "--format", "json"]
+- argv: ["validate"]
+- argv: ["upgrade", "--no-wire", "--dry-run", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- argv: ["edit", "client/acme", "industry", "no", "--format", "json"]
+- sh: |
+    printf -- '---\ntype: client\ncreated: 2026-01-15\nupdated: 2026-01-15\nname: Acme\nindustry: "no"\nmode: "0777"\n---\n' > clients/acme.md
+    printf -- '---\ntype: case-study\ncreated: 2026-01-15\nupdated: 2026-01-15\ntitle: Launch\nclient: acme\npublished: true\n---\n' > case-studies/launch.md
+- argv: ["upgrade", "--no-wire", "--dry-run", "--format", "json"]

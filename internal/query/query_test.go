@@ -210,6 +210,35 @@ func TestQueryMatchesListAndBoolFields(t *testing.T) {
 	}
 }
 
+// A plain `no` is text and matches as written. In a `bool` attribute a word
+// YAML 1.2 loads as text still filters as the boolean it stands for.
+func TestQueryReadsPlainWordsByYAML12(t *testing.T) {
+	ws := qws(t)
+	for rel, text := range map[string]string{
+		"clients/plain.md":         "---\ntype: client\nname: Plain\nindustry: no\n---\n",
+		"clients/octal.md":         "---\ntype: client\nname: Octal\nindustry: 0777\n---\n",
+		"projects/off/_index.md":   "---\ntype: project\nactive: off\n---\n",
+		"projects/quote/_index.md": "---\ntype: project\nactive: 'no'\n---\n",
+	} {
+		seedRaw(t, ws, rel, text)
+	}
+	for _, c := range []struct {
+		typ, field, wanted string
+		want               []string
+	}{
+		{"client", "industry", "no", []string{"plain"}},
+		{"client", "industry", "false", []string{}},
+		{"client", "industry", "777", []string{"octal"}},
+		{"project", "active", "false", []string{"off", "quote"}},
+		{"project", "active", "off", []string{"off"}},
+	} {
+		got := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr(c.typ), Fields: fields(c.field, c.wanted)}))
+		if !eq(got, c.want) {
+			t.Errorf("%s %s=%s: got %v, want %v", c.typ, c.field, c.wanted, got, c.want)
+		}
+	}
+}
+
 // TS-QRY-001-U05 (QRY-009): every match carries orphan/stale; the flags filter.
 func TestQueryCarriesAndFiltersFlags(t *testing.T) {
 	ws := qws(t)

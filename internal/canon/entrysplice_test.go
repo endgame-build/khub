@@ -30,7 +30,7 @@ const storageDoc = "# khub-preset: build-hub@0.6.0\n" +
 
 func mustSplice(t *testing.T, src string, path []string, e *omap.Map) string {
 	t.Helper()
-	out, err := SpliceEntry([]byte(src), path, e, Mode12)
+	out, err := SpliceEntry([]byte(src), path, e)
 	if err != nil {
 		t.Fatalf("SpliceEntry: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestSpliceEntryRefusesWhatItCannotAddress(t *testing.T) {
 		"storage:\n",
 		"storage: []\n",
 	} {
-		_, err := SpliceEntry([]byte(src), []string{"storage", "repo"}, entry("layout", "folder"), Mode12)
+		_, err := SpliceEntry([]byte(src), []string{"storage", "repo"}, entry("layout", "folder"))
 		if !errors.Is(err, ErrNoSplice) {
 			t.Fatalf("%q: err = %v, want ErrNoSplice", src, err)
 		}
@@ -113,7 +113,7 @@ func TestSpliceEntryRefusesWhatItCannotAddress(t *testing.T) {
 func TestSpliceEntryRoundTripsExoticScalars(t *testing.T) {
 	src := "storage:\n  repo: { layout: file, path: repos }\n  other: { layout: file, path: '017' }\n"
 	got := mustSplice(t, src, []string{"storage", "repo"}, entry("layout", "file", "path", "yes: no", "format", "json"))
-	have, _, err := LoadDocMap(got, Mode12)
+	have, _, err := LoadDocMap(got)
 	if err != nil {
 		t.Fatal(err)
 	}

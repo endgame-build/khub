@@ -44,19 +44,19 @@ func TestEditTokensKeepsEveryOtherByte(t *testing.T) {
 // refuses rather than drop the rest. A token edit leaves the rest alone too.
 func TestSpliceKeepsLaterDocuments(t *testing.T) {
 	src := "a: 1  # one\nb: x\n---\na: 2\n"
-	m, _, err := LoadDocMap(src, Mode12)
+	m, _, err := LoadDocMap(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.Set("b", "z")
-	got, err := SpliceMapping([]byte(src), m, Mode12)
+	got, err := SpliceMapping([]byte(src), m)
 	if err != nil || string(got) != "a: 1  # one\nb: z\n---\na: 2\n" {
 		t.Fatalf("err %v\n%q", err, got)
 	}
 	reordered := omap.New() // a reorder is never spliced, so it would need a re-emit
 	reordered.Set("b", "x")
 	reordered.Set("a", int64(1))
-	if _, err := SpliceMapping([]byte(src), reordered, Mode12); err == nil || errors.Is(err, ErrNoSplice) {
+	if _, err := SpliceMapping([]byte(src), reordered); err == nil || errors.Is(err, ErrNoSplice) {
 		t.Fatalf("an inexpressible change to a multi-document file should refuse, got %v", err)
 	}
 	out, err := EditTokens(src, []TokenEdit{{Path: []string{"b"}, Old: "x", New: "y", Want: "y"}})

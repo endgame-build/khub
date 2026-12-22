@@ -26,30 +26,28 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/lexer"
-	"github.com/goccy/go-yaml/parser"
 
 	"github.com/endgame-build/khub/internal/omap"
 )
 
 // SpliceEntry rewrites the text src so the mapping at path (a chain of keys
 // from the root) reads back as entry, touching only the lines that entry
-// occupies. mode is the resolution the caller reads the document under.
-func SpliceEntry(src []byte, path []string, entry *omap.Map, mode ResolveMode) ([]byte, error) {
+// occupies.
+func SpliceEntry(src []byte, path []string, entry *omap.Map) ([]byte, error) {
 	if len(path) == 0 || entry == nil {
 		return nil, ErrNoSplice
 	}
 	text := string(src)
-	if reconcat(lexer.Tokenize(text), text) != text {
+	if reconcat(lexYAML(text), text) != text {
 		return nil, ErrNoSplice
 	}
-	have, nonMap, err := LoadDocMap(text, mode)
+	have, nonMap, err := LoadDocMap(text)
 	if err != nil || nonMap != nil {
 		return nil, ErrNoSplice
 	}
 	var body ast.Node
 	if strings.TrimSpace(text) != "" {
-		f, err := parser.ParseBytes(src, 0)
+		f, err := parseYAML(text)
 		if err != nil || len(f.Docs) == 0 || f.Docs[0].Body == nil {
 			return nil, ErrNoSplice
 		}
@@ -66,7 +64,7 @@ func SpliceEntry(src []byte, path []string, entry *omap.Map, mode ResolveMode) (
 	// The spliced text must read back as the whole document with just this
 	// entry replaced; anything else never ships.
 	addressed := setPath(have, path, entry)
-	check, checkNonMap, cerr := LoadDocMap(out, mode)
+	check, checkNonMap, cerr := LoadDocMap(out)
 	if cerr != nil || checkNonMap != nil || !addressed || !equalValue(check, have) {
 		return nil, ErrNoSplice
 	}

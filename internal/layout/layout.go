@@ -242,7 +242,7 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 	// survives and git pairs the rename.
 	verbatim := perItem && to.Layout != schema.LayoutCollection && from.Format == to.Format
 
-	// Every entity, read at the edit altitude (the round-trip load, so a
+	// Every entity, read as `edit` does (the round-trip load, so a
 	// value reaches the new file exactly as `edit` would have seen it), then
 	// rendered under the destination.
 	rows := omap.New() // the destination collection, in entity order
@@ -285,11 +285,6 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			continue
 		}
 		if perItem {
-			// The graph, get, query and validate read this file at the scan
-			// altitude (YAML 1.1 for md); the migration re-emits what the edit
-			// altitude (1.2) read. A value the two disagree on would change
-			// silently on the way through — name it instead.
-			lossy = append(lossy, altitudeDiffs(node, idx.Meta[node], meta)...)
 			rendered, rerr := canon.Render(meta, body, from.Format)
 			rewritten := rerr == nil && rendered != string(before.Data)
 			if from.Format == "md" && to.Format != "md" {
@@ -417,30 +412,6 @@ func graphBody(body string) string {
 func absent(meta *omap.Map, key string) bool {
 	v, _ := meta.Get(key)
 	return v == nil
-}
-
-// altitudeDiffs names every field the scan (YAML 1.1 for md) and the editor
-// (1.2) read as different values: `010` is 8 to one and 10 to the other,
-// `yes` a bool and a string, `1e3` a string and a float, `1:30` a number
-// and a string.
-func altitudeDiffs(node index.Node, scan, edit *omap.Map) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, keys := range [][]string{edit.Keys(), scan.Keys()} {
-		for _, k := range keys {
-			if seen[k] {
-				continue
-			}
-			seen[k] = true
-			sv, _ := scan.Get(k)
-			ev, _ := edit.Get(k)
-			if !canon.EqualValues(sv, ev) {
-				out = append(out, fmt.Sprintf("%s: %s reads %s to the graph (YAML 1.1) but %s to the editor (YAML 1.2)",
-					node.ID(), k, repr(sv), repr(ev)))
-			}
-		}
-	}
-	return out
 }
 
 // unrepresentable names every value a json document cannot carry: an
@@ -629,7 +600,7 @@ func inRoots(rtype *schema.ResolvedType, rel string) bool {
 	return false
 }
 
-// readSource is one entity at the edit altitude: its meta and body, and for
+// readSource is one entity as `edit` loads it: its meta and body, and for
 // a file its staged state and workspace-relative path ("" for a row).
 func readSource(root string, rtype *schema.ResolvedType, idx *index.Index, node index.Node) (*omap.Map, string, *workspace.FileState, string, error) {
 	if rtype.Storage.Layout == schema.LayoutCollection {
@@ -726,8 +697,7 @@ var lensEvents = func() *schema.ResolvedAttribute {
 // items — read back as the scalar an md or yaml file stores: json carries
 // `created: "2026-01-15"` and `generated.at: "2026-01-14T23:00:00Z"` as
 // strings, and the way back gives them their plain spelling, as `add` writes
-// them. Only a string both altitudes read as that scalar is restored, so the
-// graph reads the same value before and after; anything else stays a string.
+// them. A string that reads as anything else stays a string.
 func restoreInstants(attr *schema.ResolvedAttribute, v any) any {
 	switch attr.BaseType {
 	case "date", "datetime":
@@ -735,18 +705,15 @@ func restoreInstants(attr *schema.ResolvedAttribute, v any) any {
 		if !isStr {
 			return v
 		}
-		edit := canon.ResolvePlainScalarMode(s, canon.Mode12)
-		if !canon.EqualValues(edit, canon.ResolvePlainScalarMode(s, canon.Mode11)) {
-			return v
-		}
-		switch edit.(type) {
+		scalar := canon.ResolvePlainScalar(s)
+		switch scalar.(type) {
 		case canon.Date:
 			if attr.BaseType == "date" {
-				return edit
+				return scalar
 			}
 		case canon.DateTime:
 			if attr.BaseType == "datetime" {
-				return edit
+				return scalar
 			}
 		}
 		return v
@@ -908,7 +875,7 @@ func storageEntry(root, typeName string, to Storage) (workspace.FileChange, erro
 	}
 	crlf := strings.Contains(raw, "\r\n")
 	raw = canon.NormalizeNewlines(raw)
-	doc, nonMap, err := canon.LoadDocMap(raw, canon.Mode12)
+	doc, nonMap, err := canon.LoadDocMap(raw)
 	if err != nil {
 		return workspace.FileChange{}, errs.New("schema_error", fmt.Sprintf("Cannot parse schema %s: %s", StorageYAML, err.Error()))
 	}
@@ -944,7 +911,7 @@ func storageEntry(root, typeName string, to Storage) (workspace.FileChange, erro
 			entry.Set(k, v)
 		}
 	}
-	out, err := canon.SpliceEntry([]byte(raw), []string{"storage", typeName}, entry, canon.Mode12)
+	out, err := canon.SpliceEntry([]byte(raw), []string{"storage", typeName}, entry)
 	if errors.Is(err, canon.ErrNoSplice) {
 		sm, _ := storage.(*omap.Map)
 		if sm == nil {

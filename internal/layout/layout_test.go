@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -635,10 +636,9 @@ func TestShowListsEveryType(t *testing.T) {
 	}
 }
 
-// The scan reads md at YAML 1.1 and the editor at 1.2; a value the two
-// disagree on, or one json cannot carry, refuses the whole migration naming
-// every field, so nothing changes value on the way through.
-func TestAltitudeDivergenceRefuses(t *testing.T) {
+// A value json cannot carry refuses the whole migration naming every field.
+// Any other scalar crosses as the graph reads it, however it was spelled.
+func TestScalarsCrossAsRead(t *testing.T) {
 	root := newWS(t)
 	scalars := filepath.Join(root, "notes", "scalars.md")
 	if err := os.WriteFile(scalars, []byte("---\ntype: note\ncreated: 2026-01-15\ntitle: Scalars\n"+
@@ -648,32 +648,30 @@ func TestAltitudeDivergenceRefuses(t *testing.T) {
 	err := layoutErr(root, "note", layout.Target{Format: "json"})
 	refuses(t, err, "migrate_lossy")
 	for _, want := range []string{
-		"note/scalars: y reads true to the graph (YAML 1.1) but 'yes' to the editor (YAML 1.2)",
-		"note/scalars: oct reads 8 to the graph (YAML 1.1) but 10 to the editor",
-		"note/scalars: sexa reads 90 to the graph (YAML 1.1) but '1:30' to the editor",
-		"note/scalars: exp reads '1e3' to the graph (YAML 1.1) but 1000.0 to the editor",
 		"note/scalars: inf is .inf, which json cannot carry",
 		"note/scalars: nested.deep is .nan, which json cannot carry",
-		"6 value(s)",
+		"2 value(s)",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("message lacks %q:\n%s", want, err)
 		}
-	}
-	if strings.Contains(err.Error(), "tilde") {
-		t.Fatalf("a null is not a divergence:\n%s", err)
-	}
-	// Into a yaml collection the floats are fine; the altitude split is not.
-	err = layoutErr(root, "note", layout.Target{Layout: "collection", Format: "yaml"})
-	refuses(t, err, "migrate_lossy")
-	if strings.Contains(err.Error(), "inf") || !strings.Contains(err.Error(), "4 value(s)") {
-		t.Fatalf("yaml destination:\n%s", err)
 	}
 	// A same-format move copies bytes, so nothing is read at all.
 	migrate(t, root, "note", layout.Target{Path: "notes2"})
 	data, _ := os.ReadFile(filepath.Join(root, "notes2", "scalars.md"))
 	if !strings.Contains(string(data), "oct: 010\n") {
 		t.Fatalf("same-format move rewrote the file:\n%s", data)
+	}
+	// A yaml collection carries every one of them.
+	p := migrate(t, root, "note", layout.Target{Layout: "collection", Format: "yaml", Path: "notes.yaml"})
+	if !slices.Contains(p.Rewritten, "notes2/scalars.md") {
+		t.Errorf("rewritten = %v, want the file whose spellings change", p.Rewritten)
+	}
+	data, _ = os.ReadFile(filepath.Join(root, "notes.yaml"))
+	for _, want := range []string{"y: 'yes'\n", "oct: 10\n", "sexa: '1:30'\n", "inf: .inf\n"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("row lacks %q:\n%s", want, data)
+		}
 	}
 }
 

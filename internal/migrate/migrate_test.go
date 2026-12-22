@@ -413,3 +413,78 @@ func TestSeveralDocumentsAreAConflict(t *testing.T) {
 	}
 	entity(t, res, "note/n")
 }
+
+// What khub 0.38.0 read differently is listed and left as written, beside a
+// migration of the same file or without one, in md, yaml and a yaml
+// collection. Quoting it ends the listing.
+func TestRereadValuesAreListedAndKept(t *testing.T) {
+	root := newWS(t)
+	files := map[string]string{
+		"notes/a.md":  "---\ntype: note\narea: no\nmode: 0777\n---\n",
+		"notes/b.md":  "---\ntype: note\nstatus: draft\non: x\n---\n",
+		"notes/c.md":  "---\ntype: note\narea: 'no'\nyear: 2026\n---\n",
+		"notes/d.md":  "---\ntype: note\narea: fin\ttech\nn: 1\t2\n---\n",
+		"notes/e.md":  "---\ntype: note\nbase: &b {title: T}\nsources:\n- <<: *b\n  id: s1\n---\n",
+		"svcs/s.yaml": "type: svc\narea: no\nnote: a\tb\n",
+		"rows.yaml":   "one:\n  area: no\ntwo:\n  note: a\tb\n  under: _1\n",
+	}
+	for rel, text := range files {
+		write(t, root, rel, text)
+	}
+	write(t, root, "notes/b.md", "---\ntype: note\ndraft: yes\non: x\n---\n")
+	type changes = []migrate.Change
+	want := []migrate.Entity{
+		{ID: "note/a", Path: "notes/a.md", Changes: changes{
+			{Op: migrate.OpMapValue, Field: "area", From: false, To: "no"},
+			{Op: migrate.OpMapValue, Field: "mode", From: int64(511), To: int64(777)}}},
+		{ID: "note/b", Path: "notes/b.md", Changes: changes{
+			{Op: migrate.OpRenameKey, Field: "true", From: "true", To: "on"}}},
+		{ID: "note/d", Path: "notes/d.md", Changes: changes{
+			{Op: migrate.OpMapValue, Field: "area", From: "fintech", To: "fin\ttech"},
+			{Op: migrate.OpMapValue, Field: "n", From: int64(12), To: "1\t2"}}},
+		{ID: "note/e", Path: "notes/e.md", Changes: changes{
+			{Op: migrate.OpReorderKeys, Field: "sources[0]", From: []any{"title", "id"}, To: []any{"id", "title"}}}},
+		{ID: "svc/s", Path: "svcs/s.yaml", Changes: changes{
+			{Op: migrate.OpMapValue, Field: "note", From: "ab", To: "a\tb"}}},
+		{ID: "row/two", Path: "rows.yaml", Changes: changes{
+			{Op: migrate.OpMapValue, Field: "note", From: "ab", To: "a\tb"},
+			{Op: migrate.OpMapValue, Field: "under", From: int64(1), To: "_1"}}},
+	}
+	for range 2 { // the list stands until the files change
+		if res := run(t, root); !reflect.DeepEqual(res.Reread, want) {
+			t.Errorf("reread = %+v", res.Reread)
+		}
+	}
+	for rel, text := range files {
+		if got := read(t, root, rel); got != text {
+			t.Errorf("%s was rewritten:\n%s", rel, got)
+		}
+	}
+}
+
+// A field the migration wrote is reported there: what moved out of `sources`,
+// and what the rewrite quoted, is not listed where it was.
+func TestRereadsFollowAMigratedField(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "decisions/m.md", "---\ntype: adr\narea: no\nsources:\n- no\n- 0777\n- {id: s1, title: off}\n---\n")
+	res := run(t, root)
+	if len(entity(t, res, "adr/m").Changes) == 0 {
+		t.Fatal("nothing moved")
+	}
+	want := []migrate.Change{{Op: migrate.OpMapValue, Field: "area", From: false, To: "no"}}
+	if len(res.Reread) != 1 || !reflect.DeepEqual(res.Reread[0].Changes, want) {
+		t.Errorf("reread = %+v\nfile:\n%s", res.Reread, read(t, root, "decisions/m.md"))
+	}
+}
+
+// Two keys that now read as one name make the file unreadable, and upgrade
+// says which.
+func TestAKeyCollisionIsAConflict(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/k.md", "---\ntype: note\nm: {010: a, 10: b}\n---\n")
+	write(t, root, "notes/bad.md", "---\ntype: note\nm: [\n---\n")
+	want := []migrate.Conflict{{Path: "notes/k.md", Field: "10", Reason: "unreadable: keys 010 and 10 both read as '10'"}}
+	if res := run(t, root); !reflect.DeepEqual(res.Conflicts, want) {
+		t.Errorf("conflicts = %+v", res.Conflicts)
+	}
+}

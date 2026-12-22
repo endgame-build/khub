@@ -118,6 +118,6 @@ func unclosed(text string) bool {
 // canon.Parse reads a scalar or a list as no frontmatter at all.
 func mapping(text string) bool {
 	yamlText, _, _ := canon.ParseFrontmatter(text)
-	_, nonMap, err := canon.LoadDocMap(yamlText, canon.Mode11)
+	_, nonMap, err := canon.LoadDocMap(yamlText)
 	return err == nil && nonMap == nil
 }

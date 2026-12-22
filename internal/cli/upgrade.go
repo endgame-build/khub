@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/endgame-build/khub/internal/migrate"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/values"
 	"github.com/endgame-build/khub/internal/wire"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -149,6 +151,13 @@ func registerUpgrade(root *cobra.Command) {
 							fmt.Printf("index.md %s\n", *indexStep.Result)
 						}
 					}
+					for _, e := range result.Reread {
+						fmt.Printf("reads differently %s (%s): %s\n", e.ID, e.Path, changeList(e.Changes))
+					}
+					if len(result.Reread) > 0 {
+						fmt.Println("  the files stay as written: quote a value to keep it as text, " +
+							"or write the old reading out to get it back")
+					}
 					if wireStep.Err != "" {
 						fmt.Fprintf(os.Stderr, "wire skipped: %s\n", wireStep.Err)
 					}
@@ -251,19 +260,7 @@ func upgradePayload(
 	payload.Set("removed_types", strList(result.RemovedTypes))
 	migrated := make([]any, 0, len(result.Migrated))
 	for _, e := range result.Migrated {
-		changes := make([]any, 0, len(e.Changes))
-		for _, c := range e.Changes {
-			change := omap.New()
-			change.Set("op", string(c.Op))
-			change.Set("field", c.Field)
-			change.Set("from", c.From)
-			change.Set("to", c.To)
-			changes = append(changes, change)
-		}
-		record := omap.New()
-		record.Set("id", e.ID)
-		record.Set("path", e.Path)
-		record.Set("changes", changes)
+		record := changeRecord(e)
 		record.Set("reemitted", e.Reemitted)
 		migrated = append(migrated, record)
 	}
@@ -278,7 +275,30 @@ func upgradePayload(
 		conflicts = append(conflicts, record)
 	}
 	payload.Set("migration_conflicts", conflicts)
+	reread := make([]any, 0, len(result.Reread))
+	for _, e := range result.Reread {
+		reread = append(reread, changeRecord(e))
+	}
+	payload.Set("reread", reread)
 	return payload
+}
+
+// changeRecord is one entity's `id`, `path` and `changes`.
+func changeRecord(e migrate.Entity) *omap.Map {
+	changes := make([]any, 0, len(e.Changes))
+	for _, c := range e.Changes {
+		change := omap.New()
+		change.Set("op", string(c.Op))
+		change.Set("field", c.Field)
+		change.Set("from", c.From)
+		change.Set("to", c.To)
+		changes = append(changes, change)
+	}
+	record := omap.New()
+	record.Set("id", e.ID)
+	record.Set("path", e.Path)
+	record.Set("changes", changes)
+	return record
 }
 
 // conflictLine is one entity or file the migration left as written.
@@ -292,22 +312,46 @@ func conflictLine(c migrate.Conflict) string {
 // migrationLine is one migrated entity in the text report:
 // `migrated note/a (notes/a.md): draft → status, status true → draft`.
 func migrationLine(e migrate.Entity) string {
-	parts := make([]string, 0, len(e.Changes))
-	for _, c := range e.Changes {
-		switch c.Op {
-		case migrate.OpRenameKey:
-			parts = append(parts, fmt.Sprintf("%v → %v", c.From, c.To))
-		case migrate.OpMapValue:
-			parts = append(parts, fmt.Sprintf("%s %v → %v", c.Field, c.From, c.To))
-		case migrate.OpDeleteKey:
-			parts = append(parts, "dropped "+c.Field)
-		case migrate.OpMoveEntries:
-			parts = append(parts, fmt.Sprintf("%s → %v", c.Field, c.To))
-		}
-	}
-	line := fmt.Sprintf("migrated %s (%s): %s", e.ID, e.Path, strings.Join(parts, ", "))
+	line := fmt.Sprintf("migrated %s (%s): %s", e.ID, e.Path, changeList(e.Changes))
 	if e.Reemitted {
 		line += " — rewritten whole, comments not kept"
 	}
 	return line
+}
+
+// shown is a value or a name in a report line. One holding a tab is quoted,
+// so the tab can be seen.
+func shown(v any) string {
+	if s, isText := v.(string); isText && strings.Contains(s, "\t") {
+		return strconv.Quote(s)
+	}
+	return fmt.Sprint(v)
+}
+
+func commaList(v any) string {
+	items := values.Items(v)
+	names := make([]string, len(items))
+	for i, item := range items {
+		names[i] = shown(item)
+	}
+	return strings.Join(names, ", ")
+}
+
+func changeList(changes []migrate.Change) string {
+	parts := make([]string, 0, len(changes))
+	for _, c := range changes {
+		switch c.Op {
+		case migrate.OpRenameKey:
+			parts = append(parts, fmt.Sprintf("%s → %s", shown(c.From), shown(c.To)))
+		case migrate.OpMapValue:
+			parts = append(parts, fmt.Sprintf("%s %s → %s", c.Field, shown(c.From), shown(c.To)))
+		case migrate.OpDeleteKey:
+			parts = append(parts, "dropped "+c.Field)
+		case migrate.OpMoveEntries:
+			parts = append(parts, fmt.Sprintf("%s → %v", c.Field, c.To))
+		case migrate.OpReorderKeys:
+			parts = append(parts, fmt.Sprintf("%s keys %s → %s", c.Field, commaList(c.From), commaList(c.To)))
+		}
+	}
+	return strings.Join(parts, ", ")
 }

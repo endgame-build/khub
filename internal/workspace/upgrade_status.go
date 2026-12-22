@@ -106,7 +106,7 @@ func planStatusRename(target, khubDir, tn string) ([]fileEdit, error) {
 		if err != nil {
 			return err
 		}
-		doc, nonMap, err := canon.LoadDocMap(string(raw), canon.Mode12)
+		doc, nonMap, err := canon.LoadDocMap(string(raw))
 		if err != nil || nonMap != nil || doc == nil {
 			return nil // the resolver reports a layer that does not parse
 		}

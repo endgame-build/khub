@@ -103,6 +103,9 @@ type UpgradeResult struct {
 	// MigrationConflicts the ones left unchanged because their fields disagree.
 	Migrated           []migrate.Entity
 	MigrationConflicts []migrate.Conflict
+	// Reread lists the entities khub 0.38.0 read differently. They are left as
+	// written.
+	Reread []migrate.Entity
 }
 
 // lockedRemovals lists what the current schema locks and the candidate drops,
@@ -483,7 +486,7 @@ func restampConfig(configPath, key, value string) error {
 	if err != nil {
 		return err
 	}
-	v, err := canon.LoadDocMode(string(raw), canon.Mode12)
+	v, err := canon.LoadDoc(string(raw))
 	if err != nil {
 		return err
 	}
@@ -495,7 +498,7 @@ func restampConfig(configPath, key, value string) error {
 		return nil
 	}
 	cfg.Set(key, value)
-	out, err := canon.SpliceMapping(raw, cfg, canon.Mode12)
+	out, err := canon.SpliceMapping(raw, cfg)
 	if errors.Is(err, canon.ErrNoSplice) {
 		text, derr := canon.DumpWide(cfg)
 		if derr != nil {
