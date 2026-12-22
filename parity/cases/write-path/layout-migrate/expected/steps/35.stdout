@@ -1,1 +1,1 @@
-{"count": 4, "errors": [], "gaps": [], "body": null, "lenses": []}
+{"type": "card", "from": {"layout": "file", "format": "json", "path": "cards"}, "to": {"layout": "folder", "format": "json", "path": "data/cards"}, "entities": 1, "create": ["data/cards/gamma/_index.json"], "rewrite": [], "remove": ["cards/gamma.json"], "attachments": [], "template_removed": null, "rewritten": [], "dead_links": [], "moved_links": [], "stale_reset": 0, "storage_yaml": true, "storage_dropped": [], "dry_run": false, "index": "updated"}

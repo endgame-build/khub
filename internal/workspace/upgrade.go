@@ -339,7 +339,8 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 }
 
 // replaceConfig puts every shipped file back over the workspace copy: the
-// three layer files in write order, then the templates by name. policy.yaml
+// three layer files in write order, then by name the templates a type of the
+// result reads. policy.yaml
 // and storage.yaml keep the workspace's own per-type keys (carryEdits); the
 // ontology is replaced whole. Only what changed is reported. An ontology in
 // khub's vocabulary that already declares what the preset ships is reported
@@ -391,11 +392,15 @@ func replaceConfig(target, khubDir, preset string, merged *flattened, source fs.
 	if !presets.HasTemplates(preset, source) {
 		return changes, carried, dropped, nil
 	}
+	resolved, err := introspect.LoadSchema(osPath(target))
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	tplDir := pyJoin(khubDir, "templates")
 	if err := fsio.MkdirAll(osPath(target), osPath(tplDir)); err != nil {
 		return nil, nil, nil, err
 	}
-	for _, tpl := range presets.Templates(preset, source) {
+	for _, tpl := range usableTemplates(preset, source, resolved) {
 		payload, err := fs.ReadFile(source, tpl)
 		if err != nil {
 			return nil, nil, nil, err

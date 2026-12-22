@@ -1,1 +1,8 @@
-{"type": "note", "from": {"layout": "file", "format": "md", "path": "notes2"}, "to": {"layout": "file", "format": "md", "path": "notes"}, "entities": 3, "create": ["notes/alpha.md", "notes/beta.md", "notes/commented.md"], "rewrite": [], "remove": ["notes2/alpha.md", "notes2/beta.md", "notes2/commented.md"], "rewritten": [], "dead_links": [], "stale_reset": 1, "storage_yaml": true, "dry_run": false, "index": "updated"}
+---
+# kept by a same-format move
+type: note
+title: 'Quoted title'
+created: 2026-01-15
+tags: [alpha, beta]   # inline
+---
+Body.

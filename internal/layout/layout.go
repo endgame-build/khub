@@ -81,42 +81,43 @@ type Options struct {
 // workspace-relative slash paths in entity order: files the plan writes that
 // do not exist, files it overwrites (an existing destination holding the
 // same bytes, or an empty collection file), and the entity files it removes.
-// Rewritten lists the sources whose bytes a format change does not
-// reproduce on the way back — hand comments, quoting, block or flow style,
-// CRLF, blank space around a body — so the operator decides before --execute.
+// Attachments are the other files in the entities' folders, which move with
+// them. Template is the body template a move out of md removes, or nil.
+// Rewritten lists the sources the opposite migration would not give back byte
+// for byte (see notReproduced), so the operator decides before --execute.
 // DeadLinks lists the body links that name a file today and nothing after the
-// move. StaleReset counts the undated entities whose git-derived date the move
-// resets. StorageYAML reports that .khub/storage.yaml is rewritten (always,
-// once a plan exists; a plan that would change nothing is refused).
+// move, MovedLinks the ones that name another file. StaleReset counts the
+// undated entities whose git-derived date the move resets. StorageYAML reports
+// that .khub/storage.yaml is rewritten (always, once a plan exists; a plan that
+// would change nothing is refused), and StorageDropped what the rewrite does
+// not keep: comments, and a `template` key the destination cannot carry.
 type Plan struct {
-	Type        string
-	From        Storage
-	To          Storage
-	Entities    int
-	Create      []string
-	Rewrite     []string
-	Remove      []string
-	Rewritten   []string
-	DeadLinks   []DeadLink
-	StaleReset  int
-	StorageYAML bool
-	Executed    bool
+	Type           string
+	From           Storage
+	To             Storage
+	Entities       int
+	Create         []string
+	Rewrite        []string
+	Remove         []string
+	Attachments    []Attachment
+	Template       *Template
+	Rewritten      []string
+	DeadLinks      []DeadLink
+	MovedLinks     []MovedLink
+	StaleReset     int
+	StorageYAML    bool
+	StorageDropped []string
+	Executed       bool
 
-	changes  []workspace.FileChange
-	dirs     []string
-	emptied  []string // directories to drop once they hold nothing, deepest first
-	entities []index.Node
-}
-
-// DeadLink is one relative link in an entity's body that the move breaks. ID
-// names the entity holding it, Link is the destination as written.
-type DeadLink struct {
-	ID   string
-	Link string
+	changes   []workspace.FileChange
+	dirs      []string
+	emptied   []string          // directories to drop once they hold nothing
+	relocated map[string]string // files and folders the move puts elsewhere
+	entities  []index.Node
 }
 
 // Journal is the recovery journal a migration publishes under.
-var Journal = workspace.Journal{Prefix: "migrate-", Noun: "Migration", Code: "migrate_recovery_failed"}
+var Journal = workspace.MigrateJournal
 
 // StorageYAML is the layer file a migration rewrites.
 const StorageYAML = ".khub/storage.yaml"
@@ -230,7 +231,12 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 	if err := refuseUnclean(rtype, idx); err != nil {
 		return nil, err
 	}
-	p := &Plan{Type: typeName, From: from, To: to, Create: []string{}, Rewrite: []string{}, Remove: []string{}, Rewritten: []string{}, DeadLinks: []DeadLink{}, StorageYAML: true}
+	extra, err := findBeside(root, resolved, rtype, idx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	p := &Plan{Type: typeName, From: from, To: to, Create: []string{}, Rewrite: []string{}, Remove: []string{}, Attachments: []Attachment{},
+		Rewritten: []string{}, DeadLinks: []DeadLink{}, MovedLinks: []MovedLink{}, StorageYAML: true, relocated: map[string]string{}}
 	for _, node := range idx.Order {
 		if node.Type == typeName {
 			p.entities = append(p.entities, node)
@@ -248,6 +254,8 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 	rows := omap.New() // the destination collection, in entity order
 	var creates []workspace.FileChange
 	var lossy []string
+	var sources []source
+	written := map[string]entityDoc{} // what the destination's bytes read back as
 	removed := map[string]bool{}
 	var collMode fs.FileMode // the narrowest source mode, for a new collection file
 	for _, node := range p.entities {
@@ -260,9 +268,10 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			p.Remove = append(p.Remove, rel)
 			p.changes = append(p.changes, workspace.FileChange{Path: filepath.FromSlash(rel), Before: before})
 			p.emptied = appendEmptied(p.emptied, rel, rtype)
-			if !perItem && rewritesCollection(before.Data, from.Format) {
-				p.Rewritten = append(p.Rewritten, rel)
-			}
+		}
+		sources = append(sources, source{node.Slug, rel, before})
+		if perItem && to.Layout != schema.LayoutCollection {
+			p.relocated[rel] = destRel(to, node.Slug)
 		}
 		if collMode == 0 {
 			collMode = before.Mode
@@ -284,27 +293,12 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			creates = append(creates, change)
 			continue
 		}
-		if perItem {
-			rendered, rerr := canon.Render(meta, body, from.Format)
-			rewritten := rerr == nil && rendered != string(before.Data)
-			if from.Format == "md" && to.Format != "md" {
-				carried := graphBody(body)
-				rewritten = rewritten || carried != body
-				body = carried
-			}
-			if rewritten {
-				p.Rewritten = append(p.Rewritten, rel)
-			}
-		}
 		if textual(to.Format) {
 			lossy = append(lossy, unrepresentable(node, meta, to.Format)...)
 		}
-		meta = reshape(rtype, node.Slug, meta, from, to, &lossy)
+		meta, body = convert(rtype, node.Slug, meta, body, from, to, &lossy)
 		if to.Layout == schema.LayoutCollection {
-			if body != "" {
-				meta.Set("body", body)
-			}
-			rows.Set(node.Slug, meta)
+			rows.Set(node.Slug, asRow(meta, body))
 			continue
 		}
 		text, err := canon.Render(meta, body, to.Format)
@@ -316,6 +310,9 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			return nil, err
 		}
 		creates = append(creates, change)
+		if meta, body, err := canon.ReadDoc(text, to.Format); err == nil {
+			written[node.Slug] = entityDoc{meta, body}
+		}
 	}
 	if len(lossy) > 0 {
 		return nil, errs.New("migrate_lossy", fmt.Sprintf(
@@ -333,6 +330,12 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			return nil, err
 		}
 		creates = append(creates, change)
+		if written, err = readBackRows(text, to.Format); err != nil {
+			return nil, err
+		}
+	}
+	if !verbatim {
+		p.Rewritten = notReproduced(rtype, sources, written, from, to)
 	}
 	// Destinations first, the schema next, the sources last: an interrupted
 	// run read under the old schema still sees every entity, and one read
@@ -346,14 +349,36 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			p.Rewrite = append(p.Rewrite, rel)
 		}
 	}
+	taken := map[string]bool{}
 	for _, c := range creates {
-		p.dirs = newDirs(root, p.dirs, filepath.Dir(c.Path))
+		taken[filepath.ToSlash(c.Path)] = true
 	}
-	storageChange, err := storageEntry(root, typeName, to)
+	if perItem && !rtype.Templated() && to.Layout != schema.LayoutCollection {
+		p.relocated[from.Path] = to.Path
+	}
+	attached, detached, err := moveBeside(root, rtype, extra, p, taken)
 	if err != nil {
 		return nil, err
 	}
-	p.changes = append(append(creates, storageChange), p.changes...)
+	creates = append(creates, attached...)
+	for _, c := range creates {
+		p.dirs = newDirs(root, p.dirs, filepath.Dir(c.Path))
+	}
+	storageChange, dropped, err := storageEntry(root, typeName, to)
+	if err != nil {
+		return nil, err
+	}
+	p.StorageDropped = dropped
+	removedTemplate, templateChange, err := removesTemplate(root, resolved, rtype, to)
+	if err != nil {
+		return nil, err
+	}
+	p.Template = removedTemplate
+	schemaChanges := []workspace.FileChange{storageChange}
+	if templateChange != nil {
+		schemaChanges = append(schemaChanges, *templateChange)
+	}
+	p.changes = slices.Concat(creates, schemaChanges, p.changes, detached)
 	if err := validateCandidate(root, resolved, idx, p, now); err != nil {
 		return nil, err
 	}
@@ -364,26 +389,13 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 // a manifest: that run published something before it stopped, and a plan
 // over its half-moved tree would read the leftovers as the type's state.
 func refuseJournal(root string) error {
-	journals, _ := filepath.Glob(filepath.Join(root, ".khub", "generated", Journal.Prefix+"*", "manifest.yaml"))
-	if len(journals) == 0 {
-		return nil
+	for _, l := range workspace.Leftovers(root) {
+		if l.Journal == Journal {
+			return errs.New("migrate_journal_present", fmt.Sprintf(
+				"Refusing to plan a migration: an earlier run stopped part way and left its journal at %s. %s", l.Dir, l.WayOut()))
+		}
 	}
-	sort.Strings(journals)
-	dir, _ := filepath.Rel(root, filepath.Dir(journals[0]))
-	return errs.New("migrate_journal_present", fmt.Sprintf(
-		"Refusing to plan a migration: an earlier run left its journal at %s (manifest.yaml lists the originals and "+
-			"replacements it staged). Restore or finish that move by hand, then remove the directory", filepath.ToSlash(dir)))
-}
-
-// rewritesCollection reports a collection file whose bytes a format change
-// does not reproduce on the way back: comments, quoting, style.
-func rewritesCollection(data []byte, format string) bool {
-	rows, err := canon.LoadCollection(canon.NormalizeNewlines(string(data)), format)
-	if err != nil {
-		return true
-	}
-	text, err := canon.DumpCollection(rows, format)
-	return err != nil || text != string(data)
+	return nil
 }
 
 // graphBody is an md body as a format that keeps every byte must store it for
@@ -767,6 +779,18 @@ func destination(root string, rtype *schema.ResolvedType, rel string, data []byt
 			"Refusing to migrate '%s' to %s: .khub/ignore excludes that path, so no scan would read it; "+
 				"remove the pattern or choose another --path", rtype.Name, rel))
 	}
+	return placed(root, rtype, rel, data, mode, func(existing []byte) bool {
+		if to.Layout != schema.LayoutCollection {
+			return false
+		}
+		rows, err := canon.LoadCollection(canon.NormalizeNewlines(string(existing)), to.Format)
+		return err == nil && rows.Len() == 0
+	})
+}
+
+// placed is destination without the ignore list. empty, when set, says an
+// existing file holds nothing worth keeping.
+func placed(root string, rtype *schema.ResolvedType, rel string, data []byte, mode fs.FileMode, empty func([]byte) bool) (workspace.FileChange, error) {
 	existing, err := workspace.ReadFileState(root, filepath.FromSlash(rel))
 	if err != nil {
 		return workspace.FileChange{}, err
@@ -775,12 +799,7 @@ func destination(root string, rtype *schema.ResolvedType, rel string, data []byt
 	if existing == nil {
 		return change, nil
 	}
-	empty := false
-	if to.Layout == schema.LayoutCollection && rel == to.Path {
-		rows, lerr := canon.LoadCollection(canon.NormalizeNewlines(string(existing.Data)), to.Format)
-		empty = lerr == nil && rows.Len() == 0
-	}
-	if !bytes.Equal(existing.Data, data) && !empty {
+	if !bytes.Equal(existing.Data, data) && (empty == nil || !empty(existing.Data)) {
 		return workspace.FileChange{}, errs.New("migrate_target_exists", fmt.Sprintf(
 			"Refusing to migrate '%s': %s exists and is not what the migration would write. "+
 				"Move it away, or choose another --path", rtype.Name, rel))
@@ -862,12 +881,13 @@ func dropEmptied(root string, emptied []string) {
 // keeps its other keys after them, and the file keeps every other byte
 // through canon.SpliceEntry. A CRLF file is spliced as LF and given its line
 // ending back. A document the splice cannot address is re-emitted whole
-// behind its leading comment lines.
-func storageEntry(root, typeName string, to Storage) (workspace.FileChange, error) {
+// behind its leading comment lines. The strings are what the rewrite drops: a
+// `template` key the destination cannot carry, then each comment.
+func storageEntry(root, typeName string, to Storage) (workspace.FileChange, []string, error) {
 	rel := filepath.FromSlash(StorageYAML)
 	before, err := workspace.ReadFileState(root, rel)
 	if err != nil {
-		return workspace.FileChange{}, err
+		return workspace.FileChange{}, nil, err
 	}
 	raw := ""
 	if before != nil {
@@ -877,10 +897,10 @@ func storageEntry(root, typeName string, to Storage) (workspace.FileChange, erro
 	raw = canon.NormalizeNewlines(raw)
 	doc, nonMap, err := canon.LoadDocMap(raw)
 	if err != nil {
-		return workspace.FileChange{}, errs.New("schema_error", fmt.Sprintf("Cannot parse schema %s: %s", StorageYAML, err.Error()))
+		return workspace.FileChange{}, nil, errs.New("schema_error", fmt.Sprintf("Cannot parse schema %s: %s", StorageYAML, err.Error()))
 	}
 	if nonMap != nil {
-		return workspace.FileChange{}, errs.New("schema_error", fmt.Sprintf("Cannot parse schema %s: the document is not a mapping", StorageYAML))
+		return workspace.FileChange{}, nil, errs.New("schema_error", fmt.Sprintf("Cannot parse schema %s: the document is not a mapping", StorageYAML))
 	}
 	var current *omap.Map
 	storage, _ := doc.Get("storage")
@@ -889,6 +909,7 @@ func storageEntry(root, typeName string, to Storage) (workspace.FileChange, erro
 			current, _ = ev.(*omap.Map)
 		}
 	}
+	dropped := []string{}
 	entry := omap.New()
 	entry.Set("layout", to.Layout)
 	// md is the default: it is written only where the entry already spelled
@@ -908,6 +929,10 @@ func storageEntry(root, typeName string, to Storage) (workspace.FileChange, erro
 				continue
 			}
 			v, _ := current.Get(k)
+			if k == "template" && !readsTemplate(to) {
+				dropped = append(dropped, "template: "+values.Str(v))
+				continue
+			}
 			entry.Set(k, v)
 		}
 	}
@@ -921,12 +946,13 @@ func storageEntry(root, typeName string, to Storage) (workspace.FileChange, erro
 		sm.Set(typeName, entry)
 		text, derr := canon.DumpWide(doc)
 		if derr != nil {
-			return workspace.FileChange{}, derr
+			return workspace.FileChange{}, nil, derr
 		}
 		out = []byte(leadingComments(raw) + text)
 	} else if err != nil {
-		return workspace.FileChange{}, err
+		return workspace.FileChange{}, nil, err
 	}
+	dropped = append(dropped, canon.DroppedComments(raw, string(out))...)
 	if crlf {
 		out = []byte(strings.ReplaceAll(string(out), "\n", "\r\n"))
 	}
@@ -934,7 +960,7 @@ func storageEntry(root, typeName string, to Storage) (workspace.FileChange, erro
 	if before != nil {
 		after.Mode = before.Mode
 	}
-	return workspace.FileChange{Path: rel, Before: before, After: after}, nil
+	return workspace.FileChange{Path: rel, Before: before, After: after}, dropped, nil
 }
 
 // leadingComments is the comment and blank lines a document opens with — the
@@ -1019,7 +1045,7 @@ func validateCandidate(root string, resolved *schema.ResolvedSchema, live *index
 	if err := refuseLapsedReviews(resolved, live, after, idx, p); err != nil {
 		return err
 	}
-	p.DeadLinks = brokenLinks(root, resolved, live, cand, after, idx)
+	p.changedLinks(root, resolved, live, cand, after, idx)
 	liveReport, err := integrity.Validate(root, nil, false)
 	if err != nil {
 		return err
@@ -1100,39 +1126,6 @@ func refuseLapsedReviews(before *schema.ResolvedSchema, live *index.Index, after
 		p.Type, len(lapsed), p.To.Format, joinShown(lapsed)))
 }
 
-// brokenLinks is every body link that names a file in the live workspace and
-// nothing in the candidate.
-func brokenLinks(root string, before *schema.ResolvedSchema, live *index.Index, cand string, after *schema.ResolvedSchema, idx *index.Index) []DeadLink {
-	known := map[DeadLink]bool{}
-	for _, l := range integrity.DeadLinks(root, before, index.Filter(live, index.StrayNodes(live))) {
-		known[DeadLink{l.Node.ID(), l.Dest}] = true
-	}
-	out := []DeadLink{}
-	for _, l := range integrity.DeadLinks(cand, after, index.Filter(idx, index.StrayNodes(idx))) {
-		link := DeadLink{l.Node.ID(), l.Dest}
-		if known[link] {
-			continue
-		}
-		// The candidate leaves these trees out and the move never touches
-		// them, so the live workspace answers.
-		if uncopied(l.Path) {
-			if _, err := fsio.Stat(root, filepath.Join(root, filepath.FromSlash(l.Path))); err == nil {
-				continue
-			}
-		}
-		out = append(out, link)
-	}
-	return out
-}
-
-// uncopied reports a workspace path workspace.Candidate does not carry.
-func uncopied(rel string) bool {
-	if rel == ".khub/generated" || strings.HasPrefix(rel, ".khub/generated/") {
-		return true
-	}
-	return slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool { return fsio.SkipDirs[part] })
-}
-
 // checkFindings renders every gating finding of a check report as
 // "<bucket>: <item>", the buckets Passed consults. Orphans and
 // the informational buckets are left out: a move changes no edge. The list
@@ -1202,12 +1195,14 @@ func checkFindings(r *integrity.CheckReport) []string {
 }
 
 // joinShown joins the first three items and counts the rest.
-func joinShown(items []string) string {
+func joinShown(items []string) string { return joinUpTo(items, 3) }
+
+func joinUpTo(items []string, n int) string {
 	shown := items
 	more := ""
-	if len(shown) > 3 {
-		more = fmt.Sprintf(" (+%d more)", len(shown)-3)
-		shown = shown[:3]
+	if len(shown) > n {
+		more = fmt.Sprintf(" (+%d more)", len(shown)-n)
+		shown = shown[:n]
 	}
 	return strings.Join(shown, "; ") + more
 }

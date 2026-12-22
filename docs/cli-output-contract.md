@@ -101,6 +101,10 @@ error, as some tools do: the corrective action is the same (fix the input and
 run again), and `error.code` carries the difference for anyone who needs it.
 A new exit code would need a different action to go with it.
 
+`khub upgrade` and `khub layout migrate --execute` stopped by a signal put every
+file back, report `interrupted` and exit `130` (SIGINT) or `143` (SIGTERM), as a
+process the signal ends would. The call was right: run it again.
+
 Three codes are refusals that are not clean "nothing was written" cases.
 `write_durability_uncertain` means the write or removal happened but could not
 be confirmed durable, so read the file before retrying. `upgrade_recovery_failed`

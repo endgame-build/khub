@@ -390,7 +390,7 @@ lenses:
       Name what else was genuinely considered and what it would have cost.
 ```
 
-`khub init` flattens the preset's `templates/` dir into `.khub/templates/` (an editable workspace copy, like the schema files themselves; `khub upgrade` refreshes it, backing an edited copy up to `<name>.bak`), creates every missing md singleton from its template, and `khub add` seeds new bodies from it — every section, optional ones included, each heading followed by its hint as a comment, the top-level `hint` leading (`--no-template` opts out, and is refused on a type whose template has a required heading). A type with no template, or one declaring `sections: []`, has no heading contract and any body passes; the `hint` and the lenses are what such a file carries instead.
+`khub init` flattens the preset's `templates/` dir into `.khub/templates/` (an editable workspace copy, like the schema files themselves; `khub upgrade` refreshes it, backing an edited copy up to `<name>.bak`; both leave out a template no type of the workspace reads), creates every missing md singleton from its template, and `khub add` seeds new bodies from it — every section, optional ones included, each heading followed by its hint as a comment, the top-level `hint` leading (`--no-template` opts out, and is refused on a type whose template has a required heading). A type with no template, or one declaring `sections: []`, has no heading contract and any body passes; the `hint` and the lenses are what such a file carries instead.
 
 Which template a type reads is settled in storage:
 

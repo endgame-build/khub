@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/token"
 
 	"github.com/endgame-build/khub/internal/omap"
 )
@@ -328,4 +329,32 @@ func endedLine(s string) string {
 		return s + "\n"
 	}
 	return s
+}
+
+// DroppedComments lists the comments of the YAML text before that after no
+// longer holds, in document order.
+func DroppedComments(before, after string) []string {
+	kept := map[string]int{}
+	for _, c := range comments(after) {
+		kept[c]++
+	}
+	out := []string{}
+	for _, c := range comments(before) {
+		if kept[c] > 0 {
+			kept[c]--
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func comments(text string) []string {
+	var out []string
+	for _, tk := range lexYAML(text) {
+		if tk.Type == token.CommentType {
+			out = append(out, "#"+strings.TrimRight(tk.Value, " \t\r\n"))
+		}
+	}
+	return out
 }

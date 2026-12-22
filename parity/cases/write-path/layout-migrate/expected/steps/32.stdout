@@ -1,1 +1,13 @@
-{"type": "note", "from": {"layout": "file", "format": "md", "path": "notes"}, "to": {"layout": "file", "format": "json", "path": "notes"}, "entities": 3, "create": ["notes/alpha.json", "notes/beta.json", "notes/commented.json"], "rewrite": [], "remove": ["notes/alpha.md", "notes/beta.md", "notes/commented.md"], "rewritten": [], "dead_links": [], "stale_reset": 1, "storage_yaml": true, "dry_run": false, "index": "updated"}
+---
+type: note
+created: 2026-01-15
+updated: 2026-01-15
+title: Beta
+tags:
+- a
+- b
+generated:
+  by: khub
+  at: 2026-01-15T00:00:00Z
+---
+Hello.

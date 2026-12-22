@@ -1,0 +1,14 @@
+# The example in `layout migrate --help` on a new build-hub workspace. The type
+# leaves md, so its body template goes with it: the plan names the file, check
+# passes, and `upgrade` does not bring it back until the type is md again.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["add", "repo", "--title", "Alpha", "--repo", "acme/alpha", "--format", "json"]
+- argv: ["layout", "migrate", "repo", "--layout", "collection", "--to-format", "jsonl", "--format", "json"]
+- argv: ["layout", "migrate", "repo", "--layout", "collection", "--to-format", "jsonl", "--execute", "--format", "json"]
+- argv: ["query", "--type", "repo", "--format", "json"]
+- argv: ["check", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- argv: ["check", "--format", "json"]
+- argv: ["layout", "migrate", "repo", "--layout", "file", "--to-format", "md", "--execute", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]

@@ -19,18 +19,26 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   tree holding what is not the type's entities, a singleton, a path
   template, a leftover journal, and every value that would not survive the
   move (a float json cannot hold, a `slug` field that disagrees), named field
-  by field. A same-format move copies bytes, so
-  hand comments survive and git pairs the rename; a round trip through
-  another format reproduces the per-item files khub wrote byte for byte,
-  and the plan lists the files it would not (`rewritten`), the body links
-  the move breaks (`dead_links`) and the undated entities whose git date it
-  resets (`stale_reset`). Reviews keep counting: a move that would void one
+  by field. A folder moves with every file in it (`attachments`), and a file
+  with no folder to go to refuses the move and is named. A move out of md
+  removes the type's body template (`template_removed`), and `upgrade` brings
+  the shipped one back once the type is md again. A same-format move copies
+  bytes, so hand comments survive and git pairs the rename; the plan makes the
+  return trip and lists every file it would not reproduce byte for byte
+  (`rewritten`), the body links the move breaks (`dead_links`) or points at
+  another file (`moved_links`), the comments `storage.yaml` loses
+  (`storage_dropped`) and the undated entities whose git date it resets
+  (`stale_reset`). Reviews keep counting: a move that would void one
   refuses and names it. A declared date or
   datetime read back from json (`created`, `generated.at`, `verified[].at`)
   is a plain scalar again in md or yaml; a migration stamps nothing and
   leaves `status` as it is. `storage.yaml` keeps
   every other byte: the type's entry is spliced in place, CRLF included.
   `khub layout` lists where every type lands.
+- **Interrupting `khub upgrade` or `layout migrate --execute` puts everything
+  back.** SIGINT and SIGTERM restore every file, report `interrupted` and exit
+  130 or 143. `khub doctor` has a `journal` check that names the journal a kill
+  or a power loss left, and how to settle it.
 - The Claude Code plugin (0.1.15) reads `khub layout migrate --execute` as a
   write, so the band refreshes after a migration.
 

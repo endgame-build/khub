@@ -1,0 +1,11 @@
+dossier: folder/md at dossiers -> folder/json at archive/dossiers (1 entities)
+create archive/dossiers/deal/_index.json
+remove dossiers/deal/_index.md
+move dossiers/deal/scan.pdf -> archive/dossiers/deal/scan.pdf
+rewrite .khub/storage.yaml (storage.dossier)
+drop from .khub/storage.yaml: # one folder per deal
+remove .khub/templates/dossier.yaml (folder/json reads no body template)
+edited .khub/templates/dossier.yaml holds text the preset does not ship
+rewritten dossiers/deal/_index.md (moving back will not reproduce this file byte for byte)
+Migrated 1 dossier entities to archive/dossiers
+index.md updated

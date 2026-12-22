@@ -1,1 +1,15 @@
-{"type": "card", "from": {"layout": "file", "format": "json", "path": "cards"}, "to": {"layout": "folder", "format": "json", "path": "data/cards"}, "entities": 1, "create": ["data/cards/gamma/_index.json"], "rewrite": [], "remove": ["cards/gamma.json"], "rewritten": [], "dead_links": [], "stale_reset": 0, "storage_yaml": true, "dry_run": false, "index": "updated"}
+{
+  "type": "note",
+  "created": "2026-01-15",
+  "updated": "2026-01-15",
+  "title": "Beta",
+  "tags": [
+    "a",
+    "b"
+  ],
+  "generated": {
+    "by": "khub",
+    "at": "2026-01-15T00:00:00Z"
+  },
+  "body": "Hello.\n"
+}

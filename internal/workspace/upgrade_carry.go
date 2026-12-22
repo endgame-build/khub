@@ -12,6 +12,7 @@ import (
 	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/schema"
 )
 
 // Carried is one per-type key of policy.yaml or storage.yaml that upgrade
@@ -89,6 +90,11 @@ func carryEdits(target, path, top string, shipped *omap.Map, declared map[string
 			out.Set(k, v)
 			carried = append(carried, c)
 		}
+		// A type the workspace moved out of md reads no body template, and the
+		// resolver refuses the key there. The shipped key comes back with md.
+		if _, own := ct.Get("template"); top == "storage" && !own && !readsTemplate(out) {
+			out.Delete("template")
+		}
 		merged.Set(t, out)
 	}
 	if len(carried) == 0 {
@@ -101,6 +107,13 @@ func carryEdits(target, path, top string, shipped *omap.Map, declared map[string
 	}
 	result.Set(top, merged)
 	return result, carried, nil
+}
+
+// readsTemplate reports whether a storage entry describes md files.
+func readsTemplate(entry *omap.Map) bool {
+	layout, _ := entry.Get("layout")
+	format, has := entry.Get("format")
+	return layout != schema.LayoutCollection && (!has || format == "md")
 }
 
 // mapIn is doc[key] when both are mappings.

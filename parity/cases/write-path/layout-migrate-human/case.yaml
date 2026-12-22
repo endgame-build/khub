@@ -1,0 +1,15 @@
+# The text report of layout migrate: one line per file written, moved and
+# removed, the comment storage.yaml loses, the edited template that goes, the
+# file a return trip would not reproduce, and the link that will name another
+# file. doctor names a leftover journal and the way out.
+mode: human
+steps:
+- argv: ["init", "preset-cells", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- argv: ["add", "dossier", "--title", "Deal", "--body", "See [the terms](../../TERMS.md) and [the scan](scan.pdf)."]
+- sh: "mkdir -p archive .khub/templates && printf 'pdf' > dossiers/deal/scan.pdf && printf 'x\\n' | tee TERMS.md > archive/TERMS.md && printf 'title: Dossier\\nsections: []\\n' > .khub/templates/dossier.yaml"
+- sh: "sed 's|path: dossiers|path: dossiers # one folder per deal|' .khub/storage.yaml > s && mv s .khub/storage.yaml"
+- argv: ["layout", "migrate", "dossier", "--path", "archive/dossiers"]
+- sh: "sed 's|^title:|seen: 2026-03-04\\ntitle:|' dossiers/deal/_index.md > s && mv s dossiers/deal/_index.md"
+- argv: ["layout", "migrate", "dossier", "--path", "archive/dossiers", "--to-format", "json", "--execute"]
+- sh: "mkdir -p .khub/generated/migrate-left && printf 'files: []\\n' > .khub/generated/migrate-left/manifest.yaml"
+- argv: ["doctor"]

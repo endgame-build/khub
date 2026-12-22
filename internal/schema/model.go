@@ -355,6 +355,19 @@ func (t *ResolvedType) ReadsTemplate() bool {
 	return t.Storage.Fmt == "md" && t.Storage.Layout != LayoutCollection
 }
 
+// ClaimedTemplate is the template stem this type keeps from being stray, or ""
+// for a type that reads none. A type that opted out still claims the file named
+// after it, which is where an author parks the text.
+func (t *ResolvedType) ClaimedTemplate() string {
+	switch {
+	case !t.ReadsTemplate():
+		return ""
+	case t.TemplateOff:
+		return t.Name
+	}
+	return t.TemplateName()
+}
+
 // IDShape renders the id pattern this type declares — `fr|cst|br-slug`,
 // `ad-YYYY-MM-DD-slug`, `slug` — once, for every message that shows it. The
 // `bad_id` finding and `schema show` both name it, and a reader fixing a slug

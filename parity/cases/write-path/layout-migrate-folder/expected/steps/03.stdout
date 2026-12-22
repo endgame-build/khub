@@ -1,0 +1,1 @@
+{"error": {"code": "migrate_unclean", "message": "Refusing to migrate 'dossier': 2 file(s) in its storage are not entities and have no entity folder to move with \u2014 dossiers/deal/old/scan.pdf; dossiers/deal/scan.pdf. Move or remove them first"}}

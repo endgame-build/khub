@@ -265,8 +265,8 @@ func storageOf(t *testing.T, root, typeName string) (string, string, string) {
 }
 
 // Every source cell migrates to every other cell and back, the scan reads
-// the same entities throughout, and the return trip reproduces the original
-// files byte for byte.
+// the same entities throughout, and the return trip reproduces every file the
+// plan did not list as rewritten, and no file it did.
 func TestEveryCellRoundTrips(t *testing.T) {
 	for name, from := range sources {
 		for _, to := range cells {
@@ -281,7 +281,7 @@ func TestEveryCellRoundTrips(t *testing.T) {
 				_, _, origPath := storageOf(t, root, name)
 
 				p := migrate(t, root, name, layout.Target{Layout: to.layout, Format: to.format})
-				if p.Entities != 3 || !p.Executed || !p.StorageYAML || len(p.Rewritten) != 0 {
+				if p.Entities != 3 || !p.Executed || !p.StorageYAML || (from.layout != "collection" && len(p.Rewritten) != 0) {
 					t.Fatalf("plan: %+v", p)
 				}
 				if l, f, _ := storageOf(t, root, name); l != to.layout || f != to.format {
@@ -310,10 +310,14 @@ func TestEveryCellRoundTrips(t *testing.T) {
 				if l, f, p := storageOf(t, root, name); l != from.layout || f != from.format || p != origPath {
 					t.Fatalf("storage after return = %s/%s at %s, want %s at %s", l, f, p, from, origPath)
 				}
-				// A collection comes back with its rows in slug order (a
-				// directory lists sorted); the values are compared above and
-				// below, the bytes only for per-item sources.
+				// A collection comes back with its rows in listing order and
+				// each body last, so its file may differ; the plan says so.
 				back := tree(t, root)
+				for _, rel := range p.Remove {
+					if changed := back[rel] != before[rel]; changed != slices.Contains(p.Rewritten, rel) {
+						t.Fatalf("%s changed=%v on the return trip, but rewritten = %v", rel, changed, p.Rewritten)
+					}
+				}
 				for rel, data := range before {
 					if rel == ".khub/storage.yaml" || rel == "index.md" || (from.layout == "collection" && rel == origPath) {
 						continue
@@ -709,22 +713,16 @@ func TestSameFormatMoveCopiesBytes(t *testing.T) {
 	}
 }
 
-// A finding `check` would gain refuses: a template bound to an md type by
-// its stem is stray once the type leaves md, and the resolver cannot see it.
+// A finding `check` would gain refuses: a json file is read for its `type`
+// only inside a storage tree, and the move makes `docs` one.
 func TestCheckRegressionRefuses(t *testing.T) {
 	root := newWS(t)
-	if err := os.MkdirAll(filepath.Join(root, ".khub", "templates"), 0o777); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, ".khub", "templates", "note.yaml"), []byte("title: Note\nsections: []\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	err := layoutErr(root, "note", layout.Target{Format: "json"})
+	put(t, root, "docs/old/export.json", "{\"type\": \"card\", \"title\": \"Old\"}\n")
+	err := layoutErr(root, "note", layout.Target{Path: "docs"})
 	refuses(t, err, "migrate_check")
-	if !strings.Contains(err.Error(), "stray_templates: .khub/templates/note.yaml") {
+	if !strings.Contains(err.Error(), "misplaced: docs/old/export.json") {
 		t.Fatalf("message: %v", err)
 	}
-	// Staying md is fine.
 	migrate(t, root, "note", layout.Target{Layout: "folder"})
 }
 

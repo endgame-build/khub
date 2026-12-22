@@ -40,8 +40,9 @@ func registerLayout(root *cobra.Command) {
 	migrateCmd.Args = clickArity(1)
 	migrateCmd.Long = migrateCmd.Short + "\n\nA dry run by default: the plan is printed and nothing is written. " +
 		"--execute performs it under the workspace lock, journaled like ``khub upgrade``, then " +
-		"regenerates index.md. The plan refuses a destination that exists, a storage tree holding " +
-		"files that are not the type's entities, and a move the schema would not resolve."
+		"regenerates index.md. Every file in an entity's folder moves with it. The plan refuses a " +
+		"destination that exists, a file in the type's storage that has no entity folder to move with, " +
+		"and a move the schema would not resolve. A move out of md removes the type's body template."
 	migrateCmd.Flags().StringVar(&toLayout, "layout", "", "Destination layout: file, folder or collection (default: unchanged).")
 	migrateCmd.Flags().StringVar(&toFormat, "to-format", "", "Destination storage format: md, json, yaml, or jsonl for a collection (default: unchanged).")
 	migrateCmd.Flags().StringVar(&toPath, "path", "", "Destination directory or collection file (default: the current path, with the extension a collection needs).")
@@ -101,6 +102,22 @@ func layoutMigrate(typeName string, target layout.Target, execute bool, format s
 	payload.Set("create", strList(plan.Create))
 	payload.Set("rewrite", strList(plan.Rewrite))
 	payload.Set("remove", strList(plan.Remove))
+	attachments := make([]any, 0, len(plan.Attachments))
+	for _, a := range plan.Attachments {
+		rec := omap.New()
+		rec.Set("from", a.From)
+		rec.Set("to", a.To)
+		attachments = append(attachments, rec)
+	}
+	payload.Set("attachments", attachments)
+	var removedTemplate any
+	if plan.Template != nil {
+		rec := omap.New()
+		rec.Set("path", plan.Template.Path)
+		rec.Set("edited", plan.Template.Edited)
+		removedTemplate = rec
+	}
+	payload.Set("template_removed", removedTemplate)
 	payload.Set("rewritten", strList(plan.Rewritten))
 	links := make([]any, 0, len(plan.DeadLinks))
 	for _, l := range plan.DeadLinks {
@@ -110,8 +127,19 @@ func layoutMigrate(typeName string, target layout.Target, execute bool, format s
 		links = append(links, rec)
 	}
 	payload.Set("dead_links", links)
+	movedLinks := make([]any, 0, len(plan.MovedLinks))
+	for _, l := range plan.MovedLinks {
+		rec := omap.New()
+		rec.Set("id", l.ID)
+		rec.Set("link", l.Link)
+		rec.Set("from", l.From)
+		rec.Set("to", l.To)
+		movedLinks = append(movedLinks, rec)
+	}
+	payload.Set("moved_links", movedLinks)
 	payload.Set("stale_reset", plan.StaleReset)
 	payload.Set("storage_yaml", plan.StorageYAML)
+	payload.Set("storage_dropped", strList(plan.StorageDropped))
 	payload.Set("dry_run", !plan.Executed)
 	indexStep.set(payload, "index", func(action *string) any { return *action }, true)
 	return Emit(payload, format, func() {
@@ -127,12 +155,27 @@ func layoutMigrate(typeName string, target layout.Target, execute bool, format s
 		for _, p := range plan.Remove {
 			fmt.Printf("remove %s\n", p)
 		}
+		for _, a := range plan.Attachments {
+			fmt.Printf("move %s -> %s\n", a.From, a.To)
+		}
 		fmt.Printf("rewrite %s (storage.%s)\n", layout.StorageYAML, plan.Type)
+		for _, d := range plan.StorageDropped {
+			fmt.Printf("drop from %s: %s\n", layout.StorageYAML, d)
+		}
+		if t := plan.Template; t != nil {
+			fmt.Printf("remove %s (%s/%s reads no body template)\n", t.Path, plan.To.Layout, plan.To.Format)
+			if t.Edited {
+				fmt.Printf("edited %s holds text the preset does not ship\n", t.Path)
+			}
+		}
 		for _, p := range plan.Rewritten {
-			fmt.Printf("rewritten %s (comments, quoting or layout in this file will not round-trip)\n", p)
+			fmt.Printf("rewritten %s (moving back will not reproduce this file byte for byte)\n", p)
 		}
 		for _, l := range plan.DeadLinks {
 			fmt.Printf("dead link %s: '%s' names no file after the move\n", l.ID, l.Link)
+		}
+		for _, l := range plan.MovedLinks {
+			fmt.Printf("moved link %s: '%s' names %s today and %s after the move\n", l.ID, l.Link, l.From, l.To)
 		}
 		if plan.StaleReset > 0 {
 			fmt.Printf("stale: %d undated entities will take the migration commit's date\n", plan.StaleReset)
