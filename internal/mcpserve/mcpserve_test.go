@@ -92,10 +92,13 @@ func TestEndOfInputWaitsForAnswers(t *testing.T) {
 	})
 }
 
+const cancelSeven = `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7,` + modernMeta + `}}`
+
 // A cancelled call stops, gets no answer, and does not hold the server open.
 func TestCancelledCallGetsNoAnswer(t *testing.T) {
-	stopped := make(chan struct{})
+	started, stopped := make(chan struct{}), make(chan struct{})
 	s := testServer(func(ctx context.Context) {
+		close(started)
 		<-ctx.Done()
 		close(stopped)
 	})
@@ -104,7 +107,8 @@ func TestCancelledCallGetsNoAnswer(t *testing.T) {
 	done := make(chan error)
 	go func() { done <- s.Serve(t.Context(), in, &out) }()
 	fmt.Fprintln(client, call(7, "tools/call", `"name":"list",`+modernMeta))
-	fmt.Fprintln(client, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7,`+modernMeta+`}}`)
+	<-started
+	fmt.Fprintln(client, cancelSeven)
 	select {
 	case <-stopped:
 	case <-time.After(10 * time.Second):
@@ -116,6 +120,19 @@ func TestCancelledCallGetsNoAnswer(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Errorf("a cancelled call was answered: %s", out.String())
+	}
+}
+
+// A cancellation may arrive before its call starts, and then the call may
+// never run. It gets no answer either way.
+func TestCallCancelledAtOnceGetsNoAnswer(t *testing.T) {
+	s := testServer(func(ctx context.Context) { <-ctx.Done() })
+	answers, err := serve(t, s, call(7, "tools/call", `"name":"list",`+modernMeta), cancelSeven)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(answers) != 0 {
+		t.Errorf("a cancelled call was answered: %v", answers)
 	}
 }
 
