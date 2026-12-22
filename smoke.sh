@@ -189,7 +189,7 @@ say "khub · upgrade"
 U=$WORK/upgrade; mkdir -p "$U"; cd "$U" || exit 1
 ok 0 "init (build-lite, the alias)" $KHUB init build-lite .
 has  "alias records build-hub"     "$U/.khub/config.yaml" "preset: build-hub"
-has  "init writes index.md"        "$U/index.md" "okf_version: '0.2'"
+has  "init writes index.md"        "$U/index.md" "okf_version: '0.3'"
 ok 0 "upgrade on a fresh init"     $KHUB -C "$U" upgrade
 ok 1 "fresh upgrade leaves no .bak" test -e "$U/.khub/storage.yaml.bak"
 printf '\n# mine\n' >> "$U/.khub/storage.yaml"
@@ -208,12 +208,14 @@ has  "idempotent: nothing replaced" "$U/again.json" '"config": []'
 has  "idempotent: no singletons"   "$U/again.json" '"singletons_created": []'
 ok 2 "upgrade outside a workspace" $KHUB -C "$WORK" upgrade
 
-# ---------------------------------------------------------------------- OKF 0.2
+# ---------------------------------------------------------------------- OKF 0.3
 # One chain over the OKF surface parity pins piece by piece. A review raises
-# trust, a content edit supersedes it and a tag edit does not, stale_after
-# expires an entity, status publishes a draft, and export then import carry
-# the workspace into a fresh one as drafts with the reviews quarantined.
-say "khub · OKF 0.2: trust, freshness, lifecycle"
+# trust (any scheme but human: to machine), a content edit supersedes it and a
+# tag edit does not, stale_after expires an entity (a date alone included),
+# status publishes a draft, reindex keeps the root index.md's metadata, and
+# export then import carry the workspace into a fresh one as drafts with the
+# reviews quarantined.
+say "khub · OKF 0.3: trust, freshness, lifecycle"
 O=$WORK/okf; mkdir -p "$O"; cd "$O" || exit 1
 ok 0 "init"                        $KHUB init build-hub .
 ok 0 "add component"               $KHUB -C "$O" add component --title "Public API" --kind service
@@ -227,6 +229,8 @@ ok 0 "verify --by human:"          $KHUB -C "$O" verify cmp-public-api --by huma
 $KHUB -C "$O" get cmp-public-api --format json > "$O/get.json"
 has  "a human review: trust human" "$O/get.json" '"trust": "human"'
 same "query --trust human"         "$($KHUB -C "$O" query --trust human --format ids)" "cmp-public-api"
+ok 0 "verify --by team:"           $KHUB -C "$O" verify req-pay-by-card --by team:payments
+same "a team: review is machine"   "$($KHUB -C "$O" query --trust machine --format ids)" "req-pay-by-card"
 ok 1 "check --require-verified --tier human" $KHUB -C "$O" check --require-verified --tier human --format json
 ok 0 "edit content, --by"          $KHUB -C "$O" edit cmp-public-api --title "Public API v2" --by agent/smoke
 $KHUB -C "$O" get cmp-public-api --format json > "$O/get.json"
@@ -248,16 +252,26 @@ $KHUB -C "$O" check --format json > "$O/check.json"
 hasnt "plain check has no expired bucket" "$O/check.json" '"expired"'
 $KHUB -C "$O" status --format json > "$O/status.json"
 has  "status counts it"            "$O/status.json" '"expired": 1'
+ok 0 "edit stale_after (a past date alone)" $KHUB -C "$O" edit cmp-public-api stale_after 2025-06-01
+$KHUB -C "$O" status --format json > "$O/status.json"
+has  "a past date alone expires"   "$O/status.json" '"expired": 2'
 ok 0 "add --draft"                 $KHUB -C "$O" add requirement --title "Refunds" --kind functional --draft
 ok 2 "edit draft is retired"       $KHUB -C "$O" edit req-refunds draft false
 ok 0 "edit status stable publishes" $KHUB -C "$O" edit req-refunds status stable
 same "no draft left"               "$($KHUB -C "$O" query --draft --format ids | wc -l | tr -d ' ')" "0"
 
-say "khub · OKF 0.2: export and import"
+say "khub · OKF 0.3: export and import"
 B=$WORK/okf-bundle
+printf -- '---\ntitle: Payments hub\nokf_version: "0.2"\n---\n' > "$O/index.md"
+ok 0 "reindex"                     $KHUB -C "$O" reindex
+has  "reindex keeps the root title" "$O/index.md" "title: Payments hub"
+has  "and stamps 0.3"              "$O/index.md" "okf_version: '0.3'"
 ok 0 "export --okf"                $KHUB -C "$O" export --okf "$B"
-has  "the bundle root declares 0.2" "$B/index.md" "okf_version: '0.2'"
+has  "the bundle root declares 0.3" "$B/index.md" "okf_version: '0.3'"
+has  "the bundle root keeps the title" "$B/index.md" "title: Payments hub"
+has  "the bundle root names the ontology" "$B/index.md" "x-khub-ontology: /ontology.yaml"
 ok 0 "the bundle lists what it wrote" test -f "$B/.khub-export"
+has  "the marker lists the ontology" "$B/.khub-export" " ontology.yaml"
 has  "a concept keeps its review"  "$B/knowledge/components/cmp-public-api.md" "by: human:ada"
 ok 2 "export refuses a non-empty target" $KHUB -C "$O" export --okf "$B"
 ok 0 "export --force replaces its own bundle" $KHUB -C "$O" export --okf "$B" --force

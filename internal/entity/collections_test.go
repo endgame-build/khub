@@ -23,23 +23,21 @@ func addRepoType(t *testing.T, ws, format, path string) {
 	op := filepath.Join(ws, ".khub", "ontology.yaml")
 	ontDoc := loadYAML(t, op)
 	ontAny, _ := ontDoc.Get("ontology")
-	entitiesAny, _ := ontAny.(*omap.Map).Get("entities")
-	entities := entitiesAny.(*omap.Map)
+	concepts := ontAny.([]any)
 
-	attrs := omap.New()
-	attrs.Set("repo", kv("type", "text", "required", true))
-	attrs.Set("status", kv("enum", []any{"active", "archived"}))
-	rels := omap.New()
-	rels.Set("project", kv("to", "project"))
-
-	decl := omap.New()
-	decl.Set("attributes", attrs)
-	decl.Set("relations", rels)
-	entities.Set("repo", decl)
-
-	projectAny, _ := entities.Get("project")
-	projectRels, _ := projectAny.(*omap.Map).Get("relations")
-	projectRels.(*omap.Map).Set("code", kv("to", "repo"))
+	for _, c := range concepts {
+		m := c.(*omap.Map)
+		if name, _ := m.Get("concept"); name == "project" {
+			rels, _ := m.Get("relationships")
+			m.Set("relationships", append(rels.([]any), ossieOne("code", "repo")))
+		}
+	}
+	concepts = append(concepts,
+		kv("concept", "RepoState", "type", "ValueType", "extends", []any{"String"},
+			"requires", []any{"RepoState IN ('active', 'archived')"}),
+		kv("concept", "repo", "type", "EntityType", "requires", []any{"repo.repo"},
+			"relationships", []any{ossieOne("repo", "String"), ossieOne("state", "RepoState"), ossieOne("project", "project")}))
+	ontDoc.Set("ontology", concepts)
 
 	text, err := canon.DumpWide(ontDoc)
 	requireNoError(t, err)
@@ -95,7 +93,7 @@ func TestCollectionCreateEmitsLocator(t *testing.T) {
 	}
 
 	res, err := Create(ws, "repo", CreateOpts{
-		Fields:      fields("repo", "endgame-build/acme", "status", "active", "project", "demo"),
+		Fields:      fields("repo", "endgame-build/acme", "state", "active", "project", "demo"),
 		ID:          "acme",
 		Body:        "row prose",
 		UseTemplate: true})
@@ -162,7 +160,7 @@ func TestCollectionMintAndCollision(t *testing.T) {
 	requireNoError(t, err)
 
 	minted, err := Create(ws, "repo", CreateOpts{
-		Fields: fields("title", "X", "repo", "endgame-build/x", "status", "active"), UseTemplate: true})
+		Fields: fields("title", "X", "repo", "endgame-build/x", "state", "active"), UseTemplate: true})
 	requireNoError(t, err)
 	if minted.Slug != "x" {
 		t.Fatalf("minted slug = %q", minted.Slug)
@@ -189,15 +187,15 @@ func TestCollectionEditIsRowLocal(t *testing.T) {
 		kv("type", "project", "created", "2026-06-01", "updated", "2026-06-01"))
 	file := filepath.Join(ws, "repo.jsonl")
 	_, err := Create(ws, "repo", CreateOpts{
-		Fields: fields("repo", "endgame-build/acme", "status", "active"),
+		Fields: fields("repo", "endgame-build/acme", "state", "active"),
 		ID:     "acme", UseTemplate: true})
 	requireNoError(t, err)
 	_, err = Create(ws, "repo", CreateOpts{
-		Fields: fields("title", "X", "repo", "endgame-build/x", "status", "active"), UseTemplate: true})
+		Fields: fields("title", "X", "repo", "endgame-build/x", "state", "active"), UseTemplate: true})
 	requireNoError(t, err)
 
 	before := jsonlRows(t, file)
-	res, err := Update(ws, "acme", UpdateOpts{Fields: fields("status", "archived")})
+	res, err := Update(ws, "acme", UpdateOpts{Fields: fields("state", "archived")})
 	requireNoError(t, err)
 	if res.Locator != "repo.jsonl#acme" {
 		t.Fatalf("update locator = %q", res.Locator)

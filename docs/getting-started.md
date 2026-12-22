@@ -4,7 +4,8 @@ This walkthrough builds a tiny firm-ops hub from nothing (one client, one person
 
 ## Install
 
-khub is a single static binary for macOS and Linux (amd64, arm64),
+khub is a single static binary for macOS, Linux and Windows (amd64, arm64;
+Windows is experimental),
 distributed through npm as `@endgame-build/khub` — one package carrying a
 prebuilt binary per platform, with a launcher that picks the matching one.
 Install it as a pinned dev dependency of the repo you are working in, so
@@ -66,7 +67,7 @@ init wrote a `.khub/` control directory and one folder per entity type:
 my-hub/
 ├── .khub/
 │   ├── config.yaml            # workspace name, preset, stale_days
-│   ├── ontology.yaml          # the domain: types, attributes, relations, capture cues
+│   ├── ontology.yaml          # the domain, an Apache Ossie ontology: types, fields, relations, capture cues
 │   ├── policy.yaml            # workspace gates: required singletons, orphan exemptions
 │   └── storage.yaml           # layouts, inventory paths, id prefixes, template links
 ├── clients/
@@ -107,7 +108,7 @@ For opencode, Cursor, Codex and the rest, [`npx skills`](https://skills.sh) copi
 npx skills add endgame-build/khub
 ```
 
-After upgrading khub, run `khub upgrade --dry-run`, inspect the candidate outcomes, then run `khub upgrade`. The preview creates no workspace artifacts. The real run refreshes `.khub/` from the preset (an edited file is kept in `<name>.bak`), validates and publishes the core changes transactionally, then re-wires agent files and rebuilds `index.md`.
+After upgrading khub, run `khub upgrade --dry-run`, inspect the candidate outcomes, then run `khub upgrade`. The preview creates no workspace artifacts. The real run refreshes `.khub/` from the preset (an edited file is kept in `<name>.bak`), validates and publishes the core changes transactionally, then re-wires agent files and rebuilds `index.md`. A workspace made with a khub older than 0.36.0 keeps its ontology in khub's own vocabulary, and every other command refuses it (`schema_needs_upgrade`), until this run rewrites it as an Ossie ontology; a workspace with a hand-written ontology uses `khub upgrade --no-schema`, which converts the file, keeps its types and leaves the original in `.khub/ontology.yaml.bak`.
 
 A workspace set up with khub 0.27.0 or earlier still holds the skill copies that release wrote under `.claude/skills/`, `.agents/skills/` and `.opencode/skills/`. khub leaves them, so delete those folders and their `.gitignore` lines by hand.
 
@@ -287,7 +288,7 @@ khub status
 └──────────────────────────────┴───────────┘
 ```
 
-OKF 0.2 asks every Markdown file in the tree for frontmatter with a `type`. The agent files `init` wired in are khub's own and do not count, but a `README.md` or a `docs/` page without a `type` would turn the flag to `no`, and `status` would print a `not OKF-conformant: <path>` line for each.
+OKF 0.3 asks that any frontmatter in a Markdown file of the tree parse as a YAML mapping, and that `index.md` and `log.md` keep their shapes. A `README.md`, a `docs/` page or the agent files `init` wired in carry no frontmatter, so they are simply not concepts. A file whose frontmatter does not parse would turn the flag to `no`, and `status` would print a `not OKF-conformant: <path>` line for each.
 
 ## Gate it
 

@@ -2,15 +2,15 @@
 ┏━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━┓
 ┃ type        │ fields │ relations │ layout    ┃
 ┡━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━┩
-│ prd         │ 15     │ 3         │ singleton │
-│ arc42       │ 15     │ 3         │ singleton │
-│ capability  │ 15     │ 3         │ file      │
-│ actor       │ 15     │ 3         │ file      │
-│ use-case    │ 16     │ 6         │ file      │
-│ requirement │ 17     │ 6         │ file      │
+│ prd         │ 15     │ 4         │ singleton │
+│ arc42       │ 15     │ 4         │ singleton │
+│ capability  │ 15     │ 4         │ file      │
+│ actor       │ 15     │ 4         │ file      │
+│ use-case    │ 16     │ 7         │ file      │
+│ requirement │ 17     │ 7         │ file      │
 │ adr         │ 16     │ 6         │ file      │
-│ system      │ 16     │ 3         │ file      │
-│ component   │ 20     │ 7         │ file      │
-│ api         │ 16     │ 5         │ file      │
-│ repo        │ 16     │ 3         │ file      │
+│ system      │ 16     │ 4         │ file      │
+│ component   │ 20     │ 8         │ file      │
+│ api         │ 16     │ 6         │ file      │
+│ repo        │ 16     │ 4         │ file      │
 └─────────────┴────────┴───────────┴───────────┘

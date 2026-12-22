@@ -18,7 +18,10 @@ The one exception is cobra's hidden `__complete`, which the scripts from
 workspace. Its completers live in `completion.go` and stay workspace-free.
 
 - `WantJSON = --format json || !IsTTY()` — agents get machine output without
-  knowing the flag exists. Do not narrow it.
+  knowing the flag exists. Do not narrow it. Two outputs an agent asks for by
+  name print their text on a pipe too: `get --format raw` (the file) and
+  `review --format text` (the prompt). Each needs an explicit `--format`; a
+  bare pipe still gets JSON.
 - `IsTTY()` precedence is `TTY_COMPATIBLE` → `FORCE_COLOR` → real isatty.
   Never add a fourth signal — the whole fixture suite drives this gate.
   On Windows the third signal also recognises a Cygwin/MSYS2 pty (mintty,
@@ -75,6 +78,11 @@ untrusted by construction. khub holds private data plus untrusted content and
 `export` are the lines to think before crossing). Containment for
 injected-content writes is provenance + draft, with `check` as the human
 review point.
+
+A repository's git config is untrusted too, and some of its settings name a
+program. `internal/gitlog/git.go` is the one place khub starts git
+(`TestGitStartsInOnePlace`). `readCommand` runs nothing a config names, and
+`commitCommand` runs what `git commit` runs. A new git call uses one of them.
 
 ## `khub serve`
 
@@ -134,8 +142,10 @@ answer.
   answers that revision. The single verify command makes no such check, and
   nothing covers an edit between the copy and the run.
 - **A path handed to git is a name, and git fetches nothing.**
-  `gitlog.FileVersions` passes `--literal-pathspecs`, overrules `log.follow` and
-  sets `GIT_NO_LAZY_FETCH`; a side git cannot show is unknown, never absent.
+  Every read goes through `readCommand` in `internal/gitlog/git.go`, which passes
+  `--literal-pathspecs`, overrules the config that could run a program or change
+  the answer, and turns lazy fetching off; a side git cannot show is unknown,
+  never absent.
 - **Bodies reach the page as a block tree, never as markup.** `explore`
   parses Markdown (goldmark, confined there by depguard) into a dozen node
   kinds the page builds through `dom.js`; raw HTML and comments arrive as text
@@ -143,6 +153,15 @@ answer.
   `http`/`https`/`mailto` hrefs survive. That is what keeps
   `TestUIHasNoMarkupSinks` satisfiable — do not add a renderer that needs a
   sink.
+- **A library that writes markup runs in the sandboxed frame, never in the
+  page.** A `mermaid` fence is drawn by `ui/diagram.html`, the one document the
+  page may frame (`frame-src 'self'`), served with a policy of its own
+  (`diagramCSP` in `serve.go`): `sandbox allow-scripts` with no
+  `allow-same-origin`, so the frame has an opaque origin and cannot read the
+  page, its storage or its API, and no `connect-src`, so it reaches nothing.
+  The page hands it the source by message and takes back a height or a reason
+  (`ui/diagrams.js`); the source stays in the page as text. Mermaid loads only
+  there and must not build code from strings (`TestMermaidIsCSPSafe`).
 - **Read-only is structural.** Every method but GET and HEAD is rejected
   before routing. A write endpoint would make three things mandatory: a
   per-run token in the URL, an `Origin` check, and harness coverage of the

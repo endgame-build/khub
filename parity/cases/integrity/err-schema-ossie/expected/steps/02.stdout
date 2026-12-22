@@ -1,0 +1,1 @@
+{"error": {"code": "schema_version_unsupported", "message": "Schema file %WS%/.khub/ontology.yaml is Ossie version '0.9.0', and this khub reads 0.3.0.dev0. Use the khub version that reads '0.9.0'"}}

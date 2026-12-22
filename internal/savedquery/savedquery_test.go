@@ -86,7 +86,7 @@ func TestDefinitionRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(in, out) {
 		t.Fatalf("round trip moved the filters:\n in  %+v\n out %+v", in, out)
 	}
-	want := header + "everything:\n  type: component\n  tier: '2024'\n  kind: yes\n  owner: 'null'\n" +
+	want := header + "everything:\n  type: component\n  tier: '2024'\n  kind: 'yes'\n  owner: 'null'\n" +
 		"  tag: infra\n  has: depends_on\n  missing: repo\n  under: sys-core\n  via: system\n" +
 		"  count:\n  - depends_on>=2\n  - superseded=0\n  in-count:\n  - '>4'\n" +
 		"  out-count:\n  - =0\n  - '!=3'\n  orphan: true\n  stale: true\n" +

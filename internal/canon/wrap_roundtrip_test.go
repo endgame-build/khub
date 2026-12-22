@@ -132,9 +132,6 @@ func FuzzStringRoundTrip(f *testing.F) {
 		if !utf8.ValidString(s) || strings.ContainsAny(s, "\u2028\u2029\u0085") || strings.Contains(s, "<<") {
 			t.Skip()
 		}
-		if got, isStr := ResolvePlainScalarMode(s, Mode11).(string); !isStr || got != s {
-			t.Skip() // the emitter quotes by 1.2; the 1.1 split (1:0, yes) is by design
-		}
 		if _, _, bad := firstNonPrintable(s); bad {
 			t.Skip() // escaped by the emitter, but rejected by the reader's Python twin
 		}

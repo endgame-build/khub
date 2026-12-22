@@ -114,12 +114,17 @@ func (r *CheckReport) Findings() []Finding {
 		add(c.Alias, "alias_conflicts", "names more than one entity: "+strings.Join(c.Claimants, ", "))
 	}
 	if r.StaleGate {
-		for _, id := range r.Expired {
-			add(id, "expired", "its stale_after has passed")
+		for _, e := range r.Expired {
+			add(e.ID, "expired", e.Reason)
 		}
 	}
 	for _, f := range r.BelowGate() {
 		add(f.ID(), "below_tier", "trust "+f.Trust+", "+r.TierGate+" asked for")
+	}
+	if r.LensGate {
+		for _, f := range r.Lenses {
+			add(f.ID(), "lenses", "lens "+f.Lens+" is "+f.State+", pass asked for")
+		}
 	}
 	for _, w := range r.StaleWaivers {
 		add(w.ID(), "stale_waivers", "waiver for "+w.Finding+" matches no finding; remove it from policy.yaml")

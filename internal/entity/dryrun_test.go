@@ -71,7 +71,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 	if !edited.Changed {
 		t.Fatal("an edit that moves a value reported no change")
 	}
-	rowEdit, err := Update(ws, "one", UpdateOpts{Fields: fields("status", "archived"), DryRun: true})
+	rowEdit, err := Update(ws, "one", UpdateOpts{Fields: fields("state", "archived"), DryRun: true})
 	requireNoError(t, err)
 	if !rowEdit.Changed {
 		t.Fatal("a row edit that moves a value reported no change")

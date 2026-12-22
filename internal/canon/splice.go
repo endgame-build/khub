@@ -68,10 +68,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/lexer"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -128,6 +127,26 @@ func SpliceDoc(old string, meta *omap.Map, body, fmt_ string, mode ResolveMode, 
 	}
 }
 
+// SpliceOrRender writes the document through SpliceDoc, and through Render
+// when the change is not expressible as a splice.
+func SpliceOrRender(old string, meta *omap.Map, body, fmt_ string, mode ResolveMode, renames ...Rename) (string, error) {
+	out, err := SpliceDoc(old, meta, body, fmt_, mode, renames...)
+	if errors.Is(err, ErrNoSplice) {
+		return Render(meta, body, fmt_)
+	}
+	return out, err
+}
+
+// SpliceOrDumpCollection writes the collection through SpliceCollection, and
+// through DumpCollection when the change is not expressible as a splice.
+func SpliceOrDumpCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename) (string, error) {
+	out, err := SpliceCollection(old, rows, fmt_, renames...)
+	if errors.Is(err, ErrNoSplice) {
+		return DumpCollection(rows, fmt_)
+	}
+	return out, err
+}
+
 // SpliceCollection is DumpCollection's comment-preserving twin. Only the yaml
 // shape carries comments; json and jsonl re-emit as before, and the re-emit
 // keeps a renamed field where rows put it.
@@ -149,7 +168,56 @@ func SpliceCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename
 // ErrNoSplice when the change is not expressible (see the package-level
 // fallback policy).
 func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rename) ([]byte, error) {
-	text := string(src)
+	first, rest, err := firstDocument(string(src))
+	if err != nil {
+		return nil, err
+	}
+	if rest != "" {
+		out, err := spliceMapping(first, want, mode, renames)
+		if errors.Is(err, ErrNoSplice) {
+			// Every fallback re-emits the first document alone, which would
+			// drop the rest.
+			return nil, errs.MultipleDocuments()
+		}
+		if err != nil {
+			return nil, err
+		}
+		return append(out, rest...), nil
+	}
+	return spliceMapping(first, want, mode, renames)
+}
+
+// firstDocument splits text where its first YAML document ends: at a `---`
+// or `...` that follows content. khub reads the first document only
+// (LoadDocMode), so a splice edits that one and keeps the rest byte for byte.
+// rest is "" for a single document. A text whose bytes the lexer cannot
+// rebuild, and that holds more than one document, refuses.
+func firstDocument(text string) (first, rest string, err error) {
+	toks := lexYAML(text)
+	if reconcat(toks, text) != text && !restoreFoldSpaces(toks, text) {
+		if f, perr := parseYAML(text); perr == nil && len(f.Docs) > 1 {
+			return "", "", errs.MultipleDocuments()
+		}
+		return text, "", nil
+	}
+	starts := tokenStarts(toks)
+	content := false
+	for i, tk := range toks {
+		switch tk.Type {
+		case token.DocumentHeaderType, token.DocumentEndType:
+			if content {
+				cut := starts[i] + leadLen(tk.Origin)
+				return text[:cut], text[cut:], nil
+			}
+		case token.CommentType:
+		default:
+			content = true
+		}
+	}
+	return text, "", nil
+}
+
+func spliceMapping(text string, want *omap.Map, mode ResolveMode, renames []Rename) ([]byte, error) {
 	toks, have, err := spliceable(text, mode)
 	if err != nil {
 		return nil, err
@@ -255,7 +323,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 // spliceable tokenizes text and loads its mapping, refusing a document whose
 // untouched bytes a splice could not guarantee to keep.
 func spliceable(text string, mode ResolveMode) (token.Tokens, *omap.Map, error) {
-	toks := lexer.Tokenize(text)
+	toks := lexYAML(text)
 	// Every document splices, comment-free or not. The emitter would rewrite
 	// untouched values ruamel keeps verbatim (`017` → `17`, `.inf` → `+.Inf`);
 	// the splice keeps them, along with quote style and null spelling, which
@@ -790,7 +858,7 @@ type spliceTarget struct {
 // node, keyed by mapping path. The AST is the map, never the writer: the
 // offsets it reports index the same token stream the lexer produced.
 func scalarTargets(src []byte) (map[string]spliceTarget, error) {
-	f, err := parser.ParseBytes(src, 0)
+	f, err := parseYAML(string(src))
 	if err != nil {
 		return nil, err
 	}
@@ -858,7 +926,7 @@ type keyLoc struct {
 
 // keyLocs walks the AST for every scalar mapping key, keyed by mapping path.
 func keyLocs(text string) (map[string]keyLoc, error) {
-	f, err := parser.ParseBytes([]byte(text), 0)
+	f, err := parseYAML(text)
 	if err != nil {
 		return nil, err
 	}

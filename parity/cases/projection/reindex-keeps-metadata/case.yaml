@@ -1,0 +1,19 @@
+# OKF 0.3 §8.1: the root index.md's frontmatter is the bundle's metadata,
+# and a producer that regenerates the index keeps it. reindex keeps every
+# key, comment and quoting it does not change and sets okf_version to 0.3 in
+# place; `reindex --check` then passes. Frontmatter reindex cannot read
+# refuses as malformed_index (exit 2) and is left as it was; `--check`
+# refuses it too, while `--dry-run` previews over it.
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- argv: ["add", "client", "--name", "Acme Corp", "--industry", "manufacturing"]
+- sh: |
+    printf -- '---\n# bundle metadata\nokf_version: "0.2"   # the version this bundle targets\ntitle: Acme engagement\ndescription: Everything about the Acme engagement.\nlicense: CC-BY-4.0\nx-acme-owner: ana\n---\n# stale body\n' > index.md
+- argv: ["reindex", "--check"]
+- argv: ["reindex"]
+- argv: ["reindex", "--check"]
+- sh: |
+    printf -- '---\ntitle: [\n---\n' > index.md
+- argv: ["reindex"]
+- argv: ["reindex", "--check"]
+- argv: ["reindex", "--dry-run"]

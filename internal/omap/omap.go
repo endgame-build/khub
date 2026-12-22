@@ -18,6 +18,9 @@ func New() *Map { return &Map{vals: map[string]any{}} }
 // Get returns the value for k and whether k is present.
 func (m *Map) Get(k string) (any, bool) { v, ok := m.vals[k]; return v, ok }
 
+// Value returns the value for k, nil when k is absent.
+func (m *Map) Value(k string) any { return m.vals[k] }
+
 // Set stores v under k, appending k to the order if it is new.
 func (m *Map) Set(k string, v any) {
 	if _, ok := m.vals[k]; !ok {

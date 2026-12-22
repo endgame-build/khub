@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -187,6 +188,14 @@ type BaseBlock struct {
 	Relations  *Ordered[*RelationDecl]
 }
 
+// orEmpty returns the block, or an empty one when no base was supplied.
+func (b *BaseBlock) orEmpty() *BaseBlock {
+	if b != nil {
+		return b
+	}
+	return &BaseBlock{Attributes: NewOrdered[*AttrDecl](), Relations: NewOrdered[*RelationDecl]()}
+}
+
 // SchemaFile is a whole authored schema input, post-merge: the base block plus
 // one merged TypeDecl per type — each type's ontology delta annotated with its
 // policy gates and storage config, joined by type name.
@@ -200,6 +209,9 @@ type SchemaFile struct {
 	// document is walked first, as the vocabulary walk does everywhere else.
 	UnknownPolicy  []string
 	UnknownStorage []string
+	// Unevaluated lists what an Ossie document carries that khub keeps and
+	// does not act on.
+	Unevaluated []Unevaluated
 }
 
 // --- the storage matrix (schema_model.TypeDecl._storage_matrix) --------------
@@ -367,6 +379,9 @@ type vocabErr struct {
 	kind string // pydantic error type: "extra_forbidden", "value_error", …
 	loc  []string
 	msg  string
+	// ossie marks an unknown key of an Ossie document, as opposed to one of
+	// khub's own vocabulary.
+	ossie bool
 }
 
 type vocabCollector struct{ list []vocabErr }
@@ -435,7 +450,11 @@ func msgPattern(pattern string) string {
 // (Required from policy, Layout/Path/Format from storage, Attributes/Relations
 // from ontology), so it can only run once the merge is complete — Resolve does
 // it, beside checkCollectionPaths.
-func validateSchemaFile(raw *omap.Map) (*SchemaFile, []vocabErr) {
+//
+// ossieDoc, when given, is the Ossie ontology document that declares the
+// types in place of `ontology.entities`. It is read after the base block,
+// because a rule may tighten a base attribute the type does not redeclare.
+func validateSchemaFile(raw, ossieDoc *omap.Map) (*SchemaFile, []vocabErr, *errs.Located) {
 	c := &vocabCollector{}
 	sf := &SchemaFile{Entities: NewOrdered[*TypeDecl]()}
 
@@ -462,6 +481,13 @@ func validateSchemaFile(raw *omap.Map) (*SchemaFile, []vocabErr) {
 			c.add("dict_type", []string{"ontology"}, msgDict)
 		}
 	}
+	if ossieDoc != nil {
+		decls, unevaluated, err := buildOssieDecls(ossieDoc, sf.Base, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		sf.Entities, sf.Unevaluated = decls, unevaluated
+	}
 
 	sf.UnknownPolicy = applyLayer(raw, "policy", sf, c, applyPolicyDecl)
 	sf.UnknownStorage = applyLayer(raw, "storage", sf, c, applyStorageDecl)
@@ -471,7 +497,7 @@ func validateSchemaFile(raw *omap.Map) (*SchemaFile, []vocabErr) {
 			c.add("extra_forbidden", []string{k}, msgExtra)
 		}
 	}
-	return sf, c.list
+	return sf, c.list, nil
 }
 
 // applyLayer walks one annotating layer (policy or storage), folding each entry

@@ -57,7 +57,8 @@ func TestShadowedFieldRefusesOnlyTheAmbiguousWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	extra := "    gadget:\n      attributes:\n        by: { type: text }\n"
+	extra := "- concept: gadget\n  type: EntityType\n  relationships:\n" +
+		"  - { name: by, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{gadget} is by {String}'] }\n"
 	if err := os.WriteFile(onto, append(raw, []byte(extra)...), 0o644); err != nil {
 		t.Fatal(err)
 	}

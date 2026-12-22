@@ -63,6 +63,29 @@ linters:
           deny:
             - pkg: github.com/yuin/goldmark
               desc: "only internal/explore may import the Markdown parser (it builds the serve page's body tree)"
+        # The JSON Schema library checks khub's Ossie output against the
+        # upstream schemas. It is a test oracle and never links into khub.
+        jsonschema-oracle:
+          list-mode: lax
+          files:
+            - "!**/internal/ossie/ossietest/*.go"
+          deny:
+            - pkg: github.com/santhosh-tekuri/jsonschema
+              desc: "only internal/ossie/ossietest may import the JSON Schema library (a test oracle for Ossie conformance)"
+        ossietest-in-tests:
+          list-mode: lax
+          files:
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/endgame-build/khub/internal/ossie/ossietest
+              desc: "ossietest is a test oracle; import it from _test.go files only"
+        introspecttest-in-tests:
+          list-mode: lax
+          files:
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/endgame-build/khub/internal/introspect/introspecttest
+              desc: "introspecttest writes test schemas; import it from _test.go files only"
   exclusions:
     presets:
       - std-error-handling

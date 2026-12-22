@@ -1,4 +1,5 @@
-// khub — schema-bound, agent-facing context management.
+// khub is an Open Knowledge Format (OKF) implementation that adds an ontology,
+// a knowledge graph and an integrity gate to plain files in git.
 package main
 
 import (

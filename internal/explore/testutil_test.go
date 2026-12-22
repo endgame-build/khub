@@ -3,10 +3,12 @@ package explore
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/endgame-build/khub/internal/entity"
+	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -107,6 +109,12 @@ func writeFile(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	// A workspace ontology is authored here in khub's own vocabulary and
+	// written as the Ossie ontology a workspace holds.
+	if strings.HasSuffix(filepath.ToSlash(path), "/.khub/ontology.yaml") {
+		introspecttest.WriteSchema(t, filepath.Dir(path), text)
+		return
 	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)

@@ -21,8 +21,7 @@ func addNonMDTypes(t *testing.T, ws string) {
 	op := filepath.Join(ws, ".khub", "ontology.yaml")
 	ontDoc := loadYAML(t, op)
 	ontAny, _ := ontDoc.Get("ontology")
-	entitiesAny, _ := ontAny.(*omap.Map).Get("entities")
-	entities := entitiesAny.(*omap.Map)
+	concepts := ontAny.([]any)
 	stp := filepath.Join(ws, ".khub", "storage.yaml")
 	stDoc := loadYAML(t, stp)
 	storageAny, _ := stDoc.Get("storage")
@@ -32,12 +31,7 @@ func addNonMDTypes(t *testing.T, ws string) {
 		{"jnote", "json", "jnotes"},
 		{"ynote", "yaml", "ynotes"},
 	} {
-		attrs := omap.New()
-		attrs.Set("when", kv("type", "datetime"))
-		attrs.Set("day", kv("type", "date"))
-		decl := omap.New()
-		decl.Set("attributes", attrs)
-		entities.Set(spec.name, decl)
+		concepts = append(concepts, ossieEntity(spec.name, ossieOne("when", "DateTime"), ossieOne("day", "Date")))
 
 		stDecl := omap.New()
 		stDecl.Set("layout", "file")
@@ -45,6 +39,7 @@ func addNonMDTypes(t *testing.T, ws string) {
 		stDecl.Set("path", spec.path)
 		storage.Set(spec.name, stDecl)
 	}
+	ontDoc.Set("ontology", concepts)
 	text, err := canon.DumpWide(ontDoc)
 	requireNoError(t, err)
 	writeFile(t, op, text)

@@ -501,7 +501,7 @@ func ownPredicates(s *schema.ResolvedSchema, typeName string) []string {
 	}
 	var out []string
 	for _, p := range rtype.Relations.Keys() {
-		if !s.BaseRelations.Has(p) {
+		if rel, _ := rtype.Relations.Get(p); rel.Declared {
 			out = append(out, p)
 		}
 	}

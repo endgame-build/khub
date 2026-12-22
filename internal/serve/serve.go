@@ -58,10 +58,19 @@ const DefaultPort = 7777
 const contentSecurityPolicy = "default-src 'none'; " +
 	"script-src 'self'; style-src 'self'; connect-src 'self'; " +
 	"img-src 'self' data:; base-uri 'none'; form-action 'none'; " +
+	// A diagram is drawn by a library that needs inline styles, so it runs in
+	// a frame of its own (diagram.html) under a sandbox with a policy of its
+	// own. The page may frame nothing else.
+	"frame-src 'self'; " +
 	// frame-ancestors does NOT fall back to default-src, so without it any
 	// local page could frame this one. Read-only makes that clickjacking at
 	// worst, but the guard is meant to be the whole posture.
 	"frame-ancestors 'none'"
+
+// diagramCSP is the policy of the sandboxed diagram frame.
+const diagramCSP = "sandbox allow-scripts; default-src 'none'; " +
+	"script-src 'self'; style-src 'unsafe-inline'; img-src data:; font-src data:; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 // Shadows lists the schema fields a command's own flag hides: what `khub check`
 // reports as flag_shadowed, which needs the command tree.
@@ -206,6 +215,26 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 	case "cytoscape.min.js":
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		_, _ = io.WriteString(w, assets.CytoscapeJS)
+		return
+	case "mermaid.min.js":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		_, _ = io.WriteString(w, assets.MermaidJS)
+		return
+	case "diagram.html":
+		// The one document the page frames. `sandbox` without allow-same-origin
+		// gives it an opaque origin: it cannot read the page, its storage or
+		// its API, and `connect-src` is absent so it cannot reach anything.
+		// Inline styles are allowed because the diagram library writes some;
+		// the script policy stays 'self' with no eval.
+		w.Header().Set("Content-Security-Policy", diagramCSP)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		body, err := uiFS.ReadFile("ui/diagram.html")
+		if err != nil {
+			fail(w, http.StatusNotFound, "not_found", "No such asset")
+			return
+		}
+		_, _ = w.Write(body)
 		return
 	case "dagre.min.js":
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")

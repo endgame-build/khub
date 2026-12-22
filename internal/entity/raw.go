@@ -405,11 +405,11 @@ func prepare(
 			continue
 		}
 		format := rtype.Storage.Fmt
-		text, err := "", canon.ErrNoSplice
+		var text string
+		var err error
 		if it.Source != "" && format == "md" {
-			text, err = canon.SpliceDoc(it.Source, meta, it.Body, format, canon.Mode12, it.Renames...)
-		}
-		if errors.Is(err, canon.ErrNoSplice) {
+			text, err = canon.SpliceOrRender(it.Source, meta, it.Body, format, canon.Mode12, it.Renames...)
+		} else {
 			text, err = canon.Render(meta, it.Body, format)
 		}
 		if err != nil {
@@ -423,10 +423,7 @@ func prepare(
 			continue
 		}
 		// Comment-preserving first, as mutateCollection writes a row.
-		text, err := canon.SpliceCollection(w.before, w.rows, w.format)
-		if errors.Is(err, canon.ErrNoSplice) {
-			text, err = canon.DumpCollection(w.rows, w.format)
-		}
+		text, err := canon.SpliceOrDumpCollection(w.before, w.rows, w.format)
 		if err != nil {
 			return nil, err
 		}

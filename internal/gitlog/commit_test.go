@@ -78,3 +78,118 @@ func TestCommitSignedTouchesOnlyItsFile(t *testing.T) {
 		t.Errorf("preflight on an edited tracked file = %v", err)
 	}
 }
+
+const (
+	bracketed = "ac[m]e.md"
+	sibling   = "acme.md"
+)
+
+// signingRepository tracks ac[m]e.md, which as a pattern matches acme.md, and
+// signs with a program that needs no key. Its pre-commit hook has the text
+// given.
+func signingRepository(t *testing.T, hook string) string {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	writeIn(t, root, bracketed, "one\n")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "one")
+
+	bin := t.TempDir()
+	writeIn(t, bin, "sign", "#!/bin/sh\ncat >/dev/null\n"+
+		"printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nAAAA\\n-----END PGP SIGNATURE-----\\n'\n"+
+		"printf '\\n[GNUPG:] SIG_CREATED \\n' >&2\n")
+	writeIn(t, bin, "pre-commit", "#!/bin/sh\n"+hook)
+	for _, setting := range [][2]string{
+		{"user.name", "T"}, {"user.email", "t@example.com"}, {"user.signingkey", "key"},
+		{"gpg.program", filepath.ToSlash(filepath.Join(bin, "sign"))}, {"core.hooksPath", filepath.ToSlash(bin)},
+	} {
+		gitIn(t, root, "config", setting[0], setting[1])
+	}
+	return root
+}
+
+func writeIn(t *testing.T, dir, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The commit holds the file khub names and no other its name would match as a
+// pattern. A sibling keeps the state it had, whether the commit succeeds or is
+// rolled back.
+func TestCommitTakesItsPathLiterally(t *testing.T) {
+	for _, setting := range []string{"", "0", "1"} {
+		for _, hook := range []string{"exit 0\n", "exit 1\n"} {
+			for _, state := range []string{"??", "A "} {
+				t.Run("GIT_LITERAL_PATHSPECS="+setting+" "+hook[:6]+" "+state, func(t *testing.T) {
+					root := signingRepository(t, hook)
+					writeIn(t, root, sibling, "sibling\n")
+					if state == "A " {
+						gitIn(t, root, "add", "--", sibling)
+					}
+					t.Setenv("GIT_LITERAL_PATHSPECS", setting)
+					if err := CommitPreflight(root, bracketed, false); err != nil {
+						t.Fatalf("CommitPreflight = %v", err)
+					}
+					writeIn(t, root, bracketed, "two\n")
+					_, err := CommitSigned(root, bracketed, "two")
+					want := state + " " + sibling + "\n"
+					if hook == "exit 0\n" {
+						if err != nil {
+							t.Fatalf("CommitSigned = %v", err)
+						}
+						if got := gitIn(t, root, "show", "--format=", "--name-only", "HEAD"); got != bracketed+"\n" {
+							t.Errorf("the commit holds %q, want %s alone", got, bracketed)
+						}
+					} else {
+						var le *errs.Located
+						if !errors.As(err, &le) || le.Code != "commit_refused" {
+							t.Fatalf("CommitSigned = %v, want commit_refused", err)
+						}
+						want = " M " + bracketed + "\n" + want
+					}
+					if got := gitIn(t, root, "status", "--porcelain"); got != want {
+						t.Errorf("status = %q, want %q", got, want)
+					}
+				})
+			}
+		}
+	}
+}
+
+// A change to the file refuses the commit, and a change to a sibling its name
+// would match does not.
+func TestCommitPreflightChecksTheOneFile(t *testing.T) {
+	for _, setting := range []string{"", "1"} {
+		root := signingRepository(t, "exit 0\n")
+		t.Setenv("GIT_LITERAL_PATHSPECS", setting)
+		writeIn(t, root, sibling, "sibling\n")
+		gitIn(t, root, "add", "--", sibling)
+		if err := CommitPreflight(root, bracketed, false); err != nil {
+			t.Errorf("GIT_LITERAL_PATHSPECS=%s: a staged sibling refuses the commit: %v", setting, err)
+		}
+		writeIn(t, root, bracketed, "changed\n")
+		var le *errs.Located
+		if err := CommitPreflight(root, bracketed, false); !errors.As(err, &le) || le.Code != "commit_refused" {
+			t.Errorf("GIT_LITERAL_PATHSPECS=%s: CommitPreflight = %v, want commit_refused", setting, err)
+		}
+	}
+}
+
+// khub's own choice of literal paths stays out of the environment a hook sees,
+// where it would change what the hook's `git add '*.md'` means.
+func TestCommitLeavesTheHooksPathspecsAlone(t *testing.T) {
+	root := signingRepository(t, "test -z \"$GIT_LITERAL_PATHSPECS\" && git add 'more*'\n")
+	writeIn(t, root, "more.txt", "more\n")
+	writeIn(t, root, bracketed, "two\n")
+	if _, err := CommitSigned(root, bracketed, "two"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitIn(t, root, "show", "--format=", "--name-only", "HEAD"); got != bracketed+"\nmore.txt\n" {
+		t.Errorf("the commit holds %q, want the hook's more.txt too", got)
+	}
+}

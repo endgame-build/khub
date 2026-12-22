@@ -10,7 +10,7 @@ resource: Acme Corp
 tags:
 - alpha
 - beta
-status: proposed
+decision: proposed
 facet_id: Acme Corp
 x_note: café — ß straße
 ---

@@ -47,6 +47,7 @@ func Recent(root string, days, limit int, now time.Time) (*omap.Map, error) {
 	out.Set("days", days)
 	out.Set("total", report.Total)
 	out.Set("rows", rows)
+	out.Set("unread", report.Unread) // git could not date every entity
 	out.Set("malformed", strList(s.malformed))
 	return out, nil
 }

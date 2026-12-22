@@ -8,12 +8,12 @@ The preset is the source of truth for its schema. The tables between `GENERATED`
 
 <!-- BEGIN GENERATED summary -->
 
-Preset version **0.7.0**. 11 entity types, and 15 relation predicates: 12 declared by the preset and 3 from the base block. Computed inverses, never stored: `superseded`, `serves`, `consumed_by`.
+Preset version **0.7.0**. 11 entity types, and 15 relation predicates: 11 declared by the preset and 4 from the base block. Computed inverses, never stored: `superseded`, `serves`, `consumed_by`.
 
 Every type also carries the base block, which is embedded in the binary (`khub schema base` prints it):
 
 - **Base attributes**: `type`, `status`, `author`, `created`, `updated`, `title`, `description`, `resource`, `tags`, `aliases`, `generated`, `verified`, `stale_after`, `sources`, `usage_window`.
-- **Base edges**: `related` → any (many); `references` → any (many); `depends_on` → any (many, acyclic).
+- **Base edges**: `related` → any (many); `references` → any (many); `depends_on` → any (many, acyclic); `supersedes` → any (many, acyclic).
 
 <!-- END GENERATED summary -->
 
@@ -74,7 +74,7 @@ Every md type ships a body template; headings a type gained after it first shipp
 - **actor** (`knowledge/actors/`) — a human role. Title only; a persona is its body. Template: optional Goals, Permissions. Automated triggers are not actors: a scheduled or event-driven use case carries `trigger` instead of an actor called "System".
 - **use-case** (`knowledge/use-cases/`) — one goal one actor achieves, or a longer flow; the length lives in the body. A required `trigger` says whether a human, a schedule, an event or an external call starts it. Edges: `actor`, `capability`, and `served_by`, the components that serve it. Template follows facet's use-case block: Preconditions, Main flow, Alternative flows*, Exception flows*, Postconditions. Lenses: `actor` (when `trigger: human`, the flow names who performs it), `served` (every step in the main flow names a component that exists in `served_by`), `observable` (postconditions can be checked from outside).
 - **requirement** (`knowledge/requirements/`) — a rule the system must satisfy or never violate. A required `kind`, and an optional `enforcement`: what holds the rule up, and what breaks it silently. Edges: `capabilities`, `use_cases`, `realized_in`. Template: no headings, one statement, EARS-friendly. Lenses: `single`, `testable`, `measurable` (when non-functional), `violation` (when constraint), `realized`. `kind: constraint` and `kind: non-functional` absorb the old hub's boundary and quality-attribute; `kind: business-rule` absorbs facet's rules, whose type becomes a tag.
-- **adr** (`knowledge/decisions/`) — any decision record, product or technical: a choice made, rejected or revisited between real alternatives. A required `decision`. Edges: `supersedes`, an earlier adr, and `affects`, anything (the blast-radius query that earns the type). Dated id. Template: Context, Alternatives*, Decision, Consequences, Prevents*. Lenses: `alternatives`, `consequences`, `reversal`, `rule`, `proposed`.
+- **adr** (`knowledge/decisions/`) — any decision record, product or technical: a choice made, rejected or revisited between real alternatives. A required `decision`. Edges: `supersedes`, an earlier adr (the adr's own narrowing of the base `supersedes` every other type carries to any type), and `affects`, anything (the blast-radius query that earns the type). Dated id. Template: Context, Alternatives*, Decision, Consequences, Prevents*. Lenses: `alternatives`, `consequences`, `reversal`, `rule`, `proposed`.
 - **system** (`knowledge/systems/`) — a group of components with one owner and one boundary: C4's software system, Backstage's System. Title and `owner`. No stored edges of its own; `component.system` points at it, and a system's components are that edge walked inbound (`khub neighbors <sys> --in --predicate system`). A one-system workspace never creates one and loses nothing. A vendor is not a system: it has APIs, not components we can name, so it stays a component with `kind: external`.
 - **component** (`knowledge/components/`) — a part of the system that can break, be owned, or be swapped. A required `kind` (service, library or external), plus `stack`, `owner` (text, slug form), `lifecycle` and `tier`. Edges: `system`, `repo` (ours only; an external has no codebase), and `consumes`, the APIs it calls. Base `depends_on` carries component → component and component → external component, which is what makes *what breaks when this vendor changes* a graph walk. Template: optional Responsibilities, Interfaces, Operational notes. Lenses: `boundary`, `blast` (when external), `located` (when service or library), `owned` (an ownerless component is the gap a catalog exists to expose).
 - **api** (`knowledge/apis/`) — an interface a component promises: a required `kind`; its lifecycle is the base `status`. Edge: `provider` (required, so `check` catches an API nobody owns; a vendor API's provider is the external component). Consumers are the computed inverse of `component.consumes`. The machine spec (OpenAPI, AsyncAPI, a schema) stays a file linked via `resource`; policy prose (versioning, auth, idempotency) is the body. Template: optional Versioning, Auth, Idempotency. Lenses: `spec` (a stable API names its spec file), `consumed` (the consumers are in the graph).
@@ -103,6 +103,7 @@ Every stored edge points *up* the durability ladder and lives on the entity bein
 | `related` | every type | any | yes | no | no |  |
 | `references` | every type | any | yes | no | no |  |
 | `depends_on` | every type | any | yes | no | yes |  |
+| `supersedes` | every other type | any | yes | no | yes |  |
 
 <!-- END GENERATED relations -->
 
@@ -158,64 +159,100 @@ The facet id lives in `aliases`, as `facet:FUNC-007`: the `source_id` alias the 
 
 ## The ladder
 
-Each step is a schema edit in the workspace's `.khub/ontology.yaml` and a row in `storage.yaml`; no surface code changes. Order matters more than the list.
+Each step is a schema edit in the workspace's `.khub/ontology.yaml` and a row in `storage.yaml`; no surface code changes. Order matters more than the list. A type is a concept appended to the `ontology:` list, written as in [Authoring a type](schema.md#authoring-a-type).
 
 **1. `entity`** — where is Customer stored, who writes it. Around fifteen components.
 
 ```yaml
-entity:
-  when: a thing the system stores is identified, with one owner and a lifecycle
-  attributes: { title: { required: true } }
-  relations:
-    owner: { to: component, required: true }   # single-writer, schema-enforced
+- concept: entity
+  type: EntityType
+  requires: [entity.title, entity.owner]   # one owner: single-writer, schema-enforced
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{entity} is titled {String}'] }
+    - { name: owner, roles: [{ concept: component }], multiplicity: ManyToOne, verbalizes: ['{entity} is owned by {component}'] }
+  annotations:
+    khub: { when: 'a thing the system stores is identified, with one owner and a lifecycle' }
 # storage:  entity: { layout: file, path: knowledge/entities, id_prefix: ent }
 ```
 
 **2. `domain`** — bounded contexts, once components stop being the map.
 
 ```yaml
-domain:
-  when: a bounded area of the problem space is named as having its own language and rules
-  attributes:
-    title:        { required: true }
-    tier:         { enum: [core, supporting, generic] }
-    relationship: { enum: [conformist, customer-supplier, partnership, shared-kernel, acl] }
-  relations:
-    depends_on: { to: domain, many: true }   # narrows the base edge; cycle-checked
-# component gains  domain: { to: domain }
+- concept: DomainTier
+  type: ValueType
+  extends: [String]
+  requires: ["DomainTier IN ('core', 'supporting', 'generic')"]
+- concept: DomainRelationship
+  type: ValueType
+  extends: [String]
+  requires: ["DomainRelationship IN ('conformist', 'customer-supplier', 'partnership', 'shared-kernel', 'acl')"]
+- concept: domain
+  type: EntityType
+  requires: [domain.title]
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{domain} is titled {String}'] }
+    - { name: tier, roles: [{ concept: DomainTier }], multiplicity: ManyToOne, verbalizes: ['{domain} is of tier {DomainTier}'] }
+    - { name: relationship, roles: [{ concept: DomainRelationship }], multiplicity: ManyToOne, verbalizes: ['{domain} relates as {DomainRelationship}'] }
+    - name: depends_on                     # narrows the base edge to domains; cycle-checked
+      roles: [{ concept: domain, name: depends_on }]
+      verbalizes: ['{domain} depends on {depends_on}']
+      annotations: { khub: { acyclic: true } }
+  annotations:
+    khub: { when: 'a bounded area of the problem space is named as having its own language and rules' }
+# component gains a relationship `domain` whose role is the concept domain
 # storage:  domain: { layout: file, path: knowledge/domains, id_prefix: dom }
 ```
 
 **3. `team`** — promote `owner` when ownership is a walk.
 
 ```yaml
-team:
-  when: a team is named as owning something, or as the people to ask
-  attributes: { title: { required: true }, channel: { type: text } }
-# component.owner and system.owner change from { type: text } to { to: team }
+- concept: team
+  type: EntityType
+  requires: [team.title]
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{team} is titled {String}'] }
+    - { name: channel, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{team} is reached at {String}'] }
+  annotations:
+    khub: { when: 'a team is named as owning something, or as the people to ask' }
+# the role of component.owner and of system.owner changes from String to team
 # storage:  team: { layout: file, path: knowledge/teams, id_prefix: team }
 ```
 
 **4. `quality-attribute` and `boundary`** — only when `requirement.kind` and `enforcement` stop being enough: a target needs `scenario` and `measurement` as queryable fields, or an invariant needs a named enforcement mechanism with its own fan-out.
 
 ```yaml
-quality-attribute:
-  when: a non-functional target is named with a number worth holding to
-  attributes:
-    title:       { required: true }
-    scenario:    { required: true }
-    measurement: { type: text }
-    enforcement: { enum: [architecture-test, ci-gate, linter, code-review, manual, monitoring-alert] }
-  relations:
-    applies_to: { to: [system, component], many: true }
-boundary:
-  when: a limit is stated that separates what we control from what we do not
-  attributes:
-    title:       { required: true }
-    rule:        { required: true }
-    enforcement: { enum: [architecture-test, ci-gate, linter, code-review, manual] }
-  relations:
-    affects: { to: any, many: true }
+- concept: QualityEnforcement
+  type: ValueType
+  extends: [String]
+  requires: ["QualityEnforcement IN ('architecture-test', 'ci-gate', 'linter', 'code-review', 'manual', 'monitoring-alert')"]
+- concept: BoundaryEnforcement
+  type: ValueType
+  extends: [String]
+  requires: ["BoundaryEnforcement IN ('architecture-test', 'ci-gate', 'linter', 'code-review', 'manual')"]
+- concept: quality-attribute
+  type: EntityType
+  requires: ['"quality-attribute".title', '"quality-attribute".scenario']
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{quality-attribute} is titled {String}'] }
+    - { name: scenario, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{quality-attribute} is shown by {String}'] }
+    - { name: measurement, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{quality-attribute} is measured by {String}'] }
+    - { name: enforcement, roles: [{ concept: QualityEnforcement }], multiplicity: ManyToOne, verbalizes: ['{quality-attribute} is enforced by {QualityEnforcement}'] }
+    - name: applies_to                     # a system or a component, and several of them
+      roles: [{ concept: Any }]
+      verbalizes: ['{quality-attribute} applies to {Any}']
+      annotations: { khub: { to: [system, component] } }
+  annotations:
+    khub: { when: 'a non-functional target is named with a number worth holding to' }
+- concept: boundary
+  type: EntityType
+  requires: [boundary.title, boundary.rule]
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{boundary} is titled {String}'] }
+    - { name: rule, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{boundary} states {String}'] }
+    - { name: enforcement, roles: [{ concept: BoundaryEnforcement }], multiplicity: ManyToOne, verbalizes: ['{boundary} is enforced by {BoundaryEnforcement}'] }
+    - { name: affects, roles: [{ concept: Any }], verbalizes: ['{boundary} affects {Any}'] }
+  annotations:
+    khub: { when: 'a limit is stated that separates what we control from what we do not' }
 # storage:  quality-attribute: { layout: file, path: knowledge/quality-attributes, id_prefix: qa }
 #           boundary:          { layout: file, path: knowledge/boundaries,          id_prefix: bound }
 ```
@@ -223,12 +260,15 @@ boundary:
 **5. `event`** — only if `api` with `kind: events` is not enough: who reacts to OrderPlaced, by name.
 
 ```yaml
-event:
-  when: a business event is named that more than one component reacts to
-  attributes: { title: { required: true } }
-  relations:
-    produced_by: { to: component, required: true }
-# component gains  reacts_to: { to: event, many: true, inverse: consumed_by }
+- concept: event
+  type: EntityType
+  requires: [event.title, event.produced_by]
+  relationships:
+    - { name: title, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{event} is titled {String}'] }
+    - { name: produced_by, roles: [{ concept: component }], multiplicity: ManyToOne, verbalizes: ['{event} is produced by {component}'] }
+  annotations:
+    khub: { when: 'a business event is named that more than one component reacts to' }
+# component gains  reacts_to: roles [{ concept: event }], no multiplicity, annotations.khub.inverse consumed_by
 # storage:  event: { layout: file, path: knowledge/events, id_prefix: evt }
 ```
 

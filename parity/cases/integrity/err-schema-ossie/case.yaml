@@ -1,0 +1,22 @@
+# What an Ossie ontology document is refused for, each as exit 2 with its
+# code: a specification version this khub does not read, which `upgrade`
+# refuses too and never replaces (step 3), a key Ossie does not define, a key
+# khub's own annotation does not define, a concept declared twice, and types
+# declared in both forms at once.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    rm -rf .khub/templates knowledge .khub/policy.yaml .khub/storage.yaml
+    printf 'version: 0.9.0\nname: demo\nontology:\n  - { concept: note, type: EntityType }\n' > .khub/ontology.yaml
+- argv: ["status"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- sh: "printf 'version: 0.3.0.dev0\\nname: demo\\nontology:\\n  - { concept: note, type: EntityType, attributes: {} }\\n' > .khub/ontology.yaml"
+- argv: ["status"]
+- sh: "printf 'version: 0.3.0.dev0\\nname: demo\\nontology:\\n  - concept: note\\n    type: EntityType\\n    annotations: { khub: { wen: now } }\\n' > .khub/ontology.yaml"
+- argv: ["status"]
+- sh: "printf 'version: 0.3.0.dev0\\nname: demo\\nontology:\\n  - { concept: note, type: EntityType }\\n  - { concept: note, type: EntityType }\\n' > .khub/ontology.yaml"
+- argv: ["status"]
+- sh: |
+    printf 'version: 0.3.0.dev0\nname: demo\nontology:\n  - { concept: note, type: EntityType }\n' > .khub/ontology.yaml
+    printf 'ontology:\n  entities:\n    memo: {}\n' > .khub/policy.yaml
+- argv: ["status"]

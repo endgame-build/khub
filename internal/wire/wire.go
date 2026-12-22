@@ -41,8 +41,8 @@ type File struct {
 	Import bool
 }
 
-// The agent files wire writes, in write order. OKF conformance exempts them
-// as khub's own wiring.
+// The agent files wire writes, in write order. They carry no frontmatter, so
+// OKF reads them as no concept (§3.2).
 var (
 	Claude = File{Name: "CLAUDE.md", Import: true}
 	Agents = File{Name: "AGENTS.md", Import: false}

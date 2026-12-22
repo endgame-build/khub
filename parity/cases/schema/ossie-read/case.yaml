@@ -1,0 +1,84 @@
+# An Apache Ossie ontology document as `.khub/ontology.yaml`. The same schema
+# is written twice, first in khub's vocabulary, which `schema` refuses with
+# `schema_needs_upgrade` (step 3), then in Ossie, which it reads (step 5).
+# `TestOssieTranslationKeepsEverySchema` holds the two forms to one schema. A
+# value type's IN rule is the enum a write is held to, a presence rule is
+# `required`, and a khub annotation carries the inverse, the union targets and
+# the capture cue.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    rm -rf .khub/templates knowledge .khub/policy.yaml .khub/storage.yaml
+    cat > .khub/ontology.yaml <<'EOF'
+    ontology:
+      entities:
+        actor: {}
+        component: {}
+        use-case:
+          when: someone describes what a user does end to end
+          attributes:
+            title:   { required: true }
+            trigger: { enum: [human, scheduled], required: true }
+            labels:  { type: list }
+          relations:
+            actor:     { to: actor }
+            served_by: { to: component, many: true, inverse: serves }
+            owner:     { to: [actor, component] }
+    EOF
+- argv: ["schema", "--format", "json"]
+- sh: |
+    cat > .khub/ontology.yaml <<'EOF'
+    version: 0.3.0.dev0
+    name: demo
+    ontology:
+      - concept: Trigger
+        type: ValueType
+        extends: [String]
+        requires:
+          - Trigger IN ('human', 'scheduled')
+      - concept: actor
+        type: EntityType
+      - concept: component
+        type: EntityType
+      - concept: use-case
+        type: EntityType
+        requires:
+          - '"use-case".title'
+          - '"use-case".trigger'
+        relationships:
+          - name: title
+            roles: [{ concept: String }]
+            multiplicity: ManyToOne
+            verbalizes: ['{use-case} is titled {String}']
+          - name: trigger
+            roles: [{ concept: Trigger }]
+            multiplicity: ManyToOne
+            verbalizes: ['{use-case} is triggered by {Trigger}']
+          - name: labels
+            roles: [{ concept: String }]
+            verbalizes: ['{use-case} is labeled {String}']
+          - name: actor
+            roles: [{ concept: actor }]
+            multiplicity: ManyToOne
+            verbalizes: ['{use-case} is performed by {actor}']
+          - name: served_by
+            roles: [{ concept: component }]
+            verbalizes:
+              - '{use-case} is served by {component}'
+              - '{component} serves {use-case}'
+            annotations:
+              khub: { inverse: serves }
+          - name: owner
+            roles: [{ concept: Any }]
+            multiplicity: ManyToOne
+            verbalizes: ['{use-case} is owned by {Any}']
+            annotations:
+              khub: { to: [actor, component] }
+        annotations:
+          khub:
+            when: someone describes what a user does end to end
+    EOF
+- argv: ["schema", "--format", "json"]
+- argv: ["add", "use-case", "--title", "Checkout", "--trigger", "weekly"]
+- argv: ["add", "use-case", "--title", "Checkout", "--trigger", "human"]
+- argv: ["check", "--format", "json"]

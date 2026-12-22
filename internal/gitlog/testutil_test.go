@@ -133,7 +133,7 @@ ontology:
     repo:
       attributes:
         repo: { type: text, required: true }
-        status: { enum: [active, archived], required: true }
+        state: { enum: [active, archived], required: true }
 `
 
 const collectionPresetStorage = `
