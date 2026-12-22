@@ -259,6 +259,8 @@ func TestMaterializeLeavesOutWhatTheFilesystemCannotHold(t *testing.T) {
 	repo := freshWS(t)
 	gitInit(t, repo)
 	git(t, repo, "", "add", "-A")
+	// git on Windows refuses to stage a name it could not check out.
+	git(t, repo, "", "config", "core.protectNTFS", "false")
 	stage(t, repo, "src/Twin.go", "upper\n")
 	stage(t, repo, "src/twin.go", "lower\n")
 	stage(t, repo, "notes/Page.md", "kept\n")
