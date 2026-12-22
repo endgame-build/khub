@@ -402,7 +402,7 @@ func prepare(
 		var text string
 		var err error
 		if it.Source != "" && format == "md" {
-			text, err = canon.SpliceOrRender(it.Source, meta, it.Body, format, canon.Mode12, it.Renames...)
+			text, err = canon.SpliceOrRender(it.Source, meta, it.Body, format, it.Renames...)
 		} else {
 			text, err = canon.Render(meta, it.Body, format)
 		}

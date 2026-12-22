@@ -540,7 +540,7 @@ func ParseDoc(name, text string) (*omap.Map, error) {
 	if len(strings.TrimSpace(text)) == 0 {
 		return omap.New(), nil
 	}
-	v, err := canon.LoadDocMode(text, canon.Mode12)
+	v, err := canon.LoadDoc(text)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}

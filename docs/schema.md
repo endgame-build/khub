@@ -103,6 +103,31 @@ What khub refuses:
 - A document that states another specification version, or none, is `schema_version_unsupported`.
 - A value type that extends no value type, a relationship declared twice on a concept, a base attribute redeclared as a relation (or the reverse), and a pattern RE2 cannot compile are `invalid_schema`.
 
+## How a value is read
+
+khub types an unquoted value by the YAML 1.2 core schema, plus the additions the table marks, in every file and on every command. Quotes always make it text.
+
+| Written | Read as |
+|---|---|
+| `true`, `false` | a boolean |
+| `yes`, `no`, `on`, `off` | text |
+| `0777` | the number 777. An octal is written `0o777` |
+| `1e5`, `.5`, `.5e3` | a number |
+| `1:30`, `_1` | text |
+| `1_000` | the number 1000. The core schema reads text |
+| `0b11` | the number 3. The core schema reads text |
+| `-0x1F`, `-0o17` | the numbers -31 and -15. The core schema takes no sign there and reads text |
+| `-.5e3`, `+.5e3` | text. The core schema reads a number; write `-0.5e3` for one |
+| `2026-01-15`, `2026-01-15T10:00:00Z` | a date, a datetime. The core schema reads text |
+
+A key follows the same rules, except that a decimal key such as `12e4` or `1.50` keeps the name it is written with. A whole number is named by its value, so `010:` and `10:` are one key, and a mapping that holds both does not parse.
+
+A `date` or `datetime` attribute takes the quoted spelling too. A `bool` attribute takes `yes`, `no`, `on`, `off`, `1` and `0`, and `query --published true` and a lens `when` read `published: yes` as true, while `get` shows the word as written.
+
+**A number, a boolean or a date in a `text` attribute is valid.** `title: 2026` is a title, and neither `validate` nor `check` reports it. A filter compares its printed form, so `query --title 2026` matches it. Quote the value to have `get --format json` answer a string.
+
+When khub writes a string that YAML 1.2 or the older YAML 1.1 would read as another type, it quotes the string, so every YAML reader gets the text back. khub 0.38.0 and older read some values, keys and merges otherwise, most of them in Markdown frontmatter, and [`khub upgrade --dry-run`](cli.md#workspace) lists each one.
+
 ## khub's own vocabulary
 
 khub also reads a domain layer written in its own vocabulary. Four places use it:
