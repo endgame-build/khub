@@ -1179,18 +1179,13 @@ func Nearest(want string, candidates []string) string {
 func NearestAll(want string, candidates []string) []int {
 	limit := min(2, len([]rune(want))/3)
 	folded := strings.ToLower(want)
-	length := utf8.RuneCountInString(folded)
 	var best []int
 	bestDist := 0
 	for i, c := range candidates {
 		if c == want {
 			continue
 		}
-		lower := strings.ToLower(c)
-		if gap := length - utf8.RuneCountInString(lower); gap > limit || -gap > limit {
-			continue // the distance is at least the difference in length
-		}
-		d := typoDistance(folded, lower)
+		d := typoDistance(folded, strings.ToLower(c), limit)
 		switch {
 		case d > limit:
 		case best == nil || d < bestDist:
@@ -1224,31 +1219,42 @@ func EditDistance(a, b string) int {
 	return prev[len(br)]
 }
 
-// typoDistance is the optimal-string-alignment distance over runes: Levenshtein
-// plus one edit for swapping two adjacent characters, the commonest typo.
-func typoDistance(a, b string) int {
-	ar, br := []rune(a), []rune(b)
-	d := make([][]int, len(ar)+1)
-	for i := range d {
-		d[i] = make([]int, len(br)+1)
-		d[i][0] = i
+// typoDistance is the optimal string alignment distance (Levenshtein, with a swap
+// of two neighbours as one edit) up to limit, and limit+1 for anything past it. It
+// fills only the cells within limit of the diagonal, so its cost grows with the
+// length of the names and not with its square.
+func typoDistance(a, b string, limit int) int {
+	far := limit + 1
+	if gap := utf8.RuneCountInString(a) - utf8.RuneCountInString(b); gap > limit || -gap > limit {
+		return far
 	}
-	for j := range d[0] {
-		d[0][j] = j
+	ar, br := []rune(a), []rune(b)
+	before, prev, cur := make([]int, len(br)+1), make([]int, len(br)+1), make([]int, len(br)+1)
+	for j := range prev {
+		prev[j] = min(j, far)
 	}
 	for i := 1; i <= len(ar); i++ {
-		for j := 1; j <= len(br); j++ {
+		lo, hi := max(1, i-limit), min(len(br), i+limit)
+		cur[lo-1] = far
+		if lo == 1 {
+			cur[0] = min(i, far)
+		}
+		for j := lo; j <= hi; j++ {
 			cost := 1
 			if ar[i-1] == br[j-1] {
 				cost = 0
 			}
-			d[i][j] = min(min(d[i-1][j]+1, d[i][j-1]+1), d[i-1][j-1]+cost)
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost, far)
 			if i > 1 && j > 1 && ar[i-1] == br[j-2] && ar[i-2] == br[j-1] {
-				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+				cur[j] = min(cur[j], before[j-2]+1)
 			}
 		}
+		if hi < len(br) {
+			cur[hi+1] = far // the next row reads one cell further
+		}
+		before, prev, cur = prev, cur, before
 	}
-	return d[len(ar)][len(br)]
+	return prev[len(br)]
 }
 
 // --- lens review (`khub review --record`) ---------------------------------------
