@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -31,18 +30,22 @@ const maxBatchCalls = 16
 // can put in a call. It is the longest argument Linux passes to a program.
 const MaxMessage = 128 << 10
 
+// maxNesting caps how deep one message nests. The SDK ends the session past 1,000.
+const maxNesting = 500
+
 // lineReader hands the SDK one line at a time. It refuses a message past
-// MaxMessage before anything acts on it, and a batch the session's version does
-// not have. The SDK would end the connection on such a batch, or run it and leave
-// a call unanswered. Each line it hands over is one whole JSON value, since the
-// SDK would read a value across lines and so past both checks.
+// MaxMessage before anything acts on it, a batch the session's version does not
+// have, and a message the SDK cannot read. The SDK would end the connection on
+// one, or run it and leave a call unanswered. Each line it hands over is one whole
+// JSON value, since the SDK would read a value across lines and so past the checks.
 type lineReader struct {
 	in     *bufio.Reader
 	refuse func(answer []byte)
 	open   *openBatches
+	ids    *waitingIDs
 
 	opened  bool   // the client sent initialize
-	batches bool   // and the version it asked for has batches
+	batches bool   // and only ever for a version that has batches
 	rest    []byte // of the line being read
 	err     error  // what follows rest
 }
@@ -56,17 +59,16 @@ func (r *lineReader) Read(p []byte) (int, error) {
 		var refusal []byte
 		if len(r.rest) > MaxMessage {
 			refusal, r.rest = refuseLong(r.rest), nil
-		} else {
+		} else if r.rest = bytes.TrimSpace(r.rest); len(r.rest) > 0 {
+			var pass bool
 			var err error
-			if refusal, err = r.judge(r.rest); err != nil {
+			if refusal, pass, err = r.judge(r.rest); err != nil {
 				r.err = err
 			}
-			// The SDK takes nothing but the end of the line after a value.
-			r.rest = bytes.TrimSpace(r.rest)
-			if refusal != nil || err != nil {
+			if pass {
+				r.rest = append(r.rest, '\n') // the SDK takes nothing else after a value
+			} else {
 				r.rest = nil
-			} else if len(r.rest) > 0 {
-				r.rest = append(r.rest, '\n')
 			}
 		}
 		if refusal != nil {
@@ -95,56 +97,174 @@ func (r *lineReader) line() ([]byte, error) {
 	}
 }
 
-// judge returns the answer that refuses line, or nil to let the SDK have it. It
-// fails on a line that is not one JSON value, which ends the session. Of a key
-// given twice it reads the last, as the SDK does.
-func (r *lineReader) judge(line []byte) ([]byte, error) {
-	if len(bytes.TrimSpace(line)) == 0 {
-		return nil, nil
-	}
+// judge says whether the SDK may have line, and if not, what answers it. It fails
+// on a line that is not one JSON value, which ends the session.
+func (r *lineReader) judge(line []byte) (answer []byte, pass bool, err error) {
+	deep := nesting(line) > maxNesting
 	if err := canon.CheckJSON(line); err != nil {
-		return nil, err
+		if deep { // the decoder has a limit of its own
+			return refuse(nil, nestingRefusal), false, nil
+		}
+		return nil, false, err
 	}
-	v, err := canon.DecodeOrderedJSON(line)
-	if err != nil {
-		return nil, err
-	}
-	if request, ok := v.(*omap.Map); ok && !r.opened && request.Value("method") == "initialize" {
-		r.opened = true
-		if params, ok := request.Value("params").(*omap.Map); ok {
-			version, _ := params.Value("protocolVersion").(string)
-			r.batches = batching[version]
+	batch, raws := line[0] == '[', [][]byte{line}
+	if batch {
+		if raws, err = canon.JSONItems(line); err != nil {
+			return nil, false, err
 		}
 	}
-	messages, ok := v.([]any)
-	if !ok {
-		return nil, nil
+	messages := make([]message, len(raws))
+	var waits []jsonrpc.ID
+	problem := ""
+	modern := false
+	for i, raw := range raws {
+		messages[i] = readMessage(raw)
+		if m := messages[i]; m.request != nil && m.request.ID.IsValid() {
+			waits = append(waits, m.request.ID)
+		}
+		modern = modern || messages[i].version >= anyOutputSince
+		if problem == "" {
+			problem = messages[i].problem
+		}
 	}
-	var ids []any
-	for _, message := range messages {
-		call, ok := message.(*omap.Map)
-		if !ok || call.Value("id") == nil {
-			continue
-		}
-		if _, asks := call.Get("method"); asks { // a null method is answered too
-			ids = append(ids, call.Value("id"))
-		}
-	}
-	problem := batchRefusal
-	if r.batches && !slices.ContainsFunc(messages, statesVersion) {
-		if r.open.take(len(ids)) {
-			return nil, nil
-		}
+	switch {
+	case deep:
+		problem = nestingRefusal
+	case batch && (!r.batches || modern):
+		// A cancelled call of a modern version gets no answer, and the answer to
+		// the batch would wait for it.
+		problem = batchRefusal
+	case batch && len(raws) == 0:
+		problem = "A batch holds at least one message"
+	case problem == "" && !r.ids.add(waits):
+		// The ID would read as the answer to the request that has it.
+		return refuse(nil, "A request has the ID of another that waits for its answer"), false, nil
+	case problem == "" && batch && !r.open.take(len(waits)):
+		r.ids.remove(waits...)
 		problem = fmt.Sprintf("Batches hold at most %d calls until they are answered", maxBatchCalls)
 	}
-	if ids == nil {
-		return refuse(nil, problem), nil
+	if problem == "" {
+		if m := messages[0]; !batch && m.request != nil && m.request.Method == "initialize" {
+			// Which one the SDK accepts is not known here, so each has to ask for a
+			// version with batches.
+			r.batches = batching[m.asked] && (r.batches || !r.opened)
+			r.opened = true
+		}
+		return nil, true, nil
 	}
-	var answers []byte
+	unnamed := false // a message is refused whose ID is not known
+	for _, m := range messages {
+		if m.id != nil {
+			answer = append(answer, refuse(m.id, problem)...)
+		} else if m.problem != "" && (m.request == nil || m.request.ID.IsValid()) {
+			unnamed = true
+		}
+	}
+	if unnamed || batch && answer == nil {
+		answer = append(answer, refuse(nil, problem)...)
+	}
+	return answer, false, nil
+}
+
+var nestingRefusal = fmt.Sprintf("A message nests at most %d levels deep", maxNesting)
+
+// nesting is how deep a JSON document nests.
+func nesting(doc []byte) int {
+	depth, deepest := 0, 0
+	quoted := false
+	for i := 0; i < len(doc); i++ {
+		switch c := doc[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '{' || c == '[':
+			depth++
+			deepest = max(deepest, depth)
+		case c == '}' || c == ']':
+			depth--
+		}
+	}
+	return deepest
+}
+
+// message is one JSON-RPC message as the SDK reads it.
+type message struct {
+	request *jsonrpc.Request // nil for an answer, and for what is no message
+	id      any              // what a refusal answers to, nil when nothing does
+	version string           // the protocol version it names for itself
+	asked   string           // the one initialize asks for
+	problem string           // why the SDK cannot have it
+}
+
+// readMessage reads one message with the SDK's own decoder. A key given twice is a
+// problem, because the SDK merges two `_meta` objects and khub's decoder keeps one.
+func readMessage(raw []byte) message {
+	var m message
+	v, _ := canon.DecodeOrderedJSON(raw)
+	fields, _ := v.(*omap.Map)
+	if fields != nil {
+		if _, asks := fields.Get("method"); asks {
+			switch id := fields.Value("id").(type) {
+			case string, int64, float64, canon.BigInt:
+				m.id = id
+			}
+		}
+	}
+	decoded, err := jsonrpc.DecodeMessage(raw)
+	if err != nil {
+		m.problem = "This is no JSON-RPC 2.0 message"
+		return m
+	}
+	m.request, _ = decoded.(*jsonrpc.Request)
+	if m.request == nil { // an answer, and khub asks nothing
+		return m
+	}
+	for _, object := range [][]byte{raw, m.request.Params} {
+		if canon.RepeatsJSONKey(object) {
+			m.problem = "A message gives a key twice"
+		}
+	}
+	if params, ok := fields.Value("params").(*omap.Map); ok {
+		m.version = versionIn(params)
+		m.asked, _ = params.Value("protocolVersion").(string)
+	}
+	return m
+}
+
+// waitingIDs holds the ID of each request read and not yet answered. The SDK gives a
+// second one under the same ID no answer, and ends the session when it is in a batch.
+type waitingIDs struct {
+	mu  sync.Mutex
+	ids map[jsonrpc.ID]bool
+}
+
+// add takes all of ids, or none when one of them waits already.
+func (w *waitingIDs) add(ids []jsonrpc.ID) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ids == nil {
+		w.ids = map[jsonrpc.ID]bool{}
+	}
+	for i, id := range ids {
+		if w.ids[id] {
+			for _, taken := range ids[:i] {
+				delete(w.ids, taken)
+			}
+			return false
+		}
+		w.ids[id] = true
+	}
+	return true
+}
+
+func (w *waitingIDs) remove(ids ...jsonrpc.ID) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	for _, id := range ids {
-		answers = append(answers, refuse(id, problem)...)
+		delete(w.ids, id)
 	}
-	return answers, nil
 }
 
 // openBatches counts the batches the SDK has and has not answered.
@@ -175,14 +295,6 @@ func (o *openBatches) answered() {
 	if o.batches--; o.batches <= 0 {
 		o.batches, o.calls = 0, 0
 	}
-}
-
-// statesVersion reports whether message names a protocol version of its own, as
-// each request from 2026-07-28 on does. That version has no batches, and the
-// answer to a batch would wait for a cancelled call that gets none.
-func statesVersion(message any) bool {
-	request, _ := message.(*omap.Map)
-	return request != nil && versionIn(request.Value("params")) >= anyOutputSince
 }
 
 // versionIn is the protocol version a request's params name, or "".

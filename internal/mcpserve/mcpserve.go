@@ -78,15 +78,15 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	// The first one is outermost: it trims the list the second refreshed.
 	server.AddReceivingMiddleware(objectsOnlyBefore(anyOutputSince), s.refreshList)
 
-	open := &openBatches{}
+	open, ids := &openBatches{}, &waitingIDs{}
 	lines := newLineWriter(out, open)
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(lastWrites, lines.stop) })()
 	refused, done := make(refusals, maxRefusals), make(chan struct{})
 	defer close(done)
 	go refused.write(done)
-	reader := &lineReader{in: bufio.NewReader(in), open: open,
+	reader := &lineReader{in: bufio.NewReader(in), open: open, ids: ids,
 		refuse: func(answer []byte) { refused <- func() { _, _ = lines.Write(answer) } }}
-	err := server.Run(ctx, drainTransport{&mcp.IOTransport{Reader: io.NopCloser(reader), Writer: lines}, refused})
+	err := server.Run(ctx, drainTransport{&mcp.IOTransport{Reader: io.NopCloser(reader), Writer: lines}, refused, ids})
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}

@@ -394,10 +394,10 @@ func TestLongMessageIsRefused(t *testing.T) {
 // A message may be longer than one read, and the last may lack its newline. The
 // SDK gets each with nothing but a newline after it, and no blank line.
 func TestLineReaderPassesMessagesWhole(t *testing.T) {
-	long := `{"a":"` + strings.Repeat("x", 100_000) + `"}`
-	in := long + " \t\r\n \n\n" + ` {"b":1}`
-	got, err := io.ReadAll(&lineReader{in: bufio.NewReader(strings.NewReader(in))})
-	if want := long + "\n" + `{"b":1}` + "\n"; err != nil || string(got) != want {
+	long, short := call(1, "x", `"a":"`+strings.Repeat("x", 100_000)+`"`), call(2, "x", "")
+	in := long + " \t\r\n \n\n " + short
+	got, err := io.ReadAll(&lineReader{in: bufio.NewReader(strings.NewReader(in)), ids: &waitingIDs{}})
+	if want := long + "\n" + short + "\n"; err != nil || string(got) != want {
 		t.Errorf("read %d bytes, want %d: %v", len(got), len(want), err)
 	}
 }
@@ -567,7 +567,20 @@ func TestMessageStaysOnItsLine(t *testing.T) {
 	}
 }
 
-// The SDK takes the last of a key given twice, so the check of a batch does too.
+// The SDK keeps the version of the initialize it accepts, which need not be the first.
+// It ends the session on a batch when that version has none.
+func TestBatchAfterARefusedInitialize(t *testing.T) {
+	hello := func(id int, version, more string) string {
+		return call(id, "initialize", `"protocolVersion":"`+version+`","capabilities":{},"clientInfo":{"name":"t","version":"0"}`+more)
+	}
+	answers, err := serve(t, testServer(none), hello(1, "2025-03-26", ","+modernMeta), hello(2, "2025-06-18", ""),
+		"["+call(7, "ping", "")+"]", call(9, "ping", ""))
+	if err != nil || answers["1"]["error"] == nil || answers["7"]["error"] == nil || result(answers["9"]) == nil {
+		t.Errorf("%v, %v", answers, err)
+	}
+}
+
+// A refusal names the last ID of a message that gives two, as the SDK reads it.
 func TestBatchWithARepeatedKeyIsRefused(t *testing.T) {
 	twice := func(params string) string {
 		return strings.Replace(call(7, "tools/call", params), `"id":7`, `"id":6,"id":7`, 1)
@@ -788,16 +801,15 @@ func TestNotificationsDoNotPileUp(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"x"}`,
 		`{"jsonrpc":"2.0","method":"notifications/cancelled"}`,
 		cancel("6"), cancel("null"), cancel("[7]"), cancel("{}"), cancel("1e400"),
-		cancel("7"), cancel("7"),
-		waits("7"), cancel("7"), // a second request under the ID changes nothing
-		cancel(`"7"`), cancel("8"), cancel("9007199254740993"),
+		cancel("7"), cancel("7"), cancel(`"7"`), cancel("8"), cancel("9007199254740993"),
 	}
-	want := []string{lines[0], lines[1], lines[2], lines[3], cancel("7"), waits("7"), cancel(`"7"`), cancel("8"), cancel("9007199254740993")}
+	want := []string{lines[0], lines[1], lines[2], lines[3], cancel("7"), cancel(`"7"`), cancel("8"), cancel("9007199254740993")}
+	ids := []jsonrpc.ID{}
 	inner, err := (&mcp.IOTransport{Reader: io.NopCloser(strings.NewReader(strings.Join(lines, "\n") + "\n")), Writer: newLineWriter(io.Discard, &openBatches{})}).Connect(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn := &drainConn{Connection: inner, pending: map[jsonrpc.ID]*request{}}
+	conn := &drainConn{Connection: inner, pending: map[jsonrpc.ID]*request{}, ids: &waitingIDs{}}
 	for i, line := range want {
 		got, err := conn.Read(t.Context())
 		if err != nil {
@@ -811,6 +823,125 @@ func TestNotificationsDoNotPileUp(t *testing.T) {
 			encoded, _ := jsonrpc.EncodeMessage(got)
 			t.Fatalf("message %d is %s, want %s", i, encoded, line)
 		}
+		if i < 4 {
+			ids = append(ids, got.(*jsonrpc.Request).ID)
+		} else {
+			conn.DropResponse(ids[i-4]) // as the SDK does once it has cancelled
+		}
+	}
+}
+
+// A cancellation the SDK cannot read cancels nothing, and does not stand in the way
+// of the next one.
+func TestCancellationAfterAMalformedOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testServer(func(ctx context.Context) { <-ctx.Done() })
+		in, client := io.Pipe()
+		done := make(chan error)
+		go func() { done <- s.Serve(t.Context(), in, io.Discard) }()
+		fmt.Fprintln(client, call(7, "tools/call", `"name":"list",`+modernMeta))
+		synctest.Wait()
+		fmt.Fprintln(client, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7,"reason":123}}`)
+		synctest.Wait()
+		fmt.Fprintln(client, cancelSeven)
+		client.Close()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// The SDK ends the session on a message it cannot read, and gives no answer to a
+// request whose ID is in use. The server refuses each itself, and goes on.
+func TestMessageTheSDKCannotTakeIsRefused(t *testing.T) {
+	ping := func(id string) string { return `{"jsonrpc":"2.0","id":` + id + `,"method":"ping"}` }
+	deep := func(levels int) string {
+		return call(7, "tools/call", `"name":"list","arguments":{"a":`+strings.Repeat("[", levels)+strings.Repeat("]", levels)+`}`)
+	}
+	for line, ids := range map[string][]string{
+		`{"id":7,"method":"ping"}`:                 {"7"},
+		`{"jsonrpc":"1.0","id":"s","method":"x"}`:  {"s"},
+		`{"jsonrpc":"2.0","id":7,"method":5}`:      {"7"},
+		`{"jsonrpc":"2.0","id":{},"method":"x"}`:   {"<nil>"},
+		`{"jsonrpc":"2.0","id":true,"method":"x"}`: {"<nil>"},
+		`{"jsonrpc":"2.0","id":5,"error":"x"}`:     {"<nil>"},
+		`{"jsonrpc":"2.0","id":5,"result":{}}`:     nil,
+		`{}`:                                       {"<nil>"},
+		`5`:                                        {"<nil>"},
+		`null`:                                     {"<nil>"},
+		`[]`:                                       {"<nil>"},
+		`[1,2]`:                                    {"<nil>"},
+		`[null]`:                                   {"<nil>"},
+		"[" + ping("7") + `,{"id":8,"method":"ping"},3]`: {"7", "8", "<nil>"},
+		"[" + ping("7") + "," + ping("7") + "]":          {"<nil>"},
+		"[" + ping("7") + "," + ping("7.0") + "]":        {"<nil>"},
+		deep(maxNesting):               {"7"},
+		deep(1001):                     {"7"},
+		deep(20_000):                   {"<nil>"},
+		"[" + deep(maxNesting-2) + "]": {"7"},
+		"[" + call(7, "tools/call", `"name":"list",`+modernMeta+`,"_meta":{}`) + "]": {"7"},
+		call(7, "tools/call", `"name":"list",`+modernMeta+`,"_meta":{}`):             {"7"},
+		`{"jsonrpc":"2.0","method":"x","method":"notifications/cancelled"}`:          nil,
+	} {
+		answers, err := serve(t, testServer(func(context.Context) { t.Errorf("%.80s: a call ran", line) }), oldSession, line, ping("99"))
+		if err != nil || result(answers["99"]) == nil {
+			t.Errorf("%.80s: the session did not go on: %v", line, err)
+		}
+		if len(answers) != len(ids)+2 {
+			t.Errorf("%.80s: answered with %.300v", line, answers)
+		}
+		for _, id := range ids {
+			if problem, _ := answers[id]["error"].(map[string]any); problem["code"] != -32600.0 {
+				t.Errorf("%.80s: %s is answered with %.200v", line, id, answers[id])
+			}
+		}
+	}
+	if answers, err := serve(t, testServer(none), oldSession, deep(maxNesting-3)); err != nil || result(answers["7"]) == nil {
+		t.Errorf("a message at the limit is refused: %.200v, %v", answers["7"], err)
+	}
+}
+
+// A request under an ID that waits is refused, alone or in a batch, and the one that
+// has the ID keeps its answer. Once that is out the ID is free.
+func TestIDInUseIsRefused(t *testing.T) {
+	seven, eight := call(7, "tools/call", `"name":"list"`), call(8, "tools/call", `"name":"list"`)
+	for name, lines := range map[string][2]string{
+		"alone":                {seven, seven},
+		"then in a batch":      {seven, "[" + eight + "," + seven + "]"},
+		"in a batch, then not": {"[" + seven + "," + eight + "]", seven},
+		"in two batches":       {"[" + seven + "]", "[" + eight + "," + seven + "]"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			in, client := io.Pipe()
+			back, out := io.Pipe()
+			done := make(chan error)
+			go func() {
+				done <- testServer(func(context.Context) { time.Sleep(time.Minute) }).Serve(t.Context(), in, out)
+				out.Close()
+			}()
+			scan := bufio.NewScanner(back)
+			send := func(line string) string {
+				fmt.Fprintln(client, line)
+				scan.Scan()
+				return scan.Text()
+			}
+			send(oldSession)
+			fmt.Fprintln(client, lines[0])
+			if got := send(lines[1]); !strings.Contains(got, `"id": null`) || !strings.Contains(got, "-32600") {
+				t.Errorf("%s: the second is answered with %.200s", name, got)
+			}
+			scan.Scan()
+			if got := scan.Text(); !strings.Contains(got, `"id":7`) || !strings.Contains(got, `"result"`) {
+				t.Errorf("%s: the first is answered with %.200s", name, got)
+			}
+			if got := send(seven); !strings.Contains(got, `"id":7`) || !strings.Contains(got, `"result"`) {
+				t.Errorf("%s: a third, once the ID is free, is answered with %.200s", name, got)
+			}
+			client.Close()
+			if err := <-done; err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		})
 	}
 }
 

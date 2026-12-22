@@ -82,6 +82,43 @@ func CheckJSON(data []byte) error {
 	return json.Unmarshal(data, &value)
 }
 
+// JSONItems returns the items of a JSON array as they are written.
+func JSONItems(data []byte) ([][]byte, error) {
+	var raws []json.RawMessage
+	err := json.Unmarshal(data, &raws)
+	items := make([][]byte, len(raws))
+	for i, raw := range raws {
+		items[i] = raw
+	}
+	return items, err
+}
+
+// RepeatsJSONKey reports whether a JSON object gives a key twice. It looks at the
+// object's own keys, not at those of the values in it.
+func RepeatsJSONKey(data []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok {
+			return false
+		}
+		if seen[key] {
+			return true
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if dec.Decode(&value) != nil {
+			return false
+		}
+	}
+	return false
+}
+
 // DecodeOrderedJSONStrict rejects duplicate mapping keys ("duplicate key 'k'"),
 // the formats.py object_pairs_hook contract.
 func DecodeOrderedJSONStrict(data []byte) (any, error) { return decode(data, true) }

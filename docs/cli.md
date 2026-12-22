@@ -748,6 +748,11 @@ session goes on. The error has a null ID for a batch that long, or when the ID i
 is longer than 1,024 bytes, and a notification that long is dropped. A message past
 16 MiB ends the session.
 
+A request is refused with the same error when it nests more than 500 levels deep, gives
+a key twice outside the tool's arguments, is no JSON-RPC 2.0 message, or has the ID of
+another that waits for its answer. The error has a null ID when the request's own cannot
+be read or is in use. A line that is not JSON ends the session, and the server exits 2.
+
 **Protocol versions.** 2026-07-28 and the `initialize` versions back to
 2024-11-05. A version before 2026-07-28 carries objects alone, so there a command
 that prints a list answers with text only, and a tool whose result can be a list

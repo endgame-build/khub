@@ -23,6 +23,7 @@ import (
 type drainTransport struct {
 	mcp.Transport
 	refused refusals
+	ids     *waitingIDs
 }
 
 // Connect opens the wrapped transport's connection.
@@ -31,7 +32,7 @@ func (t drainTransport) Connect(ctx context.Context) (mcp.Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &drainConn{Connection: conn, refused: t.refused, idle: make(chan struct{}, 1), closed: make(chan struct{}),
+	return &drainConn{Connection: conn, refused: t.refused, ids: t.ids, idle: make(chan struct{}, 1), closed: make(chan struct{}),
 		pending: map[jsonrpc.ID]*request{}}, nil
 }
 
@@ -45,6 +46,7 @@ const codeBusy = -32000
 type drainConn struct {
 	mcp.Connection
 	refused   refusals
+	ids       *waitingIDs
 	closeOnce sync.Once
 	closed    chan struct{}
 
@@ -60,7 +62,7 @@ type drainConn struct {
 type request struct {
 	droppable bool // once cancelled it gets no answer
 	dropped   bool
-	cancelled bool // the SDK has the cancellation
+	cancelled bool
 }
 
 // Read returns the next message, and the end of input only once no call waits.
@@ -93,19 +95,20 @@ func (c *drainConn) Read(ctx context.Context) (jsonrpc.Message, error) {
 			// session. Params that do not parse name none.
 			params, _ := canon.DecodeOrderedJSON(req.Params)
 			c.mu.Lock()
-			if c.pending[req.ID] == nil { // the SDK drops a second one under the same ID
-				c.pending[req.ID] = &request{droppable: versionIn(params) >= anyOutputSince}
-			}
+			c.pending[req.ID] = &request{droppable: versionIn(params) >= anyOutputSince}
 			c.mu.Unlock()
 			return msg, nil
 		}
 		busy := &jsonrpc.Error{Code: codeBusy, Message: fmt.Sprintf("%d requests are unanswered; send this one again after an answer", maxWaiting)}
-		c.refused <- func() { _ = c.Connection.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: busy}) }
+		c.refused <- func() {
+			c.ids.remove(req.ID)
+			_ = c.Connection.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: busy})
+		}
 	}
 }
 
-// cancels reports whether a notification is the first to cancel a request that
-// waits. No other changes anything here, and the SDK queues each one without a
+// cancels reports whether a notification names a request that waits and is not yet
+// cancelled. No other changes anything here, and the SDK queues each one without a
 // limit while its answer to initialize waits for the client to read.
 func (c *drainConn) cancels(note *jsonrpc.Request) bool {
 	if note.Method != "notifications/cancelled" {
@@ -123,9 +126,8 @@ func (c *drainConn) cancels(note *jsonrpc.Request) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for id, r := range c.pending {
-		if id.Raw() == of && !r.cancelled {
-			r.cancelled = true
-			return true
+		if id.Raw() == of {
+			return !r.cancelled
 		}
 	}
 	return false
@@ -176,6 +178,7 @@ func (c *drainConn) Write(ctx context.Context, msg jsonrpc.Message) error {
 	delete(c.pending, res.ID)
 	c.writing++
 	c.mu.Unlock()
+	c.ids.remove(res.ID)
 	defer c.written()
 	if r != nil && r.dropped {
 		return nil
@@ -188,8 +191,8 @@ func (c *drainConn) Write(ctx context.Context, msg jsonrpc.Message) error {
 func (c *drainConn) DropResponse(id jsonrpc.ID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if r := c.pending[id]; r != nil && r.droppable {
-		r.dropped = true
+	if r := c.pending[id]; r != nil {
+		r.cancelled, r.dropped = true, r.droppable
 	}
 }
 

@@ -104,7 +104,8 @@ stays the surface for an agent that has one, and costs less context.
   never returns, so a stopped server gives up on it after `lastWrites`.
 - **Every request read is answered**, save one the client cancels on 2026-07-28.
   `lineReader` refuses a batch before the SDK sees it, on each version that has
-  none. A request is on 2026-07-28 only when its own `_meta` says so, whatever
+  none. It reads each message with the SDK's own decoder and refuses one the SDK would
+  end the session on or leave unanswered, so the two never read a message differently. A request is on 2026-07-28 only when its own `_meta` says so, whatever
   opened the session.
 - **Pinned.** Parity pins its JSON-RPC bytes (`parity/cases/mcp`, one request
   per step, since calls run side by side) and `plugin/budget.json` pins its
