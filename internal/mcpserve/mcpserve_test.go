@@ -191,6 +191,7 @@ func TestCancellationFollowsTheCallsOwnVersion(t *testing.T) {
 		answered bool
 	}{
 		"2026-07-28 alone":                      {nil, "," + modernMeta, false},
+		"2026-07-28 beside odd arguments":       {nil, `,"arguments":{"a":1e400,"b":1,"b":2},` + modernMeta, false},
 		"2026-07-28 in a session of 2025-11-25": {open, "," + modernMeta, false},
 		"2025-11-25":                            {open, "", true},
 	} {

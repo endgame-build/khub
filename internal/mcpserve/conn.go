@@ -125,12 +125,10 @@ func (c *conn) accept(line []byte) (jsonrpc.Message, []byte) {
 
 // idIn is the ID in a line that is no message, or nil.
 func idIn(line []byte) any {
-	v, _ := canon.DecodeOrderedJSONStrict(line)
-	if fields, ok := v.(*omap.Map); ok {
-		switch id := fields.Value("id").(type) {
-		case string, int64:
-			return id
-		}
+	id, _ := canon.DecodeOrderedJSONStrict(canon.JSONMember(line, "id"))
+	switch id.(type) {
+	case string, int64:
+		return id
 	}
 	return nil
 }
@@ -138,16 +136,9 @@ func idIn(line []byte) any {
 // versionIn is the protocol version a request's params name, or "". The SDK reads it
 // from each request, whatever opened the session.
 func versionIn(params []byte) string {
-	v, _ := canon.DecodeOrderedJSONStrict(params)
-	named, ok := v.(*omap.Map)
-	if !ok {
-		return ""
-	}
-	meta, ok := named.Value("_meta").(*omap.Map)
-	if !ok {
-		return ""
-	}
-	version, _ := meta.Value(mcp.MetaKeyProtocolVersion).(string)
+	meta := canon.JSONMember(params, "_meta")
+	named, _ := canon.DecodeOrderedJSONStrict(canon.JSONMember(meta, mcp.MetaKeyProtocolVersion))
+	version, _ := named.(string)
 	return version
 }
 

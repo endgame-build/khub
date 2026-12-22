@@ -78,6 +78,16 @@ func decode(data []byte, strict bool) (any, error) {
 // ValidJSON reports whether data is exactly one JSON value.
 func ValidJSON(data []byte) bool { return json.Valid(data) }
 
+// JSONMember returns one member of a JSON object as it is written, or nil. It reads
+// nothing in the others.
+func JSONMember(data []byte, key string) []byte {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(data, &members) != nil {
+		return nil
+	}
+	return members[key]
+}
+
 // DecodeOrderedJSONStrict rejects duplicate mapping keys ("duplicate key 'k'"),
 // the formats.py object_pairs_hook contract.
 func DecodeOrderedJSONStrict(data []byte) (any, error) { return decode(data, true) }
