@@ -11,16 +11,19 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   in — every type's fields with kind, enum, pattern and required flag, its
   stored relations with targets, cardinality and `path_refs`, the body
   sections its template expects with their rules, and the envelope to
-  return — as JSON, or as a Markdown prompt (`--format markdown` on any
-  stream, the default on a TTY). `khub schema conform <file|->` scores the
+  return — as JSON, or as a Markdown prompt (the default on a TTY,
+  `--format text` on a pipe). `khub schema conform <file|->` scores the
   extractor's envelope against the schema and the live workspace without
   writing: the same field verdicts `validate` gives, the id `add` would
   mint with every refusal it raises before writing (no slug source, a
   taken or reserved slug, an existing singleton, a duplicate inside the
-  envelope), relation targets resolved by slug then alias, or to an earlier
-  conformant entry of the envelope, with the unresolved ones reported rather
-  than guessed, the body against the template, and the required fields the
-  record would leave empty as gaps that never fail the gate. `status` and
+  envelope), relation targets resolved by slug then alias among
+  the workspace and the earlier conformant entries, with the unresolved and
+  the ambiguous ones reported rather than guessed, the body against the
+  template, and any value `add` would store differently, such as a list item
+  holding a comma. The required fields the record would leave empty (`gaps`)
+  and the keys the type does not declare (`undeclared`) are listed and never
+  fail the gate. `status` and
   `author` are not the extractor's to fill: every ingested entry is added as
   a draft with `--author` naming the source.
   Exit 1 when an entity does not conform (an undeclared type is that

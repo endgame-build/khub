@@ -90,11 +90,11 @@ func slugBase(source string) (string, error) {
 
 // chooseSlug is the slug a create writes under: an explicit --id, slugified
 // and capped exactly like a minted one, else the minted id.
-func chooseSlug(rtype *schema.ResolvedType, meta *omap.Map, id string) (string, error) {
+func chooseSlug(rtype *schema.ResolvedType, meta *omap.Map, id string, naming errs.Naming) (string, error) {
 	if id != "" {
 		return slugBase(id)
 	}
-	return mintSlug(rtype, meta)
+	return mintSlug(rtype, meta, naming)
 }
 
 // mintSlug is `<prefix>-<YYYY-MM-DD>-<slug>`, with the prefix and the date each
@@ -111,21 +111,21 @@ func chooseSlug(rtype *schema.ResolvedType, meta *omap.Map, id string) (string, 
 // The date is the one this id was minted on, and it stays that even if
 // `created` is later edited. Do not add a check that the two agree: it would
 // fire on every legitimate edit and on every --id.
-func mintSlug(rtype *schema.ResolvedType, meta *omap.Map) (string, error) {
+func mintSlug(rtype *schema.ResolvedType, meta *omap.Map, naming errs.Naming) (string, error) {
 	source, ok := SlugSource(meta)
 	if !ok {
-		return "", errs.NoSlugSource(rtype.Name)
+		return "", errs.NoSlugSource(rtype.Name, naming)
 	}
 	base, err := slugBase(source)
 	if err != nil {
 		return "", err
 	}
-	return mintFrom(rtype, meta, base)
+	return mintFrom(rtype, meta, base, naming)
 }
 
 // mintFrom is the type's id scheme around base: its prefix (literal, or
 // decided by an attribute's value) and its date.
-func mintFrom(rtype *schema.ResolvedType, meta *omap.Map, base string) (string, error) {
+func mintFrom(rtype *schema.ResolvedType, meta *omap.Map, base string, naming errs.Naming) (string, error) {
 	stem := ""
 	if rtype.IDPrefix != nil {
 		prefix, resolved := rtype.IDPrefix.Resolve(meta)
@@ -133,7 +133,7 @@ func mintFrom(rtype *schema.ResolvedType, meta *omap.Map, base string) (string, 
 			// Only the by-value form can fail to resolve — a literal always
 			// does — so By is set here. The ordinal used to stand in for the
 			// missing prefix (`NNN-slug`); without it there is nothing to mint.
-			return "", errs.IDPrefixUndecided(rtype.Name, *rtype.IDPrefix.By, memberValues(rtype.IDPrefix))
+			return "", errs.IDPrefixUndecided(rtype.Name, *rtype.IDPrefix.By, memberValues(rtype.IDPrefix), naming)
 		}
 		stem = prefix + "-"
 	}

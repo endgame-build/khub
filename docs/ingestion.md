@@ -19,7 +19,7 @@ walks the pipeline once and says why each step is shaped the way it is.
 ## 1. Hand the extractor the contract
 
 ```bash
-khub schema scaffold --type client --type project --format markdown > prompt.md
+khub schema scaffold --type client --type project --format text > prompt.md
 ```
 
 The scaffold is the resolved schema rendered as what an extractor needs: each
@@ -44,15 +44,18 @@ conform judges each entry as `add` and then `validate` would judge the file,
 through the same code. It uses the same field validator, the same relation
 resolution and the same id minting with every refusal `add` raises before it
 writes. There is no second validator to drift from the first. The report keeps
-three things apart, the way `validate` and `check` keep them apart:
+four things apart:
 
 - **errors** are what `add` would refuse or `validate` would fail, the id
   included;
 - **unresolved** targets are the ones no entity answers to;
-- **gaps** are the required fields the written record would leave empty.
+- **gaps** are the required fields the written record would leave empty;
+- **undeclared** keys are the fields the type does not declare.
 
-A gap never fails the gate, because capture is never blocked. Fix every error
-and every unresolved target, and run conform again until it exits 0.
+A gap or an undeclared key never fails the gate, because capture is never
+blocked. An undeclared key is often a misspelt field, so read that list before
+capturing. Fix every error and every unresolved target, and run conform again
+until it exits 0.
 
 ## 3. Capture each entry as a draft
 
@@ -78,7 +81,8 @@ khub add client --name "Globex" --draft --author "facet:kickoff-notes" \
   resolves through the alias.
 - **List values.** A list field takes one flag with the items comma-separated,
   as in `--aliases "facet:CLI-007,Globex Inc"`. Repeating the flag keeps only
-  its last value.
+  its last value. An item cannot hold a comma, and conform refuses one that
+  does.
 - **Provenance.** Quote the `source` passage at the top of the body, under the
   first heading or as its own paragraph. The OKF `sources` list has no `add`
   spelling today.

@@ -29,12 +29,17 @@ func registerExtract(schemaCmd *cobra.Command) {
 	scaffoldCmd := newCmd("scaffold",
 		"Emit the extraction contract: every type as an extractor fills it, and the envelope to return.", "",
 		func(cmd *cobra.Command, args []string) error {
-			return Guard(scaffoldFormat, func() error { return schemaScaffold(only, scaffoldFormat) })
+			return Guard(scaffoldFormat, func() error {
+				// An explicit --format text prints the prompt on a pipe too, as
+				// `review --format text` does: the prompt is what an extractor reads.
+				prompt := cmd.Flags().Changed("format") && scaffoldFormat == "text"
+				return schemaScaffold(only, scaffoldFormat, prompt)
+			})
 		})
 	scaffoldCmd.Args = clickArity(0)
 	scaffoldCmd.Flags().StringArrayVar(&only, "type", nil, "Limit the contract to this type (repeatable).")
 	scaffoldCmd.Flags().StringVar(&scaffoldFormat, "format", "text",
-		"text (the Markdown prompt on a TTY), markdown (the same prompt on any stream) or json.")
+		"text (the Markdown prompt) or json.")
 
 	conformCmd := newCmd("conform",
 		"Score an extraction envelope against the schema and the workspace; writes nothing.",
@@ -42,7 +47,7 @@ func registerExtract(schemaCmd *cobra.Command) {
 			if len(args) == 0 {
 				return missingArgument(cmd.CommandPath(), "{file}", "file")
 			}
-			return Guard(conformFormat, func() error { return schemaConform(args[0], conformFormat) })
+			return Guard(conformFormat, func() error { return schemaConform(cmd, args[0], conformFormat) })
 		})
 	conformCmd.Args = clickArity(1)
 	conformCmd.Flags().StringVar(&conformFormat, "format", "text", "text (Rich on a TTY) or json.")
@@ -50,7 +55,7 @@ func registerExtract(schemaCmd *cobra.Command) {
 	schemaCmd.AddCommand(scaffoldCmd, conformCmd)
 }
 
-func schemaScaffold(only []string, format string) error {
+func schemaScaffold(only []string, format string, prompt bool) error {
 	root, resolved, err := loadResolved()
 	if err != nil {
 		return err
@@ -63,7 +68,7 @@ func schemaScaffold(only []string, format string) error {
 	if err != nil {
 		return err
 	}
-	if format == "markdown" { // the prompt for an agent on a pipe — independent of TTY detection, as query's ids
+	if prompt {
 		fmt.Print(scaffoldMarkdown(view))
 		return nil
 	}
@@ -165,7 +170,7 @@ func scaffoldMarkdown(view *omap.Map) string {
 
 // schemaConform reads the envelope (a path, or `-` for stdin), scores it, and
 // gates on the result: every entity conformant is exit 0, otherwise 1.
-func schemaConform(file, format string) error {
+func schemaConform(cmd *cobra.Command, file, format string) error {
 	root, err := resolveRoot()
 	if err != nil {
 		return err
@@ -185,7 +190,7 @@ func schemaConform(file, format string) error {
 	if err != nil {
 		return err
 	}
-	report, err := extract.Conform(root, env)
+	report, err := extract.Conform(root, env, verbFlags(cmd.Root(), "add"))
 	if err != nil {
 		return err
 	}
@@ -217,6 +222,7 @@ func conformPayload(report *extract.Report) *omap.Map {
 		}
 		record.Set("errors", errs)
 		record.Set("gaps", strList(e.Gaps))
+		record.Set("undeclared", strList(e.Undeclared))
 		unresolved := make([]any, 0, len(e.Unresolved))
 		for _, u := range e.Unresolved {
 			row := omap.New()
@@ -240,7 +246,7 @@ func conformPayload(report *extract.Report) *omap.Map {
 }
 
 // conformHuman follows validate's text: one line per error, per unresolved
-// target and per gap list, then the summary line.
+// target, per gap list and per list of undeclared keys, then the summary line.
 func conformHuman(report *extract.Report) {
 	for _, e := range report.Entities {
 		for _, fe := range e.Errors {
@@ -251,6 +257,9 @@ func conformHuman(report *extract.Report) {
 		}
 		if len(e.Gaps) > 0 {
 			fmt.Printf("#%d %s: - missing %s\n", e.Index, e.Type, strings.Join(e.Gaps, ", "))
+		}
+		if len(e.Undeclared) > 0 {
+			fmt.Printf("#%d %s: - undeclared %s\n", e.Index, e.Type, strings.Join(e.Undeclared, ", "))
 		}
 	}
 	fmt.Printf("Conformed %d entities; %d conformant, score %s\n",

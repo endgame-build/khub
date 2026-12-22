@@ -5,6 +5,8 @@
 package entity
 
 import (
+	"os"
+
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/omap"
@@ -136,8 +138,8 @@ func Slugify(text string) string { return slugify(text) }
 // create writes them. An extractor never fills these, so the extraction
 // contract (internal/extract) lists them as supplied and leaves them out of
 // the fields it asks for, and conform does not count one as a gap. `status`
-// is not here: `--draft` writes it, but an explicit `--status` is a value the
-// caller states, so an extractor may fill it. The list lives beside create so
+// is not here: create writes it only when the caller passes `--draft` or
+// `--status`. The list lives beside create so
 // the two cannot drift; TestCreateWritesSuppliedFirst pins it.
 func WriteSupplied() []string { return []string{"type", "created", "updated", "generated"} }
 
@@ -164,24 +166,35 @@ func UniqueTargets(idx *index.Index, rel *schema.ResolvedRelation, list []string
 	return uniqueTargets(idx, rel, list)
 }
 
-// PlanSlug is the id create would write meta under, or the refusal it would
-// raise before writing: minting from name then title in the type's scheme
-// (no_slug_source, invalid_slug, id_prefix_undecided), then every gate
-// placeNew holds (a taken singleton, slug or alias, a Windows device name, an
-// OKF navigation name, an ignored path). It runs placeNew itself against the
-// index instead of the exclusive write, so `schema conform` promises only
-// what add keeps. meta is the record as create assembles it; today's date
-// dates an id_date type, as it does on add.
-func PlanSlug(rtype *schema.ResolvedType, meta *omap.Map, idx *index.Index) (string, error) {
-	slug := rtype.Name
+// PlanSlug is the id create would write meta under and the workspace-relative
+// file, "" for a collection row, or the refusal it would raise before writing:
+// minting from name then title in the type's scheme (no_slug_source,
+// invalid_slug, id_prefix_undecided), then every gate placeNew holds (a taken
+// singleton, slug or alias, a Windows device name, an OKF navigation name, an
+// ignored path), then a file already at the path that the index holds no
+// entity for, which the exclusive write refuses. It runs create's own code, so
+// `schema conform` promises only what add keeps. meta is the record as create
+// assembles it; today's date dates an id_date type, as it does on add. A
+// refusal's advice is worded for an envelope entry, which has no --id.
+func PlanSlug(rtype *schema.ResolvedType, meta *omap.Map, idx *index.Index) (slug, path string, err error) {
+	slug = rtype.Name
 	if rtype.Storage.Layout != schema.LayoutSingleton {
-		var err error
-		if slug, err = chooseSlug(rtype, meta, ""); err != nil {
-			return "", err
+		if slug, err = chooseSlug(rtype, meta, "", errs.Extracted); err != nil {
+			return "", "", err
 		}
 	}
-	if _, err := placeNew(idx.Root, idx.Resolved, idx, rtype, slug, meta, errs.Minted); err != nil {
-		return "", err
+	file, err := placeNew(idx.Root, idx.Resolved, idx, rtype, slug, meta, errs.Extracted)
+	if err != nil {
+		return "", "", err
 	}
-	return slug, nil
+	if rtype.Storage.Layout == schema.LayoutCollection {
+		return slug, "", nil
+	}
+	if _, err := os.Lstat(file); err == nil {
+		if rtype.Storage.Layout == schema.LayoutSingleton {
+			return "", "", singletonExists(idx.Root, rtype.Name, file)
+		}
+		return "", "", errs.SlugTaken(slug, rtype.Name, errs.Extracted)
+	}
+	return slug, relSlash(idx.Root, file), nil
 }

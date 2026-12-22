@@ -40,8 +40,9 @@ type Unresolved struct {
 
 // EntityReport is the verdict on one envelope entry. OK is false when Errors
 // or Unresolved is non-empty — the two things the write path refuses. Gaps
-// are the required fields and relations the record would leave empty: reported,
-// never gating. ID is the qualified id add would write the entry under, ""
+// are the required fields and relations the record would leave empty, and
+// Undeclared the keys of fields the type does not declare, which add stores as
+// written: both reported, never gating. ID is the qualified id add would write the entry under, ""
 // when it cannot be minted (then Errors says why, under field `id`).
 // Confidence echoes the entry's own number, nil when it gave none.
 type EntityReport struct {
@@ -51,6 +52,7 @@ type EntityReport struct {
 	OK         bool
 	Errors     []integrity.FieldError
 	Gaps       []string
+	Undeclared []string
 	Unresolved []Unresolved
 	Confidence any
 }
@@ -73,8 +75,10 @@ func (r *Report) ScoreText() string { return strconv.FormatFloat(r.Score, 'f', 3
 // Conform judges env against the workspace at root. An entity naming a type
 // the schema does not declare is that entity's error under field `type`, with
 // the unknown_type message, and the rest are judged: the record is refused,
-// not the envelope. Nothing is written and no lock is taken.
-func Conform(root string, env *Envelope) (*Report, error) {
+// not the envelope. addOptions names the options of `khub add`, which only the
+// command tree knows: a field of that name never reaches the entity. Nothing
+// is written and no lock is taken.
+func Conform(root string, env *Envelope, addOptions []string) (*Report, error) {
 	resolved, err := introspect.LoadSchema(root)
 	if err != nil {
 		return nil, err
@@ -89,23 +93,42 @@ func Conform(root string, env *Envelope) (*Report, error) {
 	}
 	idx = index.Filter(idx, index.StrayNodes(idx))
 
-	templates := newTemplateCache(root)
-	supplied := suppliedSet()
+	c := &conformer{
+		workspace: idx,
+		added:     index.Copy(idx),
+		minted:    index.Copy(idx),
+		entry:     map[index.Node]int{},
+		templates: newTemplateCache(root),
+		supplied:  suppliedSet(),
+		options:   map[string]bool{},
+	}
+	for _, name := range addOptions {
+		c.options[fieldName(name)] = true
+	}
 	report := &Report{Entities: make([]EntityReport, 0, len(env.Entities))}
-	minted := &mintedIDs{first: map[index.Node]int{}}
+	metas := make([]*omap.Map, len(env.Entities))
 	for i, ent := range env.Entities {
-		var er EntityReport
-		if rtype, ok := resolved.Types.Get(ent.Type); ok {
-			er = conformEntity(i, ent, rtype, idx, templates, supplied, minted)
-		} else {
-			er = undeclaredEntity(i, ent, unknownType(ent.Type, prov, resolved))
-			minted.add(nil, nil)
+		rtype, ok := resolved.Types.Get(ent.Type)
+		if !ok {
+			report.Entities = append(report.Entities, undeclaredEntity(i, ent, unknownType(ent.Type, prov, resolved)))
+			continue
 		}
-		minted.oks = append(minted.oks, er.OK)
-		if er.OK {
+		var er EntityReport
+		er, metas[i] = c.conformEntity(i, ent, rtype)
+		report.Entities = append(report.Entities, er)
+	}
+	// A later entry may mint a slug an earlier one names bare. add takes both,
+	// and the earlier edge then names two entities, which validate fails.
+	for i := range report.Entities {
+		er := &report.Entities[i]
+		if !er.OK {
+			continue
+		}
+		rtype, _ := resolved.Types.Get(er.Type)
+		er.Errors = append(er.Errors, integrity.FieldFindings(rtype, metas[i], c.added, false)...)
+		if er.OK = len(er.Errors) == 0; er.OK {
 			report.Conformant++
 		}
-		report.Entities = append(report.Entities, er)
 	}
 	report.Score = score(report.Conformant, len(report.Entities))
 	return report, nil
@@ -118,6 +141,7 @@ func undeclaredEntity(i int, ent Extracted, refusal *errs.Located) EntityReport 
 		Index: i, Type: ent.Type,
 		Errors:     []integrity.FieldError{{Type: ent.Type, Field: "type", Reason: refusal.Message}},
 		Gaps:       []string{},
+		Undeclared: []string{},
 		Unresolved: []Unresolved{},
 		Confidence: ent.Confidence,
 	}
@@ -132,46 +156,23 @@ func score(conformant, total int) float64 {
 	return math.Round(1000*float64(conformant)/float64(total)) / 1000
 }
 
-// mintedIDs is the (type, slug) set the envelope mints as it is read, so a
-// second entry minting an id an earlier one already claimed is reported
-// against that entry — a property of the envelope alone, decided by the same
-// minting add runs — and an unresolved target that names an earlier entry's
-// would-be id or one of its aliases resolves to it when that entry conforms.
-// ids, aliases and oks are in entry order: ids holds a nil for an entry that
-// minted nothing, aliases each entry's aliases case-folded, oks each entry's
-// verdict.
-type mintedIDs struct {
-	first   map[index.Node]int
-	ids     []*index.Node
-	aliases [][]string
-	oks     []bool
+// conformer judges the entries of one envelope in order, each as add would
+// find the workspace once the conformant entries before it are added.
+type conformer struct {
+	workspace *index.Index
+	added     *index.Index // workspace plus every conformant entry so far
+	minted    *index.Index // workspace plus every entry with an id so far, conformant or not
+	entry     map[index.Node]int
+	templates *templateCache
+	supplied  map[string]bool
+	options   map[string]bool // the options of `khub add`, as field names
 }
 
-// add records an entry as it is judged.
-func (m *mintedIDs) add(node *index.Node, aliases []string) {
-	m.ids = append(m.ids, node)
-	m.aliases = append(m.aliases, aliases)
-}
-
-// aliasOwner is the earliest conformant entry that claims alias, which add,
-// run in envelope order, has written by the time a later entry is added.
-func (m *mintedIDs) aliasOwner(alias string) (int, index.Node, bool) {
-	want := index.Casefold(alias)
-	for j, node := range m.ids {
-		if node != nil && m.oks[j] && slices.Contains(m.aliases[j], want) {
-			return j, *node, true
-		}
-	}
-	return 0, index.Node{}, false
-}
-
-func conformEntity(
-	i int, ent Extracted, rtype *schema.ResolvedType, idx *index.Index,
-	templates *templateCache, supplied map[string]bool, minted *mintedIDs,
-) EntityReport {
+// conformEntity is the verdict on entry i and the record add would write.
+func (c *conformer) conformEntity(i int, ent Extracted, rtype *schema.ResolvedType) (EntityReport, *omap.Map) {
 	er := EntityReport{
 		Index: i, Type: ent.Type,
-		Errors: []integrity.FieldError{}, Gaps: []string{}, Unresolved: []Unresolved{},
+		Errors: []integrity.FieldError{}, Gaps: []string{}, Undeclared: []string{}, Unresolved: []Unresolved{},
 		Confidence: ent.Confidence,
 	}
 	fail := func(field, reason string) {
@@ -193,16 +194,17 @@ func conformEntity(
 		case slices.Contains(ingestionOwned, key):
 			fail(key, fmt.Sprintf("'%s' is set when the entry is captured "+
 				"(add it with --draft and --author naming the source); leave it out of fields", key))
-		case supplied[key]:
+		case c.supplied[key]:
 			// The contract lists these as khub's own; on add `created` would
 			// date the id and `generated` is stamped over, so an extractor
 			// setting one is a contract fault, not a value to judge.
 			fail(key, fmt.Sprintf("'%s' is supplied by khub on write; leave it out of fields", key))
-		case key == "body" && rtype.Storage.Fmt != "md":
-			// The reserved prose key of a json/yaml entity (create refuses it
-			// as body_field_reserved); the envelope has its own body key.
-			fail("body", fmt.Sprintf("'body' is reserved on a %s entity; put the prose in the envelope's body",
-				rtype.Storage.Fmt))
+		case key == "body":
+			// add reads --body as the prose, never as a field.
+			fail(key, "'body' is the entity's prose; put it in the entry's body, not in fields")
+		case c.options[fieldName(key)]:
+			fail(key, fmt.Sprintf("'%s' is an option of `khub add`, so no call can set a field of that name; "+
+				"leave it out of fields", key))
 		default:
 			if _, isRel := rtype.Relations.Get(key); isRel {
 				// A declared predicate among the fields is the same statement
@@ -215,20 +217,16 @@ func conformEntity(
 				relations.Set(key, append(listOf(relations, key), targets...))
 				continue
 			}
+			reason := ""
 			if attr, isAttr := rtype.Attributes.Get(key); isAttr {
-				// An object, or a list of them (the OKF `verified`, `sources`
-				// and `usage_window` families), has no command-line spelling:
-				// add refuses it as value_shape, so the contract does not ask
-				// for it and an entry carrying one is a fault, not a value.
-				if attr.HoldsObjects() {
-					fail(key, errs.ValueShape("", key, attr.BaseType == "list").Message)
-					continue
-				}
-				// partition stores a blank declared attribute as null — absent,
-				// so a required one is a gap — never as the '' validate rejects.
-				if s, isStr := value.(string); isStr && strings.TrimSpace(s) == "" {
-					value = nil
-				}
+				value, reason = carried(attr, value)
+			} else {
+				er.Undeclared = append(er.Undeclared, key)
+				reason = undeclaredReason(key, value)
+			}
+			if reason != "" {
+				fail(key, reason)
+				continue
 			}
 			meta.Set(key, value)
 		}
@@ -237,7 +235,6 @@ func conformEntity(
 		raw, _ := ent.Relations.Get(predicate)
 		relations.Set(predicate, append(listOf(relations, predicate), raw.([]string)...))
 	}
-	linked := omap.New() // predicate -> the slugs of the earlier entries it names
 	for _, predicate := range relations.Keys() {
 		rel, ok := rtype.Relations.Get(predicate)
 		if !ok {
@@ -245,44 +242,15 @@ func conformEntity(
 			continue
 		}
 		resolved := []string{}
-		// Targets an earlier entry mints: the edge add writes once that entry
-		// is added, so they count toward cardinality, completeness and a path
-		// template but stay out of FieldFindings, which checks against the
-		// workspace.
-		fromEnvelope := map[index.Node]bool{}
 		for _, target := range listOf(relations, predicate) {
-			value, err := entity.ResolveWriteValue(idx, rel, predicate, target)
-			if err != nil {
-				reason := reasonOf(err)
-				// A target the workspace lacks may name an earlier entry's
-				// would-be id. Run in envelope order, add writes that entry
-				// first, so the target resolves when the entry conforms. A later
-				// entry does not exist yet when this one is added.
-				if j, node, ok := minted.names(rel, target); ok {
-					if minted.oks[j] {
-						fromEnvelope[node] = true
-						continue
-					}
-					reason = fmt.Sprintf("%s; envelope entry #%d mints %s, which does not conform", reason, j, node.ID())
-				}
+			value, reason := c.resolve(rel, predicate, target)
+			if reason != "" {
 				er.Unresolved = append(er.Unresolved, Unresolved{predicate, target, reason})
 				continue
 			}
 			resolved = append(resolved, value)
 		}
-		resolved = entity.UniqueTargets(idx, rel, resolved)
-		if len(fromEnvelope) > 0 {
-			slugs := make([]string, 0, len(fromEnvelope))
-			for _, node := range minted.ids {
-				if node != nil && fromEnvelope[*node] {
-					slugs = append(slugs, node.Slug) // entry order, as add stores them
-				}
-			}
-			linked.Set(predicate, slugs)
-			if !rel.Many && len(resolved)+len(fromEnvelope) > 1 && len(resolved) <= 1 {
-				fail(predicate, "single-valued relation has multiple values") // FieldFindings' wording
-			}
-		}
+		resolved = entity.UniqueTargets(c.added, rel, resolved)
 		switch {
 		case len(resolved) == 0:
 			// Nothing resolved: the record would carry no edge here, which the
@@ -294,36 +262,34 @@ func conformEntity(
 		}
 	}
 
-	er.Errors = append(er.Errors, integrity.FieldFindings(rtype, meta, idx, false)...)
+	er.Errors = append(er.Errors, integrity.FieldFindings(rtype, meta, c.added, false)...)
 
 	// The id add would write under, with every refusal it raises before the
 	// write — the one place a missing required field does block capture (a
-	// type's slug source), so it is an error here, not a gap. Across the
-	// envelope one (type, slug) is minted once: the write path refuses the
-	// second as slug_taken, and here the finding names the entry that got
-	// there first.
-	var mintedNode *index.Node
-	if slug, err := entity.PlanSlug(rtype, withEnvelopeTargets(meta, linked, rtype), idx); err != nil {
+	// type's slug source), so it is an error here, not a gap. A refusal an
+	// earlier entry causes names that entry.
+	slug, path, err := entity.PlanSlug(rtype, meta, c.workspace)
+	node := index.Node{Type: ent.Type, Slug: slug}
+	mints := false
+	if err != nil {
 		fail("id", reasonOf(err))
 	} else {
-		node := index.Node{Type: ent.Type, Slug: slug}
 		er.ID = node.ID()
-		if j, dup := minted.first[node]; dup {
+		if j, dup := c.entry[node]; dup {
 			fail("id", fmt.Sprintf("envelope entry #%d mints %s as well; name one of them differently", j, node.ID()))
-		} else if j, owner, taken := minted.aliasOwner(slug); taken {
-			fail("id", fmt.Sprintf("%s (envelope entry #%d)", errs.AliasTaken(slug, owner.ID(), errs.Minted).Message, j))
+		} else if owners := c.added.AliasOwners(slug); len(owners) > 0 {
+			fail("id", fmt.Sprintf("%s (envelope entry #%d)",
+				errs.AliasTaken(slug, owners[0].ID(), errs.Extracted).Message, c.entry[owners[0]]))
 		} else {
-			minted.first[node] = i
-			mintedNode = &node
+			mints = true
 		}
 	}
-	minted.add(mintedNode, aliasesOf(meta))
 
 	// The body against the type's template, as validate judges the written
 	// file. No body means add seeds the scaffold, which passes by construction.
 	if ent.Body != nil && rtype.ReadsTemplate() && rtype.TemplateName() != "" {
 		stem := rtype.TemplateName()
-		tpl, err := templates.load(stem, rtype)
+		tpl, err := c.templates.load(stem, rtype)
 		switch {
 		case err != nil:
 			fail("template", reasonOf(err))
@@ -338,106 +304,49 @@ func conformEntity(
 	// required attribute add does not supply, or a required relation, empty.
 	for _, name := range rtype.Attributes.Keys() {
 		attr, _ := rtype.Attributes.Get(name)
-		if attr.Required && !supplied[name] && !values.Present(metaGet(meta, name)) {
+		if attr.Required && !c.supplied[name] && !values.Present(metaGet(meta, name)) {
 			er.Gaps = append(er.Gaps, name)
 		}
 	}
 	for _, predicate := range rtype.Relations.Keys() {
 		rel, _ := rtype.Relations.Get(predicate)
-		if _, viaEnvelope := linked.Get(predicate); rel.Required && !viaEnvelope && !values.Present(metaGet(meta, predicate)) {
+		if rel.Required && !values.Present(metaGet(meta, predicate)) {
 			er.Gaps = append(er.Gaps, predicate)
 		}
 	}
 	er.OK = len(er.Errors) == 0 && len(er.Unresolved) == 0
-	return er
+	if mints {
+		c.entry[node] = i
+		c.minted.Add(node, meta, path)
+		if er.OK {
+			c.added.Add(node, meta, path)
+		}
+	}
+	return er, meta
 }
 
-// names is the earliest entry whose would-be id the target spells — as a
-// bare slug or a qualified id, case-folded the way lookup folds — among the
-// types rel accepts. A later entry naming an earlier one is the only
-// self-reference that can resolve once the adds run in envelope order.
-func (m *mintedIDs) names(rel *schema.ResolvedRelation, target string) (int, index.Node, bool) {
-	typeName, slug := "", target
-	if before, after, qualified := strings.Cut(target, "/"); qualified {
-		typeName, slug = before, after
+// resolve is the value add would store for target, or the reason it refuses
+// it. A target only an entry that does not conform answers to names that
+// entry, since fixing it resolves the target.
+func (c *conformer) resolve(rel *schema.ResolvedRelation, predicate, target string) (value, reason string) {
+	if strings.Contains(target, ",") {
+		return "", "`khub add` splits a relation value on commas; name the target by its id"
 	}
-	want := index.Casefold(slug)
-	for j, node := range m.ids {
-		if node == nil {
-			continue
-		}
-		if typeName != "" && index.Casefold(typeName) != index.Casefold(node.Type) {
-			continue
-		}
-		if rel.Kind != schema.KindAny && !slices.Contains(rel.Targets, node.Type) {
-			continue
-		}
-		if index.Casefold(node.Slug) == want {
-			return j, *node, true
+	value, err := entity.ResolveWriteValue(c.added, rel, predicate, target)
+	if err == nil {
+		return value, ""
+	}
+	reason = reasonOf(err)
+	if named, merr := entity.ResolveWriteValue(c.minted, rel, predicate, target); merr == nil {
+		for node := range c.minted.ResolveTarget(rel, named) { // one node: two are ambiguous
+			reason = fmt.Sprintf("%s; envelope entry #%d mints %s, which does not conform", reason, c.entry[node], node.ID())
 		}
 	}
-	// Lookup falls back to aliases once every slug misses; so does this.
-	alias := index.Casefold(target)
-	for j, node := range m.ids {
-		if node == nil || (rel.Kind != schema.KindAny && !slices.Contains(rel.Targets, node.Type)) {
-			continue
-		}
-		if slices.Contains(m.aliases[j], alias) {
-			return j, *node, true
-		}
-	}
-	return 0, index.Node{}, false
+	return "", reason
 }
 
-// aliasesOf is the record's aliases case-folded, the way lookup folds them.
-func aliasesOf(meta *omap.Map) []string {
-	var out []string
-	switch v := metaGet(meta, "aliases").(type) {
-	case string:
-		out = append(out, index.Casefold(v))
-	case []any:
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				out = append(out, index.Casefold(s))
-			}
-		}
-	}
-	return out
-}
-
-// withEnvelopeTargets is meta with the relations earlier entries satisfy
-// filled in, as the record add writes would hold them, so a path template
-// that names such a relation can place the entity. meta itself keeps only
-// workspace targets, for FieldFindings.
-func withEnvelopeTargets(meta, linked *omap.Map, rtype *schema.ResolvedType) *omap.Map {
-	if linked.Len() == 0 {
-		return meta
-	}
-	out := omap.New()
-	for _, key := range meta.Keys() {
-		v, _ := meta.Get(key)
-		out.Set(key, v)
-	}
-	for _, predicate := range linked.Keys() {
-		v, _ := linked.Get(predicate)
-		var slugs []string
-		switch held := metaGet(meta, predicate).(type) { // workspace targets, stored first
-		case string:
-			slugs = append(slugs, held)
-		case []any:
-			for _, s := range held {
-				slugs = append(slugs, s.(string))
-			}
-		}
-		slugs = append(slugs, v.([]string)...)
-		if rel, _ := rtype.Relations.Get(predicate); !rel.Many && len(slugs) == 1 {
-			out.Set(predicate, slugs[0])
-		} else {
-			out.Set(predicate, toAnyList(slugs))
-		}
-	}
-	return out
-}
+// fieldName is an option's name as a field spells it.
+func fieldName(option string) string { return strings.ReplaceAll(option, "-", "_") }
 
 // templateCache loads each type's template once per conform run, keeping the
 // load error so every entity of a broken type reports it.

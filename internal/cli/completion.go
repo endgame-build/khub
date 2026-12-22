@@ -100,8 +100,6 @@ var formatValues = map[string][]string{
 	"khub query":  {"text", "json", "ids"},
 	"khub search": {"text", "json", "ids"},
 	"khub impact": {"tree", "json"},
-
-	"khub schema scaffold": {"text", "markdown", "json"},
 }
 
 var defaultFormatValues = []string{"text", "json"}

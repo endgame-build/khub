@@ -147,7 +147,7 @@ var readCalls = map[string][][]string{
 	"schema diff":  {{"schema", "diff"}, {"schema", "diff", "--format", "json"}},
 	"schema scaffold": {
 		{"schema", "scaffold"}, {"schema", "scaffold", "--format", "json"},
-		{"schema", "scaffold", "--type", "component", "--type", "adr", "--format", "markdown"},
+		{"schema", "scaffold", "--type", "component", "--type", "adr", "--format", "text"},
 	},
 	// conform writes nothing and takes no lock; the envelope is a file the
 	// workspace holds outside every layout. Its entries exercise every verdict

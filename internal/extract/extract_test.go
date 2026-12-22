@@ -272,7 +272,7 @@ func conform(t *testing.T, root, doc string) *Report {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := Conform(root, env)
+	report, err := Conform(root, env, []string{"id", "by", "body", "body-file", "dry-run", "format"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,14 +372,14 @@ func TestConformMintsTheID(t *testing.T) {
 		id, reason string
 		gaps       string
 	}{
-		{"", "Type 'client' has no name or title to mint an id from; pass --name or --title, or name it with --id <slug>", "name"},
+		{"", "Type 'client' has no name or title to mint an id from; give the entry a name or a title", "name"},
 		{"", "Slug '" + strings.Repeat("x", 40) + "…' exceeds 100 characters", ""},
-		{"", "Slug 'con' in client is a reserved device name on Windows; pass --id <slug> to name this one differently", ""},
-		{"", "Slug 'initech' already exists in client; pass --id <slug> to name this one differently", ""},
+		{"", "Slug 'con' in client is a reserved device name on Windows; give the entry another name or title", ""},
+		{"", "Slug 'initech' already exists in client; give the entry another name or title", ""},
 		{"client/dup-two", "", ""},
 		{"client/dup-two", "envelope entry #4 mints client/dup-two as well; name one of them differently", ""},
-		{"", "Type 'client' has no name or title to mint an id from; pass --name or --title, or name it with --id <slug>", "name"},
-		{"", "'intc' is an alias of client/initech; pass --id <slug> to name this one differently", ""},
+		{"", "Type 'client' has no name or title to mint an id from; give the entry a name or a title", "name"},
+		{"", "'intc' is an alias of client/initech; give the entry another name or title", ""},
 	}
 	for i, w := range wants {
 		if e[i].ID != w.id || strings.Join(e[i].Gaps, ",") != w.gaps {
@@ -568,7 +568,7 @@ func TestConformMirrorsOKFBaseFields(t *testing.T) {
 		t.Errorf("status and a generated stamp: %+v", e[2])
 	}
 	if e[3].ID != "" || len(e[3].Errors) != 1 || e[3].Errors[0].Field != "id" ||
-		e[3].Errors[0].Reason != errs.NavigationSlug("index", "client", "index.md", errs.Minted).Message {
+		e[3].Errors[0].Reason != errs.NavigationSlug("index", "client", "index.md", errs.Extracted).Message {
 		t.Errorf("navigation slug: %+v", e[3])
 	}
 	tv := typeNamed(t, scaffold(t, root, "client"), "client")
@@ -627,7 +627,7 @@ func TestConformReadsEarlierEntriesAliases(t *testing.T) {
 	if !e[0].OK || !e[1].OK {
 		t.Errorf("a target through an earlier entry's alias: %+v / %+v", e[0], e[1])
 	}
-	want := errs.AliasTaken("pied", "client/hooli", errs.Minted).Message + " (envelope entry #0)"
+	want := errs.AliasTaken("pied", "client/hooli", errs.Extracted).Message + " (envelope entry #0)"
 	if e[2].OK || len(e[2].Errors) != 1 || e[2].Errors[0].Field != "id" || e[2].Errors[0].Reason != want {
 		t.Errorf("a slug an earlier entry holds as an alias: %+v", e[2])
 	}

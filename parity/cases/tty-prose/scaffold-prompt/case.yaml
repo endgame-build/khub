@@ -8,4 +8,4 @@ steps:
 - argv: ["add", "client", "--name", "Initech"]
 - argv: ["schema", "scaffold", "--type", "client", "--type", "project"]
 - argv: ["schema", "conform", "-"]
-  stdin: '{"entities": [{"type": "project", "fields": {"title": "PoV", "source": "pigeon"}, "relations": {"client": "initech", "owner": "nobody"}}, {"type": "client", "fields": {"name": "Globex"}}]}'
+  stdin: '{"entities": [{"type": "project", "fields": {"title": "PoV", "source": "pigeon"}, "relations": {"client": "initech", "owner": "nobody"}}, {"type": "client", "fields": {"name": "Globex", "segment": "retail"}}]}'
