@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/mcpserve"
 	"github.com/endgame-build/khub/internal/omap"
@@ -94,7 +95,7 @@ func mcpToolFor(cmd *cobra.Command, path []string, spec mcpSpec) mcpTool {
 			return
 		}
 		t.args = append(t.args, mcpArg{
-			name:  fieldKey(f.Name),
+			name:  entity.FieldKey(f.Name),
 			kind:  mcpFlag,
 			flag:  f,
 			list:  f.Value.Type() == "stringArray",

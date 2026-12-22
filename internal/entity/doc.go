@@ -129,19 +129,9 @@ func mutateCollection(
 	root string, rtype *schema.ResolvedType, out sink, mutate func(rows *omap.Map) (bool, error),
 ) (bool, error) {
 	path := collectionFile(root, rtype)
-	text, readErr := canon.ReadTextIn(root, path)
-	switch {
-	case readErr == nil:
-	case errors.Is(readErr, fs.ErrNotExist):
-		text = "" // a missing collection file is zero rows
-	default:
-		return false, readErr
-	}
-	rows, loadErr := canon.LoadCollection(text, rtype.Storage.Fmt)
-	if loadErr != nil {
-		return false, errs.New("malformed_entity", fmt.Sprintf(
-			"Refusing to write %s: cannot round-trip it (%s)",
-			filepath.Base(path), loadErr.Error()))
+	text, rows, err := readCollection(root, rtype)
+	if err != nil {
+		return false, err
 	}
 	write, err := mutate(rows)
 	if err != nil {
@@ -163,6 +153,22 @@ func mutateCollection(
 		return false, err
 	}
 	return dumped != text, out.publish(root, path, []byte(dumped), false)
+}
+
+// readCollection is the collection file's text and rows as a write reads them;
+// a missing file is zero rows, one khub cannot round-trip refuses.
+func readCollection(root string, rtype *schema.ResolvedType) (string, *omap.Map, error) {
+	path := collectionFile(root, rtype)
+	text, err := canon.ReadTextIn(root, path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", nil, err
+	}
+	rows, err := canon.LoadCollection(text, rtype.Storage.Fmt)
+	if err != nil {
+		return "", nil, errs.New("malformed_entity", fmt.Sprintf(
+			"Refusing to write %s: cannot round-trip it (%s)", filepath.Base(path), err.Error()))
+	}
+	return text, rows, nil
 }
 
 // writeNew writes a brand-new entity file exclusively (O_EXCL): fs.ErrExist if

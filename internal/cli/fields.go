@@ -8,6 +8,7 @@ package cli
 import (
 	"strings"
 
+	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
@@ -27,7 +28,7 @@ func ParseFields(args []string) (*omap.Map, error) {
 		if strings.HasPrefix(token, "--") {
 			key = token[2:]
 			if eq := strings.IndexByte(key, '='); eq >= 0 {
-				out.Set(fieldKey(key[:eq]), key[eq+1:])
+				out.Set(entity.FieldKey(key[:eq]), key[eq+1:])
 				i++
 				continue
 			}
@@ -35,12 +36,8 @@ func ParseFields(args []string) (*omap.Map, error) {
 		if i+1 >= len(args) {
 			return nil, &errs.Usage{Message: "Field '" + key + "' has no value"}
 		}
-		out.Set(fieldKey(key), args[i+1])
+		out.Set(entity.FieldKey(key), args[i+1])
 		i += 2
 	}
 	return out, nil
 }
-
-// fieldKey is Python's key.replace("-", "_"): CLI dashes become schema
-// underscores, in the key only.
-func fieldKey(key string) string { return strings.ReplaceAll(key, "-", "_") }

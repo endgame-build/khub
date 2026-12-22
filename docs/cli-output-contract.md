@@ -23,6 +23,7 @@ Exceptions, each of which the caller opts into or which is a human command:
 | The entity's file bytes, or its row | `get <id> --format raw` |
 | The review prompt | `review --format text`, given explicitly. Without the flag a pipe gets the JSON read; `review --record --format text` on a pipe is still JSON |
 | A text tree | `impact --format tree` |
+| A Markdown prompt | `schema scaffold --format text`, on any stream |
 | Prose | the operator commands `reindex`, `viz`, `backfill` and `wire`, which take no `--format`. A refusal from one of them is still the JSON envelope on a pipe. `serve` runs only on a terminal; on a pipe it prints only the `serve_needs_tty` refusal |
 | JSON-RPC messages | `mcp`, whose stdout is the [MCP protocol](cli.md#mcp-server). Its own refusals are prose on stderr |
 | A shell script | `completion <shell>`, which takes no `--format`. The hidden `__complete` it calls at TAB time prints cobra's line protocol (candidates, then `:<directive>`) |
@@ -92,7 +93,7 @@ stderr as a log.
 | Code | Meaning | What the caller does next |
 |---|---|---|
 | `0` | Success. For `validate` and `check`, the gate passed, perhaps with gaps that never fail it. | Continue. |
-| `1` | A gate ran and failed (`validate`, `check`, `reindex --check`, `doctor`). The workspace is wrong, not the call. stdout holds the full report (for `reindex --check`, the diff). `doctor` reports a missing workspace this way too, as a failed `workspace` check with the code `no_workspace`, where every other command refuses it with exit 2. | Fix what the report names, then run the gate again. |
+| `1` | A gate ran and failed (`validate`, `check`, `reindex --check`, `doctor`, `schema conform`). The workspace is wrong, not the call; for `schema conform`, the envelope it judged is. stdout holds the full report (for `reindex --check`, the diff). `doctor` reports a missing workspace this way too, as a failed `workspace` check with the code `no_workspace`, where every other command refuses it with exit 2. | Fix what the report names, then run the gate again. |
 | `2` | Refused: a usage error, a call the schema forbids, a workspace or schema that cannot be read, or an OS error. Nothing was written. | Correct the call or the configuration and retry. In JSON mode, `error.code` says which. |
 
 A broken schema is already exit 2, before any entity is examined. So a CI job

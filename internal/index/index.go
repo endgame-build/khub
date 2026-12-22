@@ -562,9 +562,26 @@ func Filter(idx *Index, drop map[Node]bool) *Index {
 	return filtered(idx, drop)
 }
 
-// Copy returns a fresh view of idx a caller may add nodes to without
+// Copy returns a fresh view of idx a caller may Add nodes to without
 // touching idx. The entities' frontmatter maps are shared, not copied.
 func Copy(idx *Index) *Index { return filtered(idx, nil) }
+
+// Add puts n into idx after every scanned node, with meta as its frontmatter
+// and path as its workspace-relative file, "" for one that has none of its
+// own. The lookups idx builds on first use are built again.
+func (idx *Index) Add(n Node, meta *omap.Map, path string) {
+	idx.Nodes[n] = true
+	idx.Order = append(idx.Order, n)
+	if idx.TypesBySlug[n.Slug] == nil {
+		idx.TypesBySlug[n.Slug] = map[string]bool{}
+	}
+	idx.TypesBySlug[n.Slug][n.Type] = true
+	idx.Meta[n] = meta
+	if path != "" {
+		idx.Paths[n] = path
+	}
+	idx.pathOnce, idx.foldOnce, idx.aliasOnce = sync.Once{}, sync.Once{}, sync.Once{}
+}
 
 func filtered(idx *Index, drop map[Node]bool) *Index {
 	out := &Index{

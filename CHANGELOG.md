@@ -7,8 +7,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 ### Added
 
 - **`khub mcp`, a read-only MCP server over stdin and stdout.** It is for a host
-  that has no shell, such as the Claude Desktop chat. Each read command is one
-  tool (`khub_query`, `khub_get`, `khub_check` and 17 more), generated from the
+  that has no shell, such as the Claude Desktop chat. 20 read commands are
+  tools (`khub_query`, `khub_get`, `khub_check` and 17 more), generated from the
   command tree and the workspace's schema. A call runs khub and returns the
   command's JSON. No tool writes, and the server opens no socket. At most 8 calls
   run at once. A message over 128 KiB and an answer over 1 MiB are refused. It
@@ -16,6 +16,31 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   [MCP server](docs/cli.md#mcp-server).
 - Error codes `mcp_needs_pipe`, `unknown_argument`, `invalid_argument` and
   `answer_too_large`, all from `khub mcp`.
+- **Extraction scaffold and conformance.** `khub schema scaffold [--type <t>]`
+  emits the resolved schema as the contract an extractor outside khub fills in
+  — every type's fields with kind, enum, pattern and required flag, the rule
+  for each item of a list, its stored relations with targets, cardinality and
+  `path_refs`, the body sections its template expects with their rules, and the
+  envelope to return — as JSON, or as a Markdown prompt (the default on a TTY,
+  `--format text` on a pipe). `khub schema conform <file|->` scores the
+  extractor's envelope against the schema and the live workspace without
+  writing: the same field verdicts `validate` gives, the id `add` would mint
+  with every refusal it raises before writing (no slug source, a taken or
+  reserved slug, an existing singleton, a duplicate inside the envelope),
+  relation targets resolved by slug then alias among the workspace and the
+  earlier conformant entries, with the unresolved and the ambiguous ones
+  reported rather than guessed, the body against the template, and any name or
+  value `add` would read differently, such as a field spelled with a `-` or a
+  list item holding a comma. The required fields the record would leave empty
+  (`gaps`) and the keys the type does not declare (`undeclared`) are listed and
+  never fail the gate. `status` and `author` are not the extractor's to fill:
+  every ingested entry is added as a draft with `--author` naming the source.
+  Exit 1 when an entity does not conform (an undeclared type is that entity's
+  error), 2 for an unreadable envelope (`invalid_envelope`). The pipeline is in
+  `docs/ingestion.md`; the khub skill (plugin 0.1.15) routes a
+  document-to-entities ask through it. The alignment ladder and the conflict
+  policy stay design notes (`docs/ingestion-alignment.md`,
+  `docs/ingestion-conflicts.md`).
 
 ### Changed
 

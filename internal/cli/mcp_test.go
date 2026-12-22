@@ -31,11 +31,11 @@ import (
 	"github.com/endgame-build/khub/internal/schema"
 )
 
-// notMcpTools are the commands `khub mcp` leaves out: the ones that write, and
-// the operator commands a person runs. doctor is both, since on Windows it
-// writes a probe file.
+// notMcpTools are the commands `khub mcp` leaves out: the ones that write, the
+// operator commands a person runs, and the two halves of an extraction, which
+// passes its result as a file. doctor writes a probe file on Windows.
 var notMcpTools = []string{
-	"init", "upgrade", "add", "edit", "link", "unlink", "remove", "verify", "import", "schema snapshot",
+	"init", "upgrade", "add", "edit", "link", "unlink", "remove", "verify", "import", "schema snapshot", "schema scaffold", "schema conform",
 	"reindex", "export", "viz", "serve", "mcp", "doctor", "backfill", "wire", "completion",
 }
 

@@ -10,7 +10,10 @@
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")" && pwd)
-WORK=${1:-/tmp/khub-smoke}
+# A run given no workdir takes one of its own, so two runs never share a folder.
+# It goes when every case passed and stays to look at when one failed.
+WORK=${1:-$(mktemp -d "${TMPDIR:-/tmp}/khub-smoke.XXXXXX")} || exit 1
+[ $# -gt 0 ] || trap '[ $? -ne 0 ] || { cd / && rm -rf "$WORK"; }' EXIT
 KHUB="${KHUB:-$REPO/khub}"   # the built binary; override to smoke another build
 # Dated ids (adr) carry the mint day; pin the clock so the ids below are
 # stable — the same seam the parity recorder uses.
@@ -345,4 +348,5 @@ for spec in repo:repos.jsonl vendor:vendors.yaml account:accounts.json; do
   rm -rf "$RACE"
 done
 printf '\n\033[1m%s cases, %s failed\033[0m\n' "$CASES" "$FAILED"
+[ "$FAILED" = 0 ] || printf 'workspaces kept in %s\n' "$WORK"
 exit $((FAILED > 0))
