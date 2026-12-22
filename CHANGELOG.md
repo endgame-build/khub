@@ -12,7 +12,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   Initech, with five graph findings planted for `check` (one each in
   `incomplete`, `orphans`, `dangling`, `strays` and `cycles`). The target must
   be new or empty (`sample_needs_empty_target`, even with `--force`), and a
-  preset without a sample refuses with `no_sample`.
+  preset without a sample refuses with `no_sample`. `khub init --help` names
+  the presets that have one.
 
 ## [0.38.1] — 2026-12-22
 

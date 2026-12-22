@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -99,7 +100,8 @@ const generatedIgnore = ".khub/generated/"
 // unknown preset, preset mismatch against an existing workspace, non-empty
 // target without Force. On failure
 // the .khub/ it created and the singletons it minted are removed; directories
-// and the .gitignore line may remain (harmless, idempotent on retry).
+// and the .gitignore line may remain (harmless, idempotent on retry), except
+// under Sample, which takes only an empty target and so must leave one.
 func Init(preset, path string, opt InitOptions) (*InitResult, error) {
 	if err := fsio.RefuseSyncedFolder(path); err != nil {
 		return nil, err
@@ -217,6 +219,9 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 			_ = fsio.Remove(osPath(target), osPath(pyJoin(target, rel)), false)
 		}
 		cleanupInitFiles(osPath(target), osPath(khubDir), writtenKhub, createdKhub)
+		if opt.Sample {
+			emptySampleTarget(target)
+		}
 		return nil, err
 	}
 
@@ -249,6 +254,34 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 	}, nil
 }
 
+// emptySampleTarget takes back the directories and the .gitignore a failed
+// --sample run made. The target was empty, or held a fresh .git alone, so they
+// are this run's. A directory another writer put a file in stays.
+func emptySampleTarget(target string) {
+	root := osPath(target)
+	ignore := osPath(pyJoin(target, ".gitignore"))
+	if b, err := fsio.ReadFile(root, ignore); err == nil && string(b) == generatedIgnore+"\n" {
+		_ = fsio.Remove(root, ignore, false)
+	}
+	var dirs []string
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil || !d.IsDir() || p == root:
+			return nil
+		case d.Name() == ".git":
+			return fs.SkipDir
+		}
+		dirs = append(dirs, p)
+		return nil
+	})
+	for _, d := range slices.Backward(dirs) { // a directory follows its parent
+		_ = fsio.Remove(root, d, false)
+	}
+}
+
+// writeSample writes one sample file. A test makes it fail part way.
+var writeSample = fsio.WriteNewIn
+
 // copySample writes the preset's sample files into target after the scaffold,
 // each presets.SampleDate replaced by the init date, so the sample never starts
 // out stale. Each file written is appended to created, as a slash path relative
@@ -270,7 +303,7 @@ func copySample(target, preset string, created *[]string) error {
 			return err
 		}
 		text = strings.ReplaceAll(text, presets.SampleDate, today)
-		if err := fsio.WriteNewIn(osPath(target), osPath(dest), []byte(text)); err != nil {
+		if err := writeSample(osPath(target), osPath(dest), []byte(text)); err != nil {
 			return err
 		}
 		*created = append(*created, rel)

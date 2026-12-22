@@ -18,6 +18,7 @@ import (
 
 	"github.com/endgame-build/khub/internal/install"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/presets"
 	"github.com/endgame-build/khub/internal/reindex"
 	"github.com/endgame-build/khub/internal/wire"
 	"github.com/endgame-build/khub/internal/workspace"
@@ -162,7 +163,8 @@ func registerInit(root *cobra.Command) {
 	cmd.Flags().BoolVar(&force, "force", false, "Scaffold into a non-empty target.")
 	cmd.Flags().BoolVar(&noWire, "no-wire", false, "Skip wiring the schema into the agent files.")
 	cmd.Flags().BoolVar(&sample, "sample", false,
-		"Also write a built-in preset's sample entities, with findings planted for khub check.")
+		"Also write the preset's sample entities, with findings planted for khub check. "+
+			"Presets with a sample: "+strings.Join(presets.WithSample(), ", ")+".")
 	cmd.Flags().StringVar(&format, "format", "text",
 		"text confirmation (default); json emits resolved provenance.")
 	root.AddCommand(cmd)

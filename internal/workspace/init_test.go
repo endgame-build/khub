@@ -976,6 +976,58 @@ func TestSampleIntoAFreshRepository(t *testing.T) {
 	}
 }
 
+// A copy that fails part way takes back everything it made and leaves what was
+// there, so a second run finds the empty target --sample needs.
+func TestAFailedSampleLeavesNothing(t *testing.T) {
+	files, err := presets.SampleFiles("firm-ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := writeSample
+	t.Cleanup(func() { writeSample = write })
+	for _, repository := range []bool{false, true} {
+		ws := t.TempDir()
+		if repository {
+			writeFile(t, filepath.Join(ws, ".git", "HEAD"), "ref: refs/heads/main\n")
+			if err := os.MkdirAll(filepath.Join(ws, ".git", "refs", "tags"), 0o777); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wrote := 0
+		writeSample = func(root, path string, data []byte) error {
+			if wrote == len(files)-1 {
+				return errors.New("disk full")
+			}
+			wrote++
+			return write(root, path, data)
+		}
+		opt := InitOptions{Sample: true, Force: repository}
+		if _, err := Init("firm-ops", ws, opt); err == nil || err.Error() != "disk full" {
+			t.Fatalf("Init = %v", err)
+		}
+		if wrote != len(files)-1 {
+			t.Fatalf("%d files written before the failure, want %d", wrote, len(files)-1)
+		}
+		entries, err := os.ReadDir(ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if !repository || e.Name() != ".git" {
+				t.Errorf("left behind: %s", e.Name())
+			}
+		}
+		if repository && (!exists(filepath.Join(ws, ".git", "HEAD")) || !exists(filepath.Join(ws, ".git", "refs", "tags"))) {
+			t.Error("the repository lost a file or an empty directory")
+		}
+
+		writeSample = write
+		if res := mustInit(t, "firm-ops", ws, opt); len(res.SampleCreated) != len(files) {
+			t.Errorf("the second run wrote %v", res.SampleCreated)
+		}
+	}
+}
+
 func TestNoSampleWithoutTheFlag(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "ws")
 	res := mustInit(t, "firm-ops", ws, InitOptions{})
