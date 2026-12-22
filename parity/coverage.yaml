@@ -302,6 +302,7 @@ error_codes:
 - invalid_snapshot
 - invalid_verdict
 - lens_not_applicable
+- location_conflict
 - locked_removed
 - locks_unreadable
 - lookup_error

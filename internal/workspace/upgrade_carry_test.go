@@ -13,15 +13,15 @@ import (
 
 // carryEdits keeps a key the shipped file lacks at any version, keeps a
 // changed value only at the same version, and never carries a type the
-// shipped ontology dropped.
+// shipped ontology dropped. A location is not its business.
 func TestCarryEditsRule(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "storage.yaml")
-	ws := "storage:\n  note: {layout: file, path: notes, format: yaml, id_prefix: nt}\n  gone: {layout: file, path: gone}\n"
+	ws := "storage:\n  note: {layout: file, path: moved, id_date: true, id_prefix: nt}\n  gone: {layout: file, path: gone}\n"
 	if err := os.WriteFile(path, []byte(ws), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	shippedDoc, err := canon.LoadDoc("storage:\n  note: {layout: file, path: notes, format: md}\n")
+	shippedDoc, err := canon.LoadDoc("storage:\n  note: {layout: file, path: notes, id_date: false}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,17 +42,17 @@ func TestCarryEditsRule(t *testing.T) {
 	if got := keys(carried); !slices.Equal(got, []string{"note.id_prefix"}) {
 		t.Errorf("across versions carried %v, want only the added key", got)
 	}
-	note, _ := mapIn(doc, "storage")
-	nv, _ := note.Get("note")
-	if f, _ := nv.(*omap.Map).Get("format"); f != "md" {
-		t.Errorf("across versions format = %v, want the shipped md", f)
+	storage, _ := mapIn(doc, "storage")
+	note, _ := mapIn(storage, "note")
+	if v, _ := note.Get("id_date"); v != false {
+		t.Errorf("across versions id_date = %v, want the shipped false", v)
 	}
 
 	_, carried, err = carryEdits(dir, path, "storage", shipped, declared, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := keys(carried); !slices.Equal(got, []string{"note.format", "note.id_prefix"}) {
+	if got := keys(carried); !slices.Equal(got, []string{"note.id_date", "note.id_prefix"}) {
 		t.Errorf("at the same version carried %v", got)
 	}
 }

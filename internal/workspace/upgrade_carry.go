@@ -30,8 +30,10 @@ type Carried struct {
 // both carry with different values is kept only at the same preset version,
 // where the shipped file has not moved and any difference is an edit. Across
 // versions the shipped value wins and the edit stays in the .bak, because
-// khub cannot tell an edit from the previous default. Only types the shipped
-// ontology declares are carried: ontology.yaml itself is replaced.
+// khub cannot tell an edit from the previous default. A type's location is
+// settled before this (settleLocations), so shipped already carries it. Only
+// types the shipped ontology declares are carried: ontology.yaml itself is
+// replaced.
 // allow, when set, limits what is carried to the keys it accepts.
 func carryEdits(target, path, top string, shipped *omap.Map, declared map[string]bool, sameVersion bool, allow func(Carried) bool) (*omap.Map, []Carried, error) {
 	raw, err := fsio.ReadFile(osPath(target), osPath(path))
@@ -78,6 +80,9 @@ func carryEdits(target, path, top string, shipped *omap.Map, declared map[string
 			}
 		}
 		for _, k := range ct.Keys() {
+			if top == "storage" && slices.Contains(locationKeys, k) {
+				continue
+			}
 			v, _ := ct.Get(k)
 			was, shippedHas := out.Get(k)
 			if shippedHas && (!sameVersion || canon.EqualValues(was, v)) {
@@ -89,11 +94,6 @@ func carryEdits(target, path, top string, shipped *omap.Map, declared map[string
 			}
 			out.Set(k, v)
 			carried = append(carried, c)
-		}
-		// A type the workspace moved out of md reads no body template, and the
-		// resolver refuses the key there. The shipped key comes back with md.
-		if _, own := ct.Get("template"); top == "storage" && !own && !readsTemplate(out) {
-			out.Delete("template")
 		}
 		merged.Set(t, out)
 	}
@@ -107,13 +107,6 @@ func carryEdits(target, path, top string, shipped *omap.Map, declared map[string
 	}
 	result.Set(top, merged)
 	return result, carried, nil
-}
-
-// readsTemplate reports whether a storage entry describes md files.
-func readsTemplate(entry *omap.Map) bool {
-	layout, _ := entry.Get("layout")
-	format, has := entry.Get("format")
-	return layout != schema.LayoutCollection && (!has || format == "md")
 }
 
 // mapIn is doc[key] when both are mappings.
@@ -137,18 +130,22 @@ type Dropped struct {
 }
 
 // settleCarried builds the policy and storage documents upgrade writes,
-// carrying the workspace's keys (carryEdits). A carried key never blocks the
-// upgrade: when the result does not resolve, the keys are kept one at a time,
+// carrying the workspace's locations (settleLocations) and keys (carryEdits). A
+// key that is no part of a location never blocks the upgrade: when the result does not resolve, the keys are kept one at a time,
 // in order, while the schema still resolves, and the rest are dropped with
 // the resolver's reason. Nothing is written here.
 func settleCarried(target, khubDir string, merged *flattened, declared map[string]bool, sameVersion bool) (map[string]*omap.Map, []Carried, []Dropped, error) {
+	storage, located, unplaced, err := settleLocations(target, khubDir, merged, declared)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	build := func(allow func(Carried) bool) (map[string]*omap.Map, []Carried, error) {
 		docs := map[string]*omap.Map{}
 		var carried []Carried
 		for _, layer := range []struct {
 			file string
 			doc  *omap.Map
-		}{{"policy.yaml", merged.Policy}, {"storage.yaml", merged.Storage}} {
+		}{{"policy.yaml", merged.Policy}, {"storage.yaml", storage}} {
 			top := strings.TrimSuffix(layer.file, ".yaml")
 			doc, keys, err := carryEdits(target, pyJoin(khubDir, layer.file), top, layer.doc, declared, sameVersion, allow)
 			if err != nil {
@@ -160,48 +157,53 @@ func settleCarried(target, khubDir string, merged *flattened, declared map[strin
 		return docs, carried, nil
 	}
 	docs, all, err := build(nil)
-	if err != nil || len(all) == 0 || resolves(merged.Ontology, docs) == nil {
-		return docs, all, nil, err
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(all) == 0 {
+		return docs, located, unplaced, nil
+	}
+	if _, rerr := resolveDocs(merged.Ontology, docs); rerr == nil {
+		return docs, append(located, all...), unplaced, nil
 	}
 	var kept []Carried
-	var dropped []Dropped
+	dropped := unplaced
 	for _, c := range all {
 		trial := append(slices.Clone(kept), c)
 		docs, _, err := build(func(x Carried) bool { return slices.Contains(trial, x) })
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if rerr := resolves(merged.Ontology, docs); rerr != nil {
+		if _, rerr := resolveDocs(merged.Ontology, docs); rerr != nil {
 			dropped = append(dropped, Dropped{c.File, c.Type, c.Key, rerr.Error()})
 			continue
 		}
 		kept = trial
 	}
 	docs, kept, err = build(func(x Carried) bool { return slices.Contains(kept, x) })
-	return docs, kept, dropped, err
+	return docs, append(located, kept...), dropped, err
 }
 
-// resolves reports whether the shipped ontology and these policy and storage
-// documents load as a schema, by laying them out in a scratch workspace.
-func resolves(ontology *omap.Map, docs map[string]*omap.Map) error {
+// resolveDocs loads the shipped ontology with these policy and storage
+// documents, laid out in a scratch workspace.
+func resolveDocs(ontology *omap.Map, docs map[string]*omap.Map) (*schema.ResolvedSchema, error) {
 	dir, err := os.MkdirTemp("", "khub-carry-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.RemoveAll(dir)
 	khub := filepath.Join(dir, ".khub")
 	if err := os.MkdirAll(khub, 0o755); err != nil {
-		return err
+		return nil, err
 	}
 	for name, doc := range map[string]*omap.Map{"ontology.yaml": ontology, "policy.yaml": docs["policy.yaml"], "storage.yaml": docs["storage.yaml"]} {
 		text, err := canon.DumpWide(doc)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := os.WriteFile(filepath.Join(khub, name), []byte(text), 0o644); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	_, err = introspect.LoadSchemaAnyVocabulary(dir)
-	return err
+	return introspect.LoadSchemaAnyVocabulary(dir)
 }

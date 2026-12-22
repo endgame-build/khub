@@ -1,0 +1,11 @@
+replaced .khub/storage.yaml
+  your edits are in .khub/storage.yaml.bak — khub replaced a file you had changed
+kept .khub/storage.yaml prd.path from your workspace
+kept .khub/storage.yaml repo.layout from your workspace
+kept .khub/storage.yaml repo.format from your workspace
+kept .khub/storage.yaml repo.path from your workspace
+prd stays at knowledge/product.md (singleton/md); the preset ships knowledge/prd.md (singleton/md)
+  to follow the preset, move the files and edit storage.prd by hand
+repo stays at knowledge/repos.jsonl (collection/jsonl); the preset ships knowledge/repos (file/md)
+  to follow the preset: khub layout migrate repo --layout file --to-format md --path knowledge/repos
+index.md updated

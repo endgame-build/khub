@@ -49,11 +49,7 @@ import (
 // Storage is one type's storage config as the plan reports it. Path is the
 // workspace-relative directory or file (a templated type lists its templates,
 // joined by ", ").
-type Storage struct {
-	Layout string
-	Format string
-	Path   string
-}
+type Storage = workspace.Location
 
 // Target is what the caller asked for. An empty Layout or Format keeps the
 // type's current value; an empty Path derives the destination from the
@@ -175,9 +171,7 @@ func Show(root string) ([]Row, error) {
 }
 
 // describe is the type's storage as the plan and the table report it.
-func describe(rtype *schema.ResolvedType) Storage {
-	return Storage{Layout: rtype.Storage.Layout, Format: rtype.Storage.Fmt, Path: rtype.StorageShape()}
-}
+func describe(rtype *schema.ResolvedType) Storage { return workspace.LocationOf(rtype) }
 
 // Layouts and Formats are the values --layout and --to-format take, in the
 // order a refusal and TAB completion list them.

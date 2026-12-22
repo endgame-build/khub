@@ -309,6 +309,15 @@ func LockedRemoved(blocked, all []string) *Located {
 	}
 }
 
+// LocationConflict is `location_conflict`: the new schema cannot hold a type
+// where the workspace stores it, so upgrading would hide its entities. cause is
+// the resolver's message, which names the type and the path.
+func LocationConflict(cause string) *Located {
+	return New("location_conflict", "Upgrade would lose sight of entities, because the new schema cannot hold them "+
+		"where this workspace stores them. "+cause+". The upgrade was not applied; move the type with "+
+		"`khub layout migrate`, or keep this workspace's schema with `khub upgrade --no-schema`")
+}
+
 // LocksUnreadable is `locks_unreadable`: the current schema does not parse
 // and the file that failed mentions a lock, so upgrade cannot tell what the
 // new schema would remove. Replacing the file would drop exactly what the

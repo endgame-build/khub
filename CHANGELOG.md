@@ -35,12 +35,26 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   leaves `status` as it is. `storage.yaml` keeps
   every other byte: the type's entry is spliced in place, CRLF included.
   `khub layout` lists where every type lands.
+- **`khub upgrade` names every type the preset stores elsewhere.**
+  `locations_kept` gives the kept and the shipped location, and the
+  `khub layout migrate` command that follows the preset.
 - **Interrupting `khub upgrade` or `layout migrate --execute` puts everything
   back.** SIGINT and SIGTERM restore every file, report `interrupted` and exit
   130 or 143. `khub doctor` has a `journal` check that names the journal a kill
   or a power loss left, and how to settle it.
 - The Claude Code plugin (0.1.15) reads `khub layout migrate --execute` as a
   write, so the band refreshes after a migration.
+
+### Changed
+
+- **`khub upgrade` leaves every type where the workspace stores it.** A type's
+  `layout`, `format` and `path` are kept together at any preset version,
+  whether they came from a migration, a hand edit or an earlier preset. Before,
+  a new preset version put the shipped location back, and entities stored
+  elsewhere vanished from every read while `check` passed. A preset can still
+  ship a new location; an existing workspace follows it when the user runs the
+  command the upgrade prints. A location the new schema cannot hold refuses the
+  upgrade (`location_conflict`, exit 2) with nothing written.
 
 ## [0.38.1] — 2026-12-22
 

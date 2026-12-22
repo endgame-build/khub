@@ -1,0 +1,24 @@
+# A type stays where the workspace stores it when the preset version moves, and
+# upgrade names it under `locations_kept` with the shipped location and the
+# command that moves it there. Here repo became a collection and adr's path was
+# edited by hand, and the workspace sits a version behind. Query finds every
+# entity after the upgrade. The printed command then follows the preset for
+# repo, and the next upgrade names adr alone.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["add", "repo", "--title", "API", "--repo", "acme/api"]
+- argv: ["add", "repo", "--title", "Web", "--repo", "acme/web"]
+- argv: ["add", "adr", "--title", "Use files", "--decision", "accepted"]
+- argv: ["layout", "migrate", "repo", "--layout", "collection", "--to-format", "jsonl", "--execute"]
+- sh: |
+    sed 's|path: knowledge/decisions$|path: knowledge/choices|' .khub/storage.yaml > s.tmp && mv s.tmp .khub/storage.yaml
+    mv knowledge/decisions knowledge/choices
+    sed 's/^version: .*/version: 0.0.1/' .khub/config.yaml > c.tmp && mv c.tmp .khub/config.yaml
+- argv: ["upgrade", "--no-wire", "--dry-run", "--format", "json"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- argv: ["query", "--type", "repo", "--format", "json"]
+- argv: ["query", "--type", "adr", "--format", "json"]
+- argv: ["layout", "migrate", "repo", "--layout", "file", "--to-format", "md", "--path", "knowledge/repos", "--execute"]
+- argv: ["upgrade", "--no-wire", "--format", "json"]
+- argv: ["query", "--type", "repo", "--format", "json"]
+- argv: ["check", "--format", "json"]

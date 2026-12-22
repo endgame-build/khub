@@ -1,0 +1,1 @@
+{"error": {"code": "location_conflict", "message": "Upgrade would lose sight of entities, because the new schema cannot hold them where this workspace stores them. Storage paths for 'note' and 'memo' overlap: memos, memos. The upgrade was not applied; move the type with `khub layout migrate`, or keep this workspace's schema with `khub upgrade --no-schema`"}}
