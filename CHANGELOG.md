@@ -20,32 +20,42 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   read commands: `stale`, `expired`, and the window of `recent`. A past date
   given to `--at` implies it. (#34)
 
+## [0.38.1] — 2026-12-22
+
 ### Security
 
-- **Reading a workspace no longer runs a program that git configuration
-  names.** `khub recent`, `stale`, `backfill` and `serve` ask git for history,
-  and in a repository from someone else the config could make git run a program
-  of its choice. Every read now overrules those settings, fetches nothing, and
-  refuses a repository found inside another one's files (git 2.38 and later).
-  `khub verify --commit` refuses such a repository too. It still runs the hooks,
-  filters and signing program `git commit` runs. khub 0.38.0 and earlier
-  are affected.
+- **Upgrade if you run khub on a repository you got from someone else.** In
+  khub 0.38.0 and earlier, the git configuration of such a repository could make
+  `khub recent`, `stale`, `backfill` and `serve` run a program of its choice.
+  These commands ask git for a file's history, and git follows the
+  configuration it finds. khub 0.38.1 overrules those settings on every read.
+  `khub verify --commit` still runs the repository's hooks, filters and signing
+  program, as `git commit` does.
 
-### Fixed
+### Migration
 
-- **`log.showSignature=true` in the user's git config no longer breaks the
-  dates `recent`, `stale` and `backfill` read.** With signed commits they failed
-  or came back empty.
-- **`recent`, `stale` and `backfill` say when git could not read the whole
-  history**, in a note on stderr, and leave out what only git can date. A partial
-  clone made with `--filter=tree:0`
-  is the usual case, since khub no longer fetches what the clone lacks.
-  `git fetch --refetch --no-filter` gets the rest.
-- **A `*`, `?` or `[` in a file's name is part of the name when khub reads its
-  dates**, so a file no longer takes the date of others it would match.
-- **`khub verify --commit` commits the one file it verified** when the file's
-  name holds a `*`, `?` or `[`. The name was a pattern, so the signed commit also
-  took a new file it matched, such as `acme.md` for `ac[m]e.md`.
+An unquoted `no`, `yes`, `on` or `off` in Markdown frontmatter is now text, as
+YAML 1.2 has it. khub 0.38.0 read it as true or false. Some numbers, keys and
+tabs read differently too. Run `khub upgrade --dry-run` first. It lists every
+value that reads differently and changes no file. To keep an old meaning, write
+it out (`industry: false`). To keep the text, quote it (`industry: "no"`).
+Either takes the value off the list.
+
+- A `bool` attribute needs no change. It takes `yes`, `no`, `on` and `off` as
+  before.
+- A review of a listed entity can read as superseded, because its revision is
+  computed from the values khub reads. A changed type, a kept tab and reordered
+  merge keys in a nested mapping each do this. Run `khub verify` on it again.
+  `check --require-verified` fails until then.
+- An unquoted number that names a relation's target can stop resolving.
+  `client: 0089` found `client/0089` and now fails `validate` with `no client
+  '89'`. Quote it (`client: "0089"`).
+- Two keys of one mapping can now read as one, such as `010` and `10`, and the
+  file then does not parse. `upgrade` names both keys under `not migrated`.
+  Quote one of them.
+- A `number` attribute holding `1:30` passed `validate` as 90 and now fails.
+- A script that filters on the old reading, such as `query --industry false`,
+  needs the new one.
 
 ### Changed
 
@@ -61,8 +71,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 - **`khub upgrade` lists every entity that now reads differently.** `upgrade
   --dry-run` and a real run print one line per Markdown entity, YAML entity or
   YAML collection row, with the old and the new reading of each value and key
-  that changed. Kept tabs and reordered merge keys are listed too. The JSON gains
-  `reread`. The upgrade leaves the values as written.
+  that changed. Kept tabs and reordered merge keys are listed too. The JSON
+  gains `reread`. The upgrade leaves the values as written.
 - A `bool` attribute takes `yes`, `no`, `on` and `off` as before. `query
   --published true` and a lens `when` read `published: yes` as true, quoted or
   not, while `get` shows the word as written.
@@ -80,6 +90,9 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 - The tagline `khub --help` prints is now "OKF plus an ontology, a knowledge
   graph and an integrity gate, in git." It was "schema-bound context
   management."
+- **khub refuses a git repository it finds inside another one's files**, with
+  git 2.38 or later, and reads such a workspace as having no git history. A
+  linked worktree or a `.git` file is unaffected.
 
 ### Fixed
 
@@ -92,27 +105,18 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   as `bc`. khub writes such a value in double quotes, so only hand-written
   files were affected. An entity holding one reads differently now, so a review
   of it can read as superseded.
-
-### Migration
-
-Run `khub upgrade --dry-run` before relying on the new readings. For each value
-it lists, write the old value to keep the old meaning (`industry: false`) or
-quote the value to keep it as text (`industry: "no"`). Either takes it off the
-list.
-
-- A review of a listed entity can read as superseded, because its revision is
-  computed from the values khub reads. A changed type, a kept tab and
-  reordered merge keys in a nested mapping each do this. Run `khub verify` on it again. `check
-  --require-verified` fails until then.
-- An unquoted number that names a relation's target can stop resolving.
-  `client: 0089` found `client/0089` and now fails `validate` with `no client
-  '89'`. Quote it (`client: "0089"`).
-- Two keys of one mapping can now read as one, such as `010` and `10`, and the
-  file then does not parse. `upgrade` names both keys under `not migrated`.
-  Quote one of them.
-- A `number` attribute holding `1:30` passed `validate` as 90 and now fails.
-- A script that filters on the old reading, such as `query --industry false`,
-  needs the new one.
+- **`log.showSignature=true` in the user's git config no longer breaks the
+  dates `recent`, `stale` and `backfill` read.** With signed commits they failed
+  or came back empty.
+- **`recent`, `stale` and `backfill` say when git could not read the whole
+  history**, in a note on stderr, and leave out what only git can date. A partial
+  clone made with `--filter=tree:0` is the usual case, since khub no longer
+  fetches what the clone lacks. `git fetch --refetch --no-filter` gets the rest.
+- **A `*`, `?` or `[` in a file's name is part of the name when khub reads its
+  dates**, so a file no longer takes the date of others it would match.
+- **`khub verify --commit` commits the one file it verified** when the file's
+  name holds a `*`, `?` or `[`. The name was a pattern, so the signed commit also
+  took a new file it matched, such as `acme.md` for `ac[m]e.md`.
 
 ## [0.38.0] — 2026-12-06
 
