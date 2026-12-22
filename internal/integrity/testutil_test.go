@@ -11,10 +11,13 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/clock"
 	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -77,7 +80,7 @@ func mustCreate(t *testing.T, root, typeName, id string, draft bool, pairs ...st
 
 func link(t *testing.T, root, id, predicate, target string) {
 	t.Helper()
-	if _, err := entity.Link(root, id, predicate, target); err != nil {
+	if _, err := entity.Link(root, id, predicate, target, "", false); err != nil {
 		t.Fatalf("link %s %s %s: %v", id, predicate, target, err)
 	}
 }
@@ -108,6 +111,12 @@ func writeRaw(t *testing.T, root, relpath, text string) {
 	p := filepath.Join(root, filepath.FromSlash(relpath))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	// A workspace ontology is authored here in khub's own vocabulary and
+	// written as the Ossie ontology a workspace holds.
+	if relpath == ".khub/ontology.yaml" {
+		introspecttest.WriteSchema(t, filepath.Dir(p), text)
+		return
 	}
 	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
@@ -181,12 +190,21 @@ func mustValidate(t *testing.T, root string, target *string, strict bool) *Valid
 
 func mustCheck(t *testing.T, root string, strict bool) *CheckReport {
 	t.Helper()
-	report, err := Check(root, strict)
+	return mustCheckAt(t, root, strict, clock.Now())
+}
+
+// mustCheckAt is mustCheck on a given day, for the date-relative buckets.
+func mustCheckAt(t *testing.T, root string, strict bool, now time.Time) *CheckReport {
+	t.Helper()
+	report, err := Check(root, strict, now)
 	if err != nil {
 		t.Fatalf("check: %v", err)
 	}
 	return report
 }
+
+// testNow is the day the retention tests measure ages against.
+var testNow = time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)
 
 // errorKeys renders the (id, field) pairs the Python rows assert on.
 func errorKeys(report *ValidateReport) map[[2]string]string {
@@ -257,7 +275,7 @@ ontology:
     repo:
       attributes:
         repo: { type: text, required: true }
-        status: { enum: [active, archived], required: true }
+        state: { enum: [active, archived], required: true }
 `
 
 const collectionPresetStorage = `

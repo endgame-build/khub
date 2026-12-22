@@ -1,0 +1,1 @@
+{"counts": {"note": 1, "card": 0, "sheet": 0, "dossier": 0, "charter": 0, "repo": 0, "vendor": 0, "account": 0}, "total": 1, "draft": 0, "active": 1, "orphan": 1, "stale": 0, "expired": 0, "trust": {"unverified": 1, "machine": 0, "human": 0}, "okf_conformant": true, "okf_nonconformant": [], "stray": 0, "malformed": 0}

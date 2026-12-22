@@ -1,0 +1,1 @@
+{"error": {"code": "read_only_at", "message": "khub reindex does not run under --as-of, which judges a read by another day's date; drop --as-of to run it today"}}

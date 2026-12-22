@@ -23,3 +23,16 @@ steps:
 - argv: ["--at", "HEAD", "schema", "types"]
 # A date still to come leaves the clock alone: ages count to 2026-01-15.
 - argv: ["--at", "2099-01-01", "stale", "--days", "10"]
+# --as-of is the end of its day, and reaches every read that judges a date:
+# req-old expires at noon on 2025-06-20.
+- argv: ["edit", "req-old", "stale_after", "2025-06-20T12:00:00Z"]
+- argv: ["--as-of", "2025-06-19", "status"]
+- argv: ["--as-of", "2025-06-20", "status"]
+- argv: ["--as-of", "2025-06-20", "check", "--stale"]
+- argv: ["--at", "HEAD~1", "retrieve", "old"]
+- argv: ["--at", "2025-06-05", "recent"]
+- argv: ["--at", "HEAD~1", "get", "--path", "knowledge/requirements/req-old.md"]
+- argv: ["query", "--type", "requirement", "--save-as", "reqs"]
+- sh: "git add -A && GIT_AUTHOR_DATE=2025-10-01T10:00:00Z GIT_COMMITTER_DATE=2025-10-01T10:00:00Z git commit -qm third"
+- argv: ["--at", "HEAD", "run", "reqs"]
+- argv: ["--at", "HEAD~1", "run", "reqs"]

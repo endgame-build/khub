@@ -1,0 +1,1 @@
+{"error": {"code": "snapshot_error", "message": "Cannot read the workspace at 'HEAD': its schema predates khub 0.36.0 and does not convert: Invalid schema at ontology.entities.String: 'String' is a built-in Ossie concept; rename the type"}}

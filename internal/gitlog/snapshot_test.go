@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/introspect"
 )
 
 func revParse(t *testing.T, root, rev string) string {
@@ -33,14 +34,14 @@ func wantCode(t *testing.T, err error, code string) {
 	}
 }
 
-// historyRepo is a repository whose khub workspace lives in hub/, with two
-// commits a day apart and one uncommitted change.
 // materialize runs Materialize into a fresh scratch directory.
 func materialize(t *testing.T, root, spec string) (*Snapshot, error) {
 	t.Helper()
 	return Materialize(context.Background(), root, spec, t.TempDir())
 }
 
+// historyRepo is a repository whose khub workspace lives in hub/, with two
+// commits a day apart and one uncommitted change.
 func historyRepo(t *testing.T) (repo, ws string) {
 	t.Helper()
 	repo = t.TempDir()
@@ -337,4 +338,151 @@ func TestResolveAtUnbornHeadNamesAnotherBranch(t *testing.T) {
 	}
 	_, err := ResolveAt(context.Background(), repo, "2026-01-01")
 	wantCode(t, err, "no_git_history")
+}
+
+// oldVocabulary puts root's ontology back in khub's own vocabulary, as khub
+// wrote it before 0.36.0.
+func oldVocabulary(t *testing.T, root, preset, extra string) {
+	t.Helper()
+	text, err := os.ReadFile("../../parity/corpus/legacy-presets/" + preset + "/ontology.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, root, ".khub/ontology.yaml", string(text)+extra)
+}
+
+// A commit from before khub 0.36.0 is read converted, the repository keeps the
+// file as it was, and no document the commit lacked appears.
+func TestMaterializeConvertsAnOldSchema(t *testing.T) {
+	for _, preset := range []string{"build-hub", "firm-ops"} {
+		repo := t.TempDir()
+		initPreset(t, repo, preset)
+		oldVocabulary(t, repo, preset, "")
+		removed := ""
+		if preset == "build-hub" {
+			removed = "knowledge/prd.md"
+			if err := os.Remove(filepath.Join(repo, removed)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gitInit(t, repo)
+		commit(t, repo, "old", "2026-01-01T00:00:00Z")
+		if _, err := introspect.LoadSchema(repo); err == nil {
+			t.Fatalf("%s: the old schema loads, so this test proves nothing", preset)
+		}
+		snap, err := materialize(t, repo, "HEAD")
+		if err != nil {
+			t.Fatalf("%s: %v", preset, err)
+		}
+		if !snap.Converted {
+			t.Errorf("%s: Converted is not set", preset)
+		}
+		if _, err := introspect.LoadSchema(snap.Root); err != nil {
+			t.Errorf("%s: %v", preset, err)
+		}
+		if removed != "" {
+			if _, err := os.Stat(filepath.Join(snap.Root, removed)); !os.IsNotExist(err) {
+				t.Errorf("%s: the snapshot holds %s, which the commit does not (%v)", preset, removed, err)
+			}
+		}
+		if status := gitIn(t, repo, "status", "--porcelain"); status != "" {
+			t.Errorf("%s: the repository changed:\n%s", preset, status)
+		}
+	}
+}
+
+// An old schema that does not convert refuses as a fault of the commit.
+func TestMaterializeRefusesAnOldSchemaThatDoesNotConvert(t *testing.T) {
+	repo := t.TempDir()
+	initPreset(t, repo, "build-hub")
+	oldVocabulary(t, repo, "build-hub", "    String: {}\n")
+	gitInit(t, repo)
+	commit(t, repo, "old", "2026-01-01T00:00:00Z")
+	_, err := materialize(t, repo, "HEAD")
+	wantCode(t, err, "snapshot_error")
+}
+
+// In a shallow clone an early date may name a commit the clone lacks, and the
+// refusal says so.
+func TestResolveAtInAShallowClone(t *testing.T) {
+	repo, _ := historyRepo(t)
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitIn(t, repo, "clone", "-q", "--no-local", "--depth", "1", repo, clone)
+	_, err := ResolveAt(context.Background(), clone, "2026-03-01")
+	wantCode(t, err, "unknown_revision")
+	if !strings.Contains(err.Error(), "--unshallow") {
+		t.Errorf("shallow clone: %v", err)
+	}
+	if _, err = ResolveAt(context.Background(), repo, "2026-02-01"); err == nil || strings.Contains(err.Error(), "shallow") {
+		t.Errorf("full clone: %v", err)
+	}
+}
+
+// A tree the clone lacks is content it lacks, never a commit without a
+// workspace.
+func TestMaterializeMissingTree(t *testing.T) {
+	for _, missing := range []string{"HEAD:hub", "HEAD:hub/.khub"} {
+		repo, ws := historyRepo(t)
+		oid := revParse(t, repo, missing)
+		if err := os.Remove(filepath.Join(repo, ".git", "objects", oid[:2], oid[2:])); err != nil {
+			t.Fatal(err)
+		}
+		_, err := materialize(t, ws, "HEAD")
+		if err == nil {
+			t.Fatalf("%s: read without its tree", missing)
+		}
+		wantCode(t, err, "snapshot_error")
+	}
+}
+
+// Reading a commit runs no program the repository's configuration names,
+// fetches nothing, and copies files as stored.
+func TestASnapshotRunsNoConfiguredProgram(t *testing.T) {
+	repo, ws := historyRepo(t)
+	p := newTrap(t)
+	configure(t, repo, p.program)
+	if _ = exec.Command("git", "-C", repo, "checkout", "-q", "HEAD~1", "--", "README.md", "hub").Run(); !p.sprung() {
+		t.Fatal("a plain git checkout runs nothing here, so this test proves nothing")
+	}
+	for _, spec := range []string{"HEAD~1", "2026-03-01"} {
+		snap, err := materialize(t, ws, spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := StaleFrom(snap.Root, snap.History(), nil, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RecentFrom(snap.Root, snap.History(), 7, nil, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p.sprung() {
+		t.Error("a read at a commit ran a program the repository's configuration names")
+	}
+}
+
+// Content a partial clone lacks is refused, never fetched.
+func TestASnapshotFetchesNothing(t *testing.T) {
+	repo, ws := historyRepo(t)
+	oid := revParse(t, repo, "HEAD:hub/fragments/first.md")
+	p := newTrap(t)
+	configure(t, repo, p.program)
+	for _, setting := range [][2]string{
+		{"core.repositoryFormatVersion", "1"}, {"extensions.partialClone", "origin"},
+		{"remote.origin.url", "ssh://localhost/nowhere"}, {"remote.origin.promisor", "true"},
+		{"remote.origin.partialCloneFilter", "blob:none"},
+	} {
+		gitIn(t, repo, "config", setting[0], setting[1])
+	}
+	if err := os.Remove(filepath.Join(repo, ".git", "objects", oid[:2], oid[2:])); err != nil {
+		t.Fatal(err)
+	}
+	if _ = exec.Command("git", "-C", repo, "cat-file", "blob", oid).Run(); !p.sprung() {
+		t.Fatal("a plain git cat-file fetches nothing here, so this test proves nothing")
+	}
+	_, err := materialize(t, ws, "HEAD")
+	wantCode(t, err, "snapshot_error")
+	if p.sprung() {
+		t.Error("a read at a commit started a fetch")
+	}
 }

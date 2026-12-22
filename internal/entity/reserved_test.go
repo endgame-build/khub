@@ -61,7 +61,7 @@ func TestPrefixedReservedBaseIsFine(t *testing.T) {
 func TestCollectionRowMayUseReservedSlug(t *testing.T) {
 	ws := collectionWS(t)
 	res, err := Create(ws, "repo", CreateOpts{
-		Fields: fields("repo", "endgame-build/nul", "status", "active"), ID: "nul", UseTemplate: true})
+		Fields: fields("repo", "endgame-build/nul", "state", "active"), ID: "nul", UseTemplate: true})
 	requireNoError(t, err)
 	if res.Slug != "nul" || res.Locator != "repo.jsonl#nul" {
 		t.Fatalf("slug = %q, locator = %q", res.Slug, res.Locator)

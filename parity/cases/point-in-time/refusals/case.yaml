@@ -17,3 +17,11 @@ steps:
 - argv: ["-C", "hub", "--at=", "status"]
 - argv: ["-C", "hub", "--at", "2026-02-30", "status"]
 - argv: ["-C", "hub", "--at", "--force", "status"]
+# --as-of refuses the same commands, and so does the one read that can write.
+- argv: ["-C", "hub", "--as-of", "2025-07-01", "add", "requirement", "--title", "X", "--kind", "functional"]
+- argv: ["-C", "hub", "--as-of", "2025-07-01", "reindex"]
+- argv: ["-C", "hub", "--at", "HEAD", "query", "--type", "requirement", "--save-as", "reqs"]
+- argv: ["-C", "hub", "--at", "HEAD", "get", "--path", "../README.md"]
+# A shallow clone lacks the early commit, and the refusal says so.
+- sh: "git clone -q --no-local --depth 1 . shallow"
+- argv: ["-C", "shallow/hub", "--at", "2025-06-01", "status"]

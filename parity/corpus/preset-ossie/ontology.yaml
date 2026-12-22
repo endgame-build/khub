@@ -1,0 +1,35 @@
+# preset-ossie — a parity-corpus preset authored as an Apache Ossie ontology.
+# Not a product preset. It exists so a fixture inits from a preset source that
+# is already Ossie, with the preset's own version under annotations.khub and
+# another tool's annotation beside it.
+version: 0.3.0.dev0
+name: preset-ossie
+ontology:
+  - concept: Mood
+    type: ValueType
+    extends: [String]
+    requires:
+      - Mood IN ('calm', 'loud')
+  - concept: note
+    type: EntityType
+    requires:
+      - note.title
+    relationships:
+      - name: title
+        roles: [{ concept: String }]
+        multiplicity: ManyToOne
+        verbalizes: ['{note} is titled {String}']
+      - name: mood
+        roles: [{ concept: Mood }]
+        multiplicity: ManyToOne
+        verbalizes: ['{note} has mood {Mood}']
+      - name: about
+        roles: [{ concept: note, name: about }]
+        verbalizes: ['{note} is about {about}']
+    annotations:
+      khub:
+        when: parity corpus
+annotations:
+  other-tool: { owner: data-platform }
+  khub:
+    version: 0.2.0

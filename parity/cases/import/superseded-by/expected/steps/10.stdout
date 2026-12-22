@@ -1,0 +1,1 @@
+{"path": "dst2", "preset": "build-hub", "version": "0.7.0", "name": "dst2", "source": null, "entity_files_modified": 0, "seeded_over_corpus": false, "singletons_created": ["prd", "arc42"], "preserved": [], "index": "created", "skill_hint": "cd dst2 && npx skills add endgame-build/khub"}

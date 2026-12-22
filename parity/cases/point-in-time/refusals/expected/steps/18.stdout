@@ -1,0 +1,1 @@
+{"error": {"code": "path_outside_workspace", "message": "Path '../README.md' is outside workspace %WS%/hub"}}

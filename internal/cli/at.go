@@ -1,6 +1,6 @@
 // at.go is the adapter half of the point-in-time reads: the global `--at
 // <ref|date>` runs a read command against the workspace as a git commit holds
-// it, and `--as-of <date>` pins the date the stale flag is judged against.
+// it, and `--as-of <date>` moves the clock those reads judge dates by.
 // The snapshot itself is internal/gitlog's; this file scopes it to one
 // invocation, keeps the writes away from it, removes it however the run ends,
 // and keeps its scratch path out of everything khub prints.
@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/gitlog"
 )
@@ -42,11 +43,12 @@ var (
 	// the directory, so an error raised after removal is still rewritten.
 	scrubbed string
 	snapshot *gitlog.Snapshot
+	liveWS   string // the workspace the snapshot was taken from
 	sigStop  func()
 )
 
-// readsAt lists the commands that run under --at: every one that only reads
-// the workspace. Anything else writes (add, edit, reindex, schema snapshot …),
+// readsAt lists the commands that run under --at and --as-of: every one that
+// only reads the workspace. Anything else writes (add, edit, reindex, schema snapshot …),
 // serves the live tree (serve), or writes a file the scratch tree would
 // swallow (viz).
 var readsAt = map[string]bool{
@@ -60,6 +62,9 @@ var readsAt = map[string]bool{
 	"khub validate":     true,
 	"khub check":        true,
 	"khub stale":        true,
+	"khub recent":       true,
+	"khub retrieve":     true,
+	"khub run":          true,
 	"khub schema":       true,
 	"khub schema types": true,
 	"khub schema show":  true,
@@ -68,18 +73,36 @@ var readsAt = map[string]bool{
 	"khub schema diff":  true,
 }
 
-// refuseWritesAt is the root's PersistentPreRunE: under --at, a command
-// outside readsAt refuses with read_only_at before anything runs.
-func refuseWritesAt(cmd *cobra.Command, _ []string) error {
-	if state.At == "" || readsAt[cmd.CommandPath()] {
+// pointInTime is the option that points this run at another time: --at, else
+// --as-of, else "".
+func pointInTime() string {
+	switch {
+	case state.At != "":
+		return "--at"
+	case !state.AsOf.IsZero():
+		return "--as-of"
+	}
+	return ""
+}
+
+// refuseWritesAt is the root's PersistentPreRunE: under --at or --as-of, a
+// command outside readsAt refuses with read_only_at before anything runs.
+func refuseWritesAt(cmd *cobra.Command, args []string) error {
+	option := pointInTime()
+	if option == "" || readsAt[cmd.CommandPath()] {
 		return nil
+	}
+	if cmd.DisableFlagParsing {
+		// The command parses its own flags once it runs, and reports a bad one then.
+		if _, _, err := splitDynamic(cmd, args, 0); err != nil || helpRequested(cmd) {
+			return nil
+		}
 	}
 	format := ""
 	if f := cmd.Flags().Lookup("format"); f != nil {
 		format = f.Value.String()
 	}
-	e := errs.ReadOnlyAt(cmd.CommandPath())
-	return Fail(e.Message, e.Code, format)
+	return FailLocated(errs.ReadOnlyAt(cmd.CommandPath(), option), format)
 }
 
 // snapshotRoot materializes the --at commit once per invocation. The live
@@ -99,6 +122,7 @@ func snapshotRoot() (string, error) {
 		return "", err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	liveWS = live
 	snapMu.Lock()
 	scratch, scrubbed = dir, dir
 	watchSignals(cancel)
@@ -111,7 +135,26 @@ func snapshotRoot() (string, error) {
 		closeSnapshot()
 		return "", err
 	}
+	if snap.Converted {
+		Note("the commit's schema predates khub 0.36.0, so it is read as khub upgrade --no-schema would leave it")
+	}
 	return snap.Root, nil
+}
+
+// pathsInSnapshot maps `get --path` arguments, which name files of the live
+// workspace, onto the snapshot at ws. Without --at they stand as given.
+func pathsInSnapshot(ws, cwd string, args []string) (base string, paths []string, err error) {
+	if snapshot == nil {
+		return cwd, args, nil
+	}
+	for _, arg := range args {
+		rel, err := entity.WorkspacePath(liveWS, cwd, arg)
+		if err != nil {
+			return "", nil, err
+		}
+		paths = append(paths, rel)
+	}
+	return ws, paths, nil
 }
 
 // watchSignals removes the scratch directory on SIGINT or SIGTERM and exits
@@ -217,7 +260,9 @@ func scrubAs(text, ref string) string {
 	}
 	for _, f := range forms {
 		for _, spelling := range []string{f, filepath.ToSlash(f), strings.ReplaceAll(f, `\`, `\\`)} {
-			for _, sep := range []string{"/", `\`, `\\`} {
+			// The JSON spelling of a backslash first: taking one of the pair
+			// would leave the other to break the document.
+			for _, sep := range []string{"/", `\\`, `\`} {
 				text = strings.ReplaceAll(text, spelling+sep, ref)
 			}
 			text = strings.ReplaceAll(text, spelling, ref+".")

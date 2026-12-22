@@ -10,7 +10,7 @@ resource: café — ß straße
 tags:
 - alpha
 - beta
-status: accepted
+decision: accepted
 facet_id: café — ß straße
 x_note: "a: colon and # hash and 'quote'"
 ---

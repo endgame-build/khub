@@ -1,0 +1,36 @@
+# A commit from before khub 0.36.0 holds its ontology in khub's own vocabulary,
+# which live reads refuse with schema_needs_upgrade. --at reads it as
+# `khub upgrade --no-schema` would leave it: the commit's own type `memo` is
+# there, `charter`, a singleton the commit lacks, is not made up, a note on
+# stderr says so, and the working tree is untouched. The last commit declares a
+# type Ossie reserves, so its schema does not convert, and is snapshot_error.
+steps:
+- argv: ["init", "preset-cells", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- argv: ["add", "note", "--title", "Kept", "--format", "json"]
+- sh: |
+    cp .khub/ontology.yaml .git-keep
+    cat > .khub/ontology.yaml <<'DOC'
+    ontology:
+      entities:
+        note: {when: parity corpus, attributes: {title: {required: true}}}
+        card: {when: parity corpus, attributes: {title: {required: true}}}
+        sheet: {when: parity corpus, attributes: {title: {required: true}}}
+        dossier: {when: parity corpus, attributes: {title: {required: true}}}
+        charter: {when: parity corpus, attributes: {title: {required: true}}}
+        repo: {when: parity corpus, attributes: {title: {required: true}, stack: {type: text}}}
+        vendor: {when: parity corpus, attributes: {title: {required: true}}}
+        account: {when: parity corpus, attributes: {title: {required: true}, amount: {type: number}, due: {type: date}}}
+        memo: {when: a type of the commit's own, attributes: {title: {required: true}, mood: {enum: [calm, loud]}}}
+    DOC
+- sh: "git init -q . && git add -A && GIT_AUTHOR_DATE=2025-06-01T10:00:00Z GIT_COMMITTER_DATE=2025-06-01T10:00:00Z git commit -qm old"
+- argv: ["status"]
+- argv: ["--at", "HEAD", "status"]
+- argv: ["--at", "HEAD", "query"]
+- argv: ["--at", "2025-06-01", "schema", "types"]
+- argv: ["--at", "HEAD", "schema", "show", "memo"]
+- sh: "mv .git-keep .khub/ontology.yaml && git add -A && GIT_AUTHOR_DATE=2025-07-01T10:00:00Z GIT_COMMITTER_DATE=2025-07-01T10:00:00Z git commit -qm upgraded"
+- argv: ["status"]
+- argv: ["--at", "HEAD", "status"]
+- argv: ["--at", "HEAD~1", "status"]
+- sh: "git show HEAD~1:.khub/ontology.yaml > .khub/ontology.yaml && printf '    String: {}\\n' >> .khub/ontology.yaml && git add -A && GIT_AUTHOR_DATE=2025-08-01T10:00:00Z GIT_COMMITTER_DATE=2025-08-01T10:00:00Z git commit -qm reserved"
+- argv: ["--at", "HEAD", "status"]

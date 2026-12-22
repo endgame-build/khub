@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -17,14 +18,17 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/integrity"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/schema"
 	"github.com/endgame-build/khub/internal/viz"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -56,11 +60,11 @@ func TestAllowedHost(t *testing.T) {
 }
 
 func TestGuardRejectsWrites(t *testing.T) {
-	srv := httptest.NewServer(Handler(t.TempDir()))
+	srv := httptest.NewServer(Handler(t.TempDir(), nil))
 	defer srv.Close()
 
 	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
-		req, err := http.NewRequest(method, srv.URL+"/api/graph", nil)
+		req, err := http.NewRequest(method, srv.URL+"/api/overview", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,16 +74,16 @@ func TestGuardRejectsWrites(t *testing.T) {
 		}
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusMethodNotAllowed {
-			t.Errorf("%s /api/graph = %d, want 405", method, resp.StatusCode)
+			t.Errorf("%s /api/overview = %d, want 405", method, resp.StatusCode)
 		}
 	}
 }
 
 func TestGuardRejectsForeignHost(t *testing.T) {
-	srv := httptest.NewServer(Handler(t.TempDir()))
+	srv := httptest.NewServer(Handler(t.TempDir(), nil))
 	defer srv.Close()
 
-	req, err := http.NewRequest("GET", srv.URL+"/api/graph", nil)
+	req, err := http.NewRequest("GET", srv.URL+"/api/overview", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,10 +102,10 @@ func TestNoCORSHeaders(t *testing.T) {
 	// Same-origin policy is the second layer under the Host check: it stops a
 	// local page from READING a response it is allowed to send. One
 	// Access-Control-Allow-Origin header would undo that.
-	srv := httptest.NewServer(Handler(wsWithEntities(t)))
+	srv := httptest.NewServer(Handler(wsWithEntities(t), nil))
 	defer srv.Close()
 
-	resp, err := http.Get(srv.URL + "/api/graph")
+	resp, err := http.Get(srv.URL + "/api/overview")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +122,7 @@ func TestNoCORSHeaders(t *testing.T) {
 }
 
 func TestPageCarriesCSP(t *testing.T) {
-	srv := httptest.NewServer(Handler(t.TempDir()))
+	srv := httptest.NewServer(Handler(t.TempDir(), nil))
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/")
@@ -133,10 +137,79 @@ func TestPageCarriesCSP(t *testing.T) {
 	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Error("page missing nosniff")
 	}
+	if !strings.Contains(csp, "frame-src 'self'") {
+		t.Errorf("page CSP = %q, want frame-src 'self' for the diagram frame", csp)
+	}
+}
+
+// The diagram frame is the one document that gets a policy of its own: a
+// sandbox with no allow-same-origin (an opaque origin, cut off from the page),
+// scripts from this origin only, and no network.
+func TestDiagramFrameIsSandboxed(t *testing.T) {
+	srv := httptest.NewServer(Handler(t.TempDir(), nil))
+	defer srv.Close()
+	for _, name := range []string{"diagram.html", "diagram.js", "mermaid.min.js"} {
+		resp, err := http.Get(srv.URL + "/static/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET /static/%s = %d", name, resp.StatusCode)
+		}
+	}
+	resp, err := http.Get(srv.URL + "/static/diagram.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	csp := resp.Header.Get("Content-Security-Policy")
+	for _, want := range []string{"sandbox allow-scripts;", "default-src 'none'", "script-src 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("diagram CSP = %q, missing %q", csp, want)
+		}
+	}
+	for _, bad := range []string{"allow-same-origin", "unsafe-eval", "connect-src"} {
+		if strings.Contains(csp, bad) {
+			t.Errorf("diagram CSP = %q, must not carry %q", csp, bad)
+		}
+	}
+}
+
+// `khub serve --aspect` prints the URL with ?aspect=, and the page reads it
+// client-side. The server must answer that URL with the page itself — same
+// bytes, same headers — whatever the value, malformed escapes included.
+func TestAspectQueryServesThePage(t *testing.T) {
+	srv := httptest.NewServer(Handler(t.TempDir(), nil))
+	defer srv.Close()
+
+	get := func(path string) (*http.Response, string) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, string(body)
+	}
+	_, want := get("/")
+	for _, path := range []string{"/?aspect=both", "/?aspect=schema", "/?aspect=instances", "/?aspect=%E0", "/?aspect=bogus"} {
+		resp, body := get(path)
+		if resp.StatusCode != http.StatusOK || body != want {
+			t.Errorf("GET %s = %d with %d bytes, want the page (%d bytes)", path, resp.StatusCode, len(body), len(want))
+		}
+		if resp.Header.Get("Content-Security-Policy") == "" {
+			t.Errorf("GET %s lost the CSP", path)
+		}
+	}
 }
 
 func TestUnknownPathIs404(t *testing.T) {
-	srv := httptest.NewServer(Handler(t.TempDir()))
+	srv := httptest.NewServer(Handler(t.TempDir(), nil))
 	defer srv.Close()
 
 	for _, path := range []string{"/nope", "/static/nope.js", "/api/nope"} {
@@ -151,68 +224,117 @@ func TestUnknownPathIs404(t *testing.T) {
 	}
 }
 
-func TestGraphEndpoint(t *testing.T) {
-	srv := httptest.NewServer(Handler(wsWithEntities(t)))
+func TestOverviewEndpoint(t *testing.T) {
+	srv := httptest.NewServer(Handler(wsWithEntities(t), nil))
 	defer srv.Close()
 
 	var payload struct {
-		Nodes []struct {
-			Data struct{ ID, Label, Type string } `json:"data"`
-		} `json:"nodes"`
-		Edges []struct {
-			Data struct{ Source, Target, Label string } `json:"data"`
-		} `json:"edges"`
-		Types []string `json:"types"`
+		Types []struct {
+			Name  string
+			Count int
+		}
+		Relations []struct {
+			From, Predicate    string
+			Links, Have, Total int
+		}
 	}
-	getJSON(t, srv.URL+"/api/graph", &payload)
-
-	if len(payload.Nodes) != 2 {
-		t.Fatalf("nodes = %d, want 2", len(payload.Nodes))
+	getJSON(t, srv.URL+"/api/overview", &payload)
+	counts := map[string]int{}
+	for _, ty := range payload.Types {
+		counts[ty.Name] = ty.Count
 	}
-	if len(payload.Edges) != 1 {
-		t.Fatalf("edges = %d, want 1", len(payload.Edges))
+	if counts["client"] != 1 || counts["opportunity"] != 1 {
+		t.Errorf("counts = %v", counts)
 	}
-	if payload.Edges[0].Data.Label != "client" {
-		t.Errorf("edge label = %q, want client", payload.Edges[0].Data.Label)
-	}
-	if len(payload.Types) != 2 {
-		t.Errorf("types = %v, want 2 entries", payload.Types)
+	for _, r := range payload.Relations {
+		if r.From == "opportunity" && r.Predicate == "client" && (r.Links != 1 || r.Have != 1 || r.Total != 1) {
+			t.Errorf("opportunity.client = %+v", r)
+		}
 	}
 }
 
-func TestGraphRebuildsPerRequest(t *testing.T) {
-	// The no-cache claim: a graph written after the server started must appear
-	// without a restart, because nothing is held between requests.
+func TestOverviewRebuildsPerRequest(t *testing.T) {
+	// The no-cache claim: an entity written after the server started must
+	// appear without a restart, because nothing is held between requests.
 	root := wsWithEntities(t)
-	srv := httptest.NewServer(Handler(root))
+	srv := httptest.NewServer(Handler(root, nil))
 	defer srv.Close()
 
-	var before struct {
-		Nodes []json.RawMessage `json:"nodes"`
+	people := func() int {
+		var payload struct {
+			Types []struct {
+				Name  string
+				Count int
+			}
+		}
+		getJSON(t, srv.URL+"/api/overview", &payload)
+		for _, ty := range payload.Types {
+			if ty.Name == "person" {
+				return ty.Count
+			}
+		}
+		t.Fatal("no person type")
+		return 0
 	}
-	getJSON(t, srv.URL+"/api/graph", &before)
-
+	before := people()
 	if _, err := entity.Create(root, "person", entity.CreateOpts{
 		Fields: pairs("title", "Added Later"), ID: "added-later", UseTemplate: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-
-	var after struct {
-		Nodes []json.RawMessage `json:"nodes"`
+	if after := people(); after != before+1 {
+		t.Errorf("people %d -> %d, want one more", before, after)
 	}
-	getJSON(t, srv.URL+"/api/graph", &after)
-	if len(after.Nodes) != len(before.Nodes)+1 {
-		t.Errorf("nodes %d -> %d, want one more", len(before.Nodes), len(after.Nodes))
+}
+
+func TestRecentRefusesABadWindow(t *testing.T) {
+	srv := httptest.NewServer(Handler(wsWithEntities(t), nil))
+	defer srv.Close()
+	for _, q := range []string{"days=-1", "days=x", "days=99999999999999999999", "limit=0", "limit=1001", "limit=x"} {
+		resp, err := http.Get(srv.URL + "/api/recent?" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", q, resp.StatusCode)
+		}
+	}
+}
+
+// One file that does not parse must not take the page with it: every view
+// answers, and names the file.
+func TestViewsSurviveABrokenFile(t *testing.T) {
+	root := wsWithEntities(t)
+	if err := os.WriteFile(filepath.Join(root, "clients", "broken.md"), []byte("---\ntype: client\ntitle: [unclosed\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(root, nil))
+	defer srv.Close()
+	for _, path := range []string{"/api/overview", "/api/rows/client", "/api/entity/client/acme", "/api/recent", "/api/search?q=acme"} {
+		var payload struct{ Malformed []string }
+		getJSON(t, srv.URL+path, &payload)
+		if len(payload.Malformed) != 1 || !strings.HasSuffix(payload.Malformed[0], "broken.md") {
+			t.Errorf("%s malformed = %v", path, payload.Malformed)
+		}
+	}
+	var found struct {
+		Passed  bool
+		Buckets []struct{ Bucket string }
+	}
+	getJSON(t, srv.URL+"/api/findings", &found)
+	if found.Passed || len(found.Buckets) == 0 || found.Buckets[0].Bucket != "malformed" {
+		t.Errorf("findings = %+v", found)
 	}
 }
 
 func TestSchemaEndpointNamesBaseRelations(t *testing.T) {
-	srv := httptest.NewServer(Handler(wsWithEntities(t)))
+	srv := httptest.NewServer(Handler(wsWithEntities(t), nil))
 	defer srv.Close()
 
 	var payload struct {
-		Types []struct {
+		Workspace string `json:"workspace"`
+		Types     []struct {
 			Name      string `json:"name"`
 			Relations []struct {
 				Predicate string   `json:"predicate"`
@@ -228,13 +350,16 @@ func TestSchemaEndpointNamesBaseRelations(t *testing.T) {
 	if len(payload.Types) == 0 {
 		t.Fatal("no types")
 	}
+	if payload.Workspace == "" || strings.ContainsAny(payload.Workspace, `/\\`) {
+		t.Errorf("workspace = %q, want its name and never a path", payload.Workspace)
+	}
 	// The page hides these by default; if they stopped being reported it would
 	// silently start drawing a complete graph instead.
 	base := map[string]bool{}
 	for _, r := range payload.BaseRelations {
 		base[r.Predicate] = true
 	}
-	for _, want := range []string{"related", "sources", "references", "depends_on"} {
+	for _, want := range []string{"related", "references", "depends_on"} {
 		if !base[want] {
 			t.Errorf("base_relations missing %q", want)
 		}
@@ -242,8 +367,8 @@ func TestSchemaEndpointNamesBaseRelations(t *testing.T) {
 }
 
 func TestAdversarialSlugStaysEncoded(t *testing.T) {
-	// Entity text is attacker-influenceable, and since `title` joined the node
-	// payload the response carries authored text verbatim.
+	// Entity text is attacker-influenceable, and a list row carries a
+	// title, so the response carries authored text verbatim.
 	//
 	// What is asserted here is what matters on THIS transport: the response is
 	// valid JSON and the value round-trips exactly. It is deliberately NOT the
@@ -262,27 +387,25 @@ func TestAdversarialSlugStaysEncoded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(Handler(root))
+	srv := httptest.NewServer(Handler(root, nil))
 	defer srv.Close()
 
-	resp, err := http.Get(srv.URL + "/api/graph")
+	resp, err := http.Get(srv.URL + "/api/rows/person")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	body := readAll(t, resp)
 	var payload struct {
-		Nodes []struct {
-			Data struct{ ID, Label, Title string } `json:"data"`
-		} `json:"nodes"`
+		Rows []struct{ ID, Title string } `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(body), &payload); err != nil {
 		t.Fatalf("response is not valid JSON: %v", err)
 	}
 	var got string
-	for _, n := range payload.Nodes {
-		if n.Data.ID == "person/xss-probe" {
-			got = n.Data.Title
+	for _, n := range payload.Rows {
+		if n.ID == "person/xss-probe" {
+			got = n.Title
 		}
 	}
 	if got != hostile {
@@ -398,17 +521,24 @@ func TestUIScriptsAreExternal(t *testing.T) {
 	// Every <script> must carry a src. An inline script would be blocked by
 	// script-src 'self' at runtime and silently do nothing, which is a much
 	// worse way to find out than a red test.
-	body, err := uiFS.ReadFile("ui/index.html")
-	if err != nil {
-		t.Fatal(err)
+	// The framed diagram document runs under the same script policy.
+	pages, err := fs.Glob(uiFS, "ui/*.html")
+	if err != nil || len(pages) < 2 {
+		t.Fatalf("expected the page and the diagram frame, got %v (%v)", pages, err)
 	}
-	for _, tag := range strings.Split(string(body), "<script")[1:] {
-		open := strings.SplitN(tag, ">", 2)
-		if len(open) < 2 {
-			t.Fatalf("unterminated <script tag: %.40s", tag)
+	for _, page := range pages {
+		body, err := uiFS.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !strings.Contains(open[0], "src=") {
-			t.Errorf("inline <script%s> — the CSP forbids it; move it to a file under ui/", open[0])
+		for _, tag := range strings.Split(string(body), "<script")[1:] {
+			open := strings.SplitN(tag, ">", 2)
+			if len(open) < 2 {
+				t.Fatalf("%s: unterminated <script tag: %.40s", page, tag)
+			}
+			if !strings.Contains(open[0], "src=") {
+				t.Errorf("%s: inline <script%s> — the CSP forbids it; move it to a file under ui/", page, open[0])
+			}
 		}
 	}
 }
@@ -489,7 +619,7 @@ func TestSchemaEdgesMatchTheCLI(t *testing.T) {
 	// about the ontology, so that equivalence is worth asserting rather than
 	// assuming.
 	root := wsWithEntities(t)
-	srv := httptest.NewServer(Handler(root))
+	srv := httptest.NewServer(Handler(root, nil))
 	defer srv.Close()
 
 	var payload struct {
@@ -527,7 +657,7 @@ func TestSchemaEdgesMatchTheCLI(t *testing.T) {
 }
 
 func TestApiType(t *testing.T) {
-	srv := httptest.NewServer(Handler(wsWithEntities(t)))
+	srv := httptest.NewServer(Handler(wsWithEntities(t), nil))
 	defer srv.Close()
 
 	var view map[string]any
@@ -550,7 +680,7 @@ func TestApiType(t *testing.T) {
 }
 
 func TestEntityEndpointSerializesResolvedTargetsAsArrays(t *testing.T) {
-	srv := httptest.NewServer(Handler(wsWithEntities(t)))
+	srv := httptest.NewServer(Handler(wsWithEntities(t), nil))
 	defer srv.Close()
 	var payload struct {
 		Edges []struct {
@@ -568,4 +698,76 @@ func TestEntityEndpointSerializesResolvedTargetsAsArrays(t *testing.T) {
 		}
 	}
 	t.Fatal("client edge missing")
+}
+
+// One entity's history and reach and one saved query answer, and refuse what
+// they cannot name in the CLI's envelope.
+func TestEntityAndQueryEndpoints(t *testing.T) {
+	root := wsWithEntities(t)
+	if err := os.WriteFile(filepath.Join(root, ".khub", "queries.yaml"), []byte("deals:\n  type: opportunity\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(root, nil))
+	defer srv.Close()
+
+	var history struct {
+		ID      string
+		Note    string
+		Commits []any
+	}
+	getJSON(t, srv.URL+"/api/history/opportunity/acme-deal", &history)
+	if history.ID != "opportunity/acme-deal" || history.Note == "" || len(history.Commits) != 0 {
+		t.Errorf("history = %+v", history)
+	}
+	var reach struct {
+		ID      string
+		In, Out []any
+	}
+	getJSON(t, srv.URL+"/api/reach/client/acme", &reach)
+	if reach.ID != "client/acme" {
+		t.Errorf("reach = %+v", reach)
+	}
+	var query struct {
+		Matched int
+		Rows    []struct{ ID string }
+	}
+	getJSON(t, srv.URL+"/api/query/deals", &query)
+	if query.Matched != 1 || len(query.Rows) != 1 || query.Rows[0].ID != "opportunity/acme-deal" {
+		t.Errorf("query = %+v", query)
+	}
+	var revs struct{ Revs map[string]*string }
+	getJSON(t, srv.URL+"/api/revs?id=client/acme&id=client/nope", &revs)
+	var acme struct{ Rev string }
+	getJSON(t, srv.URL+"/api/entity/client/acme", &acme)
+	if got := revs.Revs["client/acme"]; got == nil || *got != acme.Rev || acme.Rev == "" || revs.Revs["client/nope"] != nil {
+		t.Errorf("revs = %v, the entity says %q", revs.Revs, acme.Rev)
+	}
+	for _, path := range []string{"/api/history/", "/api/reach/", "/api/query/", "/api/marked/", "/api/marked/nope", "/api/revs", "/api/revs?" + strings.Repeat("id=client/acme&", 201), "/api/history/client/nope", "/api/reach/client/nope", "/api/query/nope"} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readAll(t, resp)
+		resp.Body.Close()
+		if resp.StatusCode < 400 || !strings.Contains(body, `"code"`) {
+			t.Errorf("GET %s = %d %s", path, resp.StatusCode, body)
+		}
+	}
+}
+
+// The findings are check's, the ones only the command line can see included.
+func TestFindingsCarryTheShadows(t *testing.T) {
+	root := wsWithEntities(t)
+	srv := httptest.NewServer(Handler(root, func(*schema.ResolvedSchema) []integrity.FlagShadow {
+		return []integrity.FlagShadow{{Type: "client", Field: "by", Commands: []string{"add"}}}
+	}))
+	defer srv.Close()
+	var payload struct {
+		Passed  bool
+		Buckets []struct{ Bucket string }
+	}
+	getJSON(t, srv.URL+"/api/findings", &payload)
+	if payload.Passed || !slices.ContainsFunc(payload.Buckets, func(b struct{ Bucket string }) bool { return b.Bucket == "flag_shadowed" }) {
+		t.Errorf("findings = %+v", payload)
+	}
 }

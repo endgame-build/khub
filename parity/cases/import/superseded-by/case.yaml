@@ -1,0 +1,31 @@
+# OKF `superseded_by` (§5.4) is khub's base `supersedes`, stored the other way
+# round, on the replacement. While the replaced component is still stable,
+# validate reports a gap: OKF would read it as current. Once it is deprecated,
+# export writes `superseded_by: /<path>.md` on it, spliced in so its other
+# frontmatter bytes stay, and import reads that back as a `supersedes` edge on
+# the replacement and drops the key from the deprecated concept, since khub
+# derives it.
+steps:
+- argv: ["init", "build-hub", "src", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: component\ntitle: Old ledger\nkind: service  # retired\ncreated: 2026-01-15\n---\n' > src/knowledge/components/cmp-old-ledger.md
+    printf -- '---\ntype: component\ntitle: Ledger\nkind: service\ncreated: 2026-01-15\nsupersedes:\n- cmp-old-ledger\n---\n' > src/knowledge/components/cmp-ledger.md
+- argv: ["-C", "src", "validate", "--format", "json"]
+- argv: ["-C", "src", "edit", "component/cmp-old-ledger", "status", "deprecated", "--format", "json"]
+- argv: ["-C", "src", "validate", "--format", "json"]
+- argv: ["-C", "src", "export", "--okf", "bundle", "--format", "json"]
+- argv: ["init", "build-hub", "dst", "--no-wire"]
+- argv: ["-C", "dst", "import", "--okf", "bundle", "--by", "process:importer", "--format", "json"]
+- argv: ["-C", "dst", "get", "component/cmp-ledger", "--edges", "--format", "json"]
+- argv: ["-C", "dst", "get", "component/cmp-old-ledger", "--format", "raw"]
+# A foreign bundle states supersession only as `superseded_by` on the old
+# concept, as a percent-encoded bundle path; import writes the edge on the
+# replacement and drops the key.
+- sh: |
+    mkdir -p ext/components
+    printf -- '---\nokf_version: "0.3"\n---\n' > ext/index.md
+    printf -- '---\ntype: component\ntitle: Old queue\nstatus: deprecated\nsuperseded_by: /components/new%%20queue.md\n---\n' > ext/components/old-queue.md
+    printf -- '---\ntype: component\ntitle: New queue\n---\n' > "ext/components/new queue.md"
+- argv: ["init", "build-hub", "dst2", "--no-wire"]
+- argv: ["-C", "dst2", "import", "--okf", "ext", "--by", "process:importer", "--format", "json"]
+- argv: ["-C", "dst2", "get", "component/cmp-new-queue", "--edges", "--format", "json"]

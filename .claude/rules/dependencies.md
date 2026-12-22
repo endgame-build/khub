@@ -13,10 +13,21 @@
 - **gonum** links a handful of leaf packages, no `mat`/BLAS; it is used only
   for strongly connected components.
 - **ncruces/go-sqlite3** is `wasm2go`-translated Go: no wazero, no CGO.
+- **golang.org/x/text** is pure Go. `cases` folds case for lookup;
+  `unicode/norm` composes names (NFC) before lookup folds them; and slug
+  minting decomposes (NFD), drops the combining marks with `runes` and
+  `transform`, and composes again, so `Café` mints `cafe` from either form.
+  The Latin letters with no decomposition (ß, æ, œ, ø, ł, đ, ð, þ) are a small
+  table in `internal/entity/slug.go`, because x/text has no transliterator.
 - **Author regexes compile as RE2, never a backtracking engine.** Schema
   `pattern`s and template `{pattern:}` rules are author-supplied and run over
   untrusted values; stdlib `regexp` matches in linear time, so no timeout is
   needed. Do not add a lookaround-capable engine to win syntax back.
+- **santhosh-tekuri/jsonschema** is a test oracle. `internal/ossie/ossietest`
+  validates what khub writes against the vendored Apache Ossie JSON Schemas,
+  and depguard keeps both the library and that package out of every non-test
+  file, so the binary never links it. khub's own reader stays the hand-written
+  walk in `internal/schema`.
 - `os.Root` (Go 1.24+) confines workspace storage operations and resists path
   swaps. Keep the explicit schema path checks and symlink refusals around it.
 
@@ -37,7 +48,7 @@
 - `internal/schema/vocab.go` — a JSON Schema or CUE layer would be a
   translation layer plus an error-message shim to keep fixtures green.
 - The frontmatter splitter — a second splitter is a second source of truth
-  for the YAML 1.1/1.2 scan split.
+  for where the frontmatter ends.
 - `internal/fsio` — the atomic-write libraries do not fsync the parent
   directory either; fix ours in place.
 - `encoding/json` stays banned on output paths: the CLI dialect's ASCII

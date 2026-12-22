@@ -17,8 +17,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -26,15 +26,20 @@ import (
 	"time"
 
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/workspace"
 )
 
 // Snapshot is a workspace materialized from one commit.
 type Snapshot struct {
 	Root   string // the scratch workspace root the read verbs run against
 	Commit string // the full commit id the tree came from
-	live   string // the live workspace root, where git runs
+	// Converted marks a commit whose schema is in khub's own vocabulary, which
+	// no read takes: Root holds it as `khub upgrade --no-schema` leaves it.
+	Converted bool
+	live      string // the live workspace root, where git runs
 }
 
 // History is where a snapshot's commit dates come from: the live repository,
@@ -61,41 +66,11 @@ func AtDate(spec string) (d time.Time, isDate bool, valid bool) {
 	return d, true, true
 }
 
-// gitNoFetch runs git for the snapshot: read-only, and never reaching the
-// network. GIT_NO_LAZY_FETCH stops a partial clone from fetching a blob it
-// lacks; the snapshot then reports the blob missing instead.
-func gitNoFetch(ctx context.Context, dir string, stdin io.Reader, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
-	cmd.Stdin = stdin
-	return cmd
-}
-
-// runNoFetch is run through gitNoFetch: stdout and the exit code, err only
-// when git could not be started (or ctx ended).
-func runNoFetch(ctx context.Context, dir string, args ...string) (string, int, error) {
-	cmd := gitNoFetch(ctx, dir, nil, args...)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	runErr := cmd.Run()
-	if ctx.Err() != nil {
-		return "", 0, ctx.Err()
-	}
-	if runErr != nil {
-		var exit *exec.ExitError
-		if !errors.As(runErr, &exit) {
-			return "", 0, runErr
-		}
-		return out.String(), exit.ExitCode(), nil
-	}
-	return out.String(), 0, nil
-}
-
 // ResolveAt turns an `--at` value into a full commit id. A date is the last
 // commit on HEAD's first-parent line committed at or before the end of that
 // day, UTC; anything else is a git revision (commit, branch, tag, HEAD~3).
 func ResolveAt(ctx context.Context, root, spec string) (string, error) {
-	if _, code, err := runNoFetch(ctx, root, "rev-parse", "--show-prefix"); err != nil {
+	if _, code, err := runContext(ctx, root, "rev-parse", "--show-prefix"); err != nil {
 		return "", err
 	} else if code != 0 {
 		return "", errs.NoGitHistory()
@@ -112,13 +87,17 @@ func ResolveAt(ctx context.Context, root, spec string) (string, error) {
 			return "", errs.NoGitHistory()
 		}
 		before := d.Format("2006-01-02") + " 23:59:59 +0000"
-		out, code, err := runNoFetch(ctx, root, "rev-list", "-1", "--first-parent", "--before="+before, "HEAD")
+		out, code, err := runContext(ctx, root, "rev-list", "-1", "--first-parent", "--before="+before, "HEAD")
 		if err != nil {
 			return "", err
 		}
 		commit := strings.TrimSpace(out)
 		if code != 0 || commit == "" {
-			return "", errs.NoCommitBefore(spec)
+			shallow, _, err := runContext(ctx, root, "rev-parse", "--is-shallow-repository")
+			if err != nil {
+				return "", err
+			}
+			return "", errs.NoCommitBefore(spec, strings.TrimSpace(shallow) == "true")
 		}
 		return commit, nil
 	}
@@ -126,7 +105,7 @@ func ResolveAt(ctx context.Context, root, spec string) (string, error) {
 	if spec == "" || strings.HasPrefix(spec, "-") {
 		return "", errs.UnknownRevision(spec)
 	}
-	out, code, err := runNoFetch(ctx, root, "rev-parse", "--verify", "--quiet", spec+"^{commit}")
+	out, code, err := runContext(ctx, root, "rev-parse", "--verify", "--quiet", spec+"^{commit}")
 	if err != nil {
 		return "", err
 	}
@@ -135,7 +114,7 @@ func ResolveAt(ctx context.Context, root, spec string) (string, error) {
 		return commit, nil
 	}
 	// A repository with no commit at all has nothing --at could name.
-	refs, _, err := runNoFetch(ctx, root, "rev-list", "-1", "--all")
+	refs, _, err := runContext(ctx, root, "rev-list", "-1", "--all")
 	if err != nil {
 		return "", err
 	}
@@ -169,17 +148,25 @@ func Materialize(ctx context.Context, root, spec, dir string) (*Snapshot, error)
 	if err != nil {
 		return nil, err
 	}
-	prefixOut, _, err := runNoFetch(ctx, root, "rev-parse", "--show-prefix")
+	prefixOut, _, err := runContext(ctx, root, "rev-parse", "--show-prefix")
 	if err != nil {
 		return nil, err
 	}
 	prefix := strings.TrimSpace(prefixOut)
-	if _, code, err := runNoFetch(ctx, root, "cat-file", "-e", commit+":"+prefix+".khub"); err != nil {
+	if _, code, err := runContext(ctx, root, "cat-file", "-e", commit+":"+prefix+".khub"); err != nil {
 		return nil, err
 	} else if code != 0 {
+		// Listing the whole commit fails when the clone lacks one of its trees,
+		// which tells a missing .khub/ from one git cannot see.
+		if _, code, err := runContext(ctx, root, "ls-tree", "-r", "--full-tree", commit); err != nil {
+			return nil, err
+		} else if code != 0 {
+			return nil, errs.SnapshotError(spec, "the repository lacks part of the commit's tree "+
+				"(a partial clone?); fetch it, or pick another commit")
+		}
 		return nil, errs.NoWorkspaceAt(spec)
 	}
-	listing, code, err := runNoFetch(ctx, root, "ls-tree", "-r", "-z", "--full-tree", commit+":"+prefix)
+	listing, code, err := runContext(ctx, root, "ls-tree", "-r", "-z", "--full-tree", commit+":"+prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -229,13 +216,47 @@ func Materialize(ctx context.Context, root, spec, dir string) (*Snapshot, error)
 			}
 		}
 	}
-	return &Snapshot{Root: dir, Commit: commit, live: root}, nil
+	converted, err := convert(dir, spec)
+	if err != nil {
+		return nil, err
+	}
+	return &Snapshot{Root: dir, Commit: commit, Converted: converted, live: root}, nil
+}
+
+// convert upgrades a snapshot whose schema is in khub's own vocabulary, which
+// every read refuses, and reports whether it did. The commit's own types stay
+// (`--no-schema`). A singleton the upgrade would mint is dropped again, since
+// the commit held none.
+func convert(dir, spec string) (bool, error) {
+	_, err := introspect.LoadSchema(dir)
+	var located *errs.Located
+	if !errors.As(err, &located) || located.Code != "schema_needs_upgrade" {
+		return false, nil
+	}
+	result, err := workspace.Upgrade(dir, workspace.UpgradeOptions{NoSchema: true})
+	if errors.As(err, &located) {
+		return false, errs.SnapshotError(spec, "its schema predates khub 0.36.0 and does not convert: "+located.Message)
+	}
+	if err != nil {
+		return false, err
+	}
+	resolved, err := introspect.LoadSchema(dir)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range result.SingletonsCreated {
+		t, _ := resolved.Types.Get(name)
+		if err := fsio.Remove(dir, filepath.Join(dir, filepath.FromSlash(*t.Storage.Path)), false); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // namesFiles reports whether the snapshot's schema lets a relation name a
 // workspace file by path (policy `path_refs`), or cannot say.
 func namesFiles(dir string) bool {
-	resolved, err := introspect.LoadSchema(dir)
+	resolved, err := introspect.LoadSchemaAnyVocabulary(dir)
 	if err != nil {
 		return true
 	}
@@ -269,7 +290,7 @@ func scanReads(rel string, ignore *schema.IgnoreList) bool {
 // parsed ignores nothing here: the copy is then complete, and the scan reports
 // the bad file itself.
 func commitIgnore(ctx context.Context, root, commit, prefix string) *schema.IgnoreList {
-	out, code, err := runNoFetch(ctx, root, "cat-file", "blob", commit+":"+prefix+schema.IgnoreFile)
+	out, code, err := runContext(ctx, root, "cat-file", "blob", commit+":"+prefix+schema.IgnoreFile)
 	if err != nil || code != 0 {
 		return nil
 	}
@@ -401,7 +422,8 @@ func (w *treeWriter) stream(ctx context.Context, gitDir string, blobs []treeEntr
 	for _, b := range blobs {
 		stdin.WriteString(b.oid + "\n")
 	}
-	cmd := gitNoFetch(ctx, gitDir, &stdin, "cat-file", "--batch")
+	cmd := readCommandContext(ctx, gitDir, "cat-file", "--batch")
+	cmd.Stdin = &stdin
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()

@@ -9,6 +9,7 @@ package canon
 
 import (
 	"fmt"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,22 +21,11 @@ import (
 	"github.com/endgame-build/khub/internal/omap"
 )
 
-// ResolveMode selects the Python loader being mirrored: python-frontmatter's
-// PyYAML SafeLoader (YAML 1.1 — md frontmatter) or ruamel (YAML 1.2 — yaml
-// entities and the RT edit path). The two genuinely diverge (yes/on, 017,
-// sexagesimals); parity/corpus/load-cases.jsonl records both.
-type ResolveMode int
-
-const (
-	Mode12 ResolveMode = iota // ruamel YAML 1.2
-	Mode11                    // PyYAML SafeLoader YAML 1.1
-)
-
 // LoadDocMap parses one YAML document into an ordered map. A nil/empty
 // document returns an empty map; a non-mapping document returns the value
 // itself via LoadDoc for the caller's malformed-entity error.
-func LoadDocMap(text string, mode ResolveMode) (*omap.Map, any, error) {
-	v, err := LoadDocMode(text, mode)
+func LoadDocMap(text string) (*omap.Map, any, error) {
+	v, err := LoadDoc(text)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -48,12 +38,12 @@ func LoadDocMap(text string, mode ResolveMode) (*omap.Map, any, error) {
 	return nil, v, nil
 }
 
-// LoadDoc parses one YAML document with ruamel 1.2 resolution.
-func LoadDoc(text string) (any, error) { return LoadDocMode(text, Mode12) }
+// LoadDoc parses one YAML document, resolving plain scalars as YAML 1.2.
+func LoadDoc(text string) (any, error) {
+	return (&resolver{sizes: map[string]int{}}).load(text)
+}
 
-// LoadDocMode parses one YAML document, resolving plain scalars as YAML 1.1
-// (Mode11, the scan altitude) or 1.2 (Mode12, the edit altitude).
-func LoadDocMode(text string, mode ResolveMode) (any, error) {
+func (r *resolver) load(text string) (any, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, nil
 	}
@@ -66,40 +56,45 @@ func LoadDocMode(text string, mode ResolveMode) (any, error) {
 		return nil, fmt.Errorf("unacceptable character #x%04x: control characters are not allowed\n"+
 			"  in \"<unicode string>\", position %d", ch, i)
 	}
-	f, err := parser.ParseBytes([]byte(text), 0)
+	toks, was := lexRepaired(text)
+	if r.rereads != nil {
+		r.rereads.was = was
+	}
+	f, err := parser.Parse(toks, 0)
 	if err != nil {
 		return nil, err
 	}
 	if len(f.Docs) == 0 || f.Docs[0].Body == nil {
 		return nil, nil
 	}
-	anchors := map[string]any{}
-	r := &resolver{mode: mode}
-	return r.node(f.Docs[0].Body, anchors)
+	r.anchored = map[string]ast.Node{}
+	return r.node(f.Docs[0].Body, map[string]any{})
 }
 
-type resolver struct{ mode ResolveMode }
+// resolver counts the nodes a document expands to: nodes is every node read
+// so far, aliases included at their anchor's full size, and aliased is the
+// part the aliases added, which MaxAliasNodes caps. rereads is set only by
+// Rereads.
+type resolver struct {
+	nodes, aliased int
+	sizes          map[string]int      // anchor name → expanded node count
+	anchored       map[string]ast.Node // anchor name → the node it names
+	rereads        *rereader
+}
 
 func (r *resolver) node(n ast.Node, anchors map[string]any) (any, error) {
+	r.nodes++
 	switch x := n.(type) {
 	case *ast.MappingNode:
-		m := omap.New()
-		for _, mv := range x.Values {
-			if err := r.entry(mv, m, anchors); err != nil {
-				return nil, err
-			}
-		}
-		return m, nil
+		return r.mapping(x.Values, anchors)
 	case *ast.MappingValueNode: // single-pair mapping parses as this
-		m := omap.New()
-		if err := r.entry(x, m, anchors); err != nil {
-			return nil, err
-		}
-		return m, nil
+		return r.mapping([]*ast.MappingValueNode{x}, anchors)
 	case *ast.SequenceNode:
 		items := []any{}
-		for _, it := range x.Values {
+		for i, it := range x.Values {
+			r.rereads.push("[" + strconv.Itoa(i) + "]")
 			v, err := r.node(it, anchors)
+			r.rereads.pop()
 			if err != nil {
 				return nil, err
 			}
@@ -107,17 +102,27 @@ func (r *resolver) node(n ast.Node, anchors map[string]any) (any, error) {
 		}
 		return items, nil
 	case *ast.AnchorNode:
+		start := r.nodes
 		v, err := r.node(x.Value, anchors)
 		if err != nil {
 			return nil, err
 		}
-		anchors[x.Name.GetToken().Value] = v
+		name := x.Name.GetToken().Value
+		anchors[name] = v
+		r.anchored[name] = x.Value
+		r.sizes[name] = r.nodes - start
 		return v, nil
 	case *ast.AliasNode:
 		name := x.Value.GetToken().Value
 		v, ok := anchors[name]
 		if !ok {
 			return nil, fmt.Errorf("unknown alias '%s'", name)
+		}
+		r.nodes += r.sizes[name]
+		r.aliased += r.sizes[name]
+		if r.aliased > MaxAliasNodes {
+			return nil, fmt.Errorf("aliases expand past %d nodes; khub refuses the document "+
+				"rather than render an alias bomb — write the repeated values out", MaxAliasNodes)
 		}
 		return v, nil
 	case *ast.NullNode:
@@ -134,45 +139,110 @@ func (r *resolver) node(n ast.Node, anchors map[string]any) (any, error) {
 	}
 }
 
+// mapping resolves one mapping's pairs. A plain `<<` key is a YAML merge: its
+// value, a mapping or a list of them, supplies keys the mapping does not
+// write itself, so an explicit key wins wherever it sits. As in ruamel, the
+// explicit keys come first, then each merged mapping's new keys in list order.
+// Merged values are shared, so an alias in a merge counts toward
+// MaxAliasNodes like any other.
+func (r *resolver) mapping(values []*ast.MappingValueNode, anchors map[string]any) (*omap.Map, error) {
+	explicit := omap.New()
+	var merged []*omap.Map // the `<<` mappings in written order; goccy refuses a second `<<`
+	for _, mv := range values {
+		if _, isMerge := mv.Key.(*ast.MergeKeyNode); isMerge {
+			val, err := r.node(mv.Value, anchors)
+			if err != nil {
+				return nil, err
+			}
+			if merged, err = mergeSources(val); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err := r.entry(mv, explicit, anchors); err != nil {
+			return nil, err
+		}
+	}
+	r.rereads.merge(explicit, merged)
+	for _, mm := range merged {
+		for _, k := range mm.Keys() {
+			if _, has := explicit.Get(k); !has {
+				v, _ := mm.Get(k)
+				explicit.Set(k, v)
+			}
+		}
+	}
+	return explicit, nil
+}
+
+// mergeSources reads a `<<` value as the mappings it merges.
+func mergeSources(v any) ([]*omap.Map, error) {
+	if m, ok := v.(*omap.Map); ok {
+		return []*omap.Map{m}, nil
+	}
+	if list, ok := v.([]any); ok {
+		out := make([]*omap.Map, 0, len(list))
+		for _, item := range list {
+			m, ok := item.(*omap.Map)
+			if !ok {
+				return nil, fmt.Errorf("expected a mapping for merging, but found %s", PyTypeName(item))
+			}
+			out = append(out, m)
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("expected a mapping or list of mappings for merging, but found %s", PyTypeName(v))
+}
+
 func (r *resolver) entry(mv *ast.MappingValueNode, m *omap.Map, anchors map[string]any) error {
+	r.rereads.inKey(true)
 	keyAny, err := r.node(mv.Key, anchors)
+	r.rereads.inKey(false)
 	if err != nil {
 		return err
 	}
 	key, ok := scalarKeyString(keyAny)
+	if _, isFloat := keyAny.(float64); isFloat {
+		key, ok = r.spelling(mv.Key), true // `12e4` is a name here, kept as written
+	}
 	if !ok {
 		return fmt.Errorf("unsupported mapping key %v", keyAny)
 	}
-	if key == "<<" { // YAML merge: existing keys win, merges apply in order
-		val, err := r.node(mv.Value, anchors)
-		if err != nil {
+	if _, dup := m.Get(key); dup {
+		if err := r.rereads.collision(m, key, r.spelling(mv.Key)); err != nil {
 			return err
 		}
-		merges := []any{val}
-		if lst, isList := val.([]any); isList {
-			merges = lst
-		}
-		for _, mg := range merges {
-			if mm, isMap := mg.(*omap.Map); isMap {
-				for _, k := range mm.Keys() {
-					if _, exists := m.Get(k); !exists {
-						v, _ := mm.Get(k)
-						m.Set(k, v)
-					}
-				}
-			}
-		}
-		return nil
-	}
-	if _, dup := m.Get(key); dup {
 		return fmt.Errorf("duplicate key '%s'", key)
 	}
+	r.rereads.named(m, key, r.spelling(mv.Key))
+	r.rereads.push(key)
 	val, err := r.node(mv.Value, anchors)
+	r.rereads.pop()
 	if err != nil {
 		return err
 	}
+	r.rereads.unmerged(m, key, val)
 	m.Set(key, val)
 	return nil
+}
+
+// spelling is a scalar key as its author wrote it, behind any `?`, tag,
+// anchor or alias.
+func (r *resolver) spelling(key ast.Node) string {
+	for {
+		switch x := key.(type) {
+		case *ast.MappingKeyNode:
+			key = x.Value
+		case *ast.TagNode:
+			key = x.Value
+		case *ast.AnchorNode:
+			key = x.Value
+		case *ast.AliasNode:
+			key = r.anchored[x.Value.GetToken().Value]
+		default:
+			return key.GetToken().Value
+		}
+	}
 }
 
 func scalarKeyString(v any) (string, bool) {
@@ -208,7 +278,84 @@ func (r *resolver) scalar(n ast.Node) (any, error) {
 		return lit.Value.Value, nil
 	}
 	s := tok.Value
-	return ResolvePlainScalarMode(s, r.mode), nil
+	if folded, ok := foldPlain(tok.Origin, s); ok {
+		s = folded
+	}
+	r.rereads.scalar(tok, s)
+	return ResolvePlainScalar(s), nil
+}
+
+// foldPlain folds a multi-line plain scalar from its source text the way the
+// YAML spec does (and PyYAML and ruamel with it): white space around each line
+// break is dropped, a single break folds to one space, and n blank lines keep
+// n newlines. goccy gets this wrong once a continuation line starts with `-`:
+// from there on it keeps the white space before each break, so `khub get`
+// read a value khub itself had wrapped with a doubled space at the fold.
+// It also keeps a trailing `# comment` inside the value.
+//
+// A single-line scalar keeps goccy's value (ok false). So does any source
+// whose folded words are not goccy's words, or their prefix with only a
+// `#` comment after it — the check that the token's Origin holds the scalar
+// and nothing else.
+func foldPlain(origin, value string) (string, bool) {
+	src := strings.ReplaceAll(origin, "\r\n", "\n")
+	src = strings.ReplaceAll(src, "\r", "\n")
+	if !strings.Contains(strings.Trim(src, " \t\n"), "\n") {
+		return "", false
+	}
+	var b strings.Builder
+	blank, started := 0, false
+	lines := strings.Split(src, "\n")
+	for n, line := range lines {
+		line = strings.Trim(line, " \t")
+		comment := false
+		for i := 0; i < len(line); i++ {
+			if line[i] == '#' && (i == 0 || line[i-1] == ' ' || line[i-1] == '\t') {
+				line, comment = strings.TrimRight(line[:i], " \t"), true
+				break
+			}
+		}
+		switch {
+		case line == "" && !started:
+		case line == "":
+			blank++
+		default:
+			if started {
+				if blank == 0 {
+					b.WriteByte(' ')
+				} else {
+					b.WriteString(strings.Repeat("\n", blank))
+				}
+			}
+			b.WriteString(line)
+			started, blank = true, 0
+		}
+		if comment {
+			// A comment ends a plain scalar. Text on a later line is malformed
+			// (PyYAML rejects it) and goccy kept it in the value; folding it
+			// away would drop it silently, so goccy's value stands.
+			if strings.TrimSpace(strings.Join(lines[n+1:], "")) != "" {
+				return "", false
+			}
+			break
+		}
+	}
+	folded := b.String()
+	// goccy drops a tab inside the scalar (see lexYAML), so neither side counts one.
+	want, got := strings.Fields(strings.ReplaceAll(folded, "\t", "")), strings.Fields(strings.ReplaceAll(value, "\t", ""))
+	if len(want) == 0 || len(want) > len(got) {
+		return "", false
+	}
+	for i := range want {
+		if want[i] != got[i] {
+			return "", false
+		}
+	}
+	// goccy may only have more words when they are the comment it kept.
+	if len(got) > len(want) && !strings.HasPrefix(got[len(want)], "#") {
+		return "", false
+	}
+	return folded, true
 }
 
 // firstNonPrintable reports the first character PyYAML's Reader would reject.
@@ -230,9 +377,6 @@ func firstNonPrintable(s string) (pos int, ch rune, bad bool) {
 	return 0, 0, false
 }
 
-// ResolvePlainScalar maps a plain YAML scalar to its ruamel-1.2 value.
-func ResolvePlainScalar(s string) any { return ResolvePlainScalarMode(s, Mode12) }
-
 var (
 	pyBool11  = regexp.MustCompile(`^(?:yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF)$`)
 	pyInt11   = regexp.MustCompile(`^(?:[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+)$`)
@@ -241,35 +385,60 @@ var (
 	sexa      = regexp.MustCompile(`^[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+$`)
 )
 
-// ResolvePlainScalarMode types a plain scalar as YAML 1.1 or 1.2 would:
-// the two differ on yes/no/on/off, octals and sexagesimals.
-func ResolvePlainScalarMode(s string, mode ResolveMode) any {
-	if mode == Mode11 {
-		switch s {
-		case "~", "null", "Null", "NULL", "":
-			return nil
-		}
-		if pyBool11.MatchString(s) {
-			low := strings.ToLower(s)
-			return low == "yes" || low == "true" || low == "on"
-		}
-		if pyInt11.MatchString(s) {
-			if sexa.MatchString(s) {
-				return parseSexagesimal(s)
-			}
-			return parseYAMLInt11(s)
-		}
-		if pyFloat11.MatchString(s) {
-			return parseYAMLFloat(s)
-		}
-		if pyTS11.MatchString(s) {
-			if len(s) == 10 && !strings.ContainsAny(s, "Tt :") {
-				return Date{ISO: s}
-			}
-			return DateTime{ISO: s}
-		}
-		return s
+// resolve11 types a plain scalar as YAML 1.1 (PyYAML) does. It differs from
+// ResolvePlainScalar on yes/no/on/off, octals, sexagesimals and exponents
+// without a dot. khub reads nothing by it: the emitter quotes what a 1.1
+// reader would misread, and Rereads names what khub once read this way.
+func resolve11(s string) any {
+	switch s {
+	case "~", "null", "Null", "NULL", "":
+		return nil
 	}
+	if pyBool11.MatchString(s) {
+		low := strings.ToLower(s)
+		return low == "yes" || low == "true" || low == "on"
+	}
+	if pyInt11.MatchString(s) {
+		if sexa.MatchString(s) {
+			return parseSexagesimal(s)
+		}
+		return parseYAMLInt11(s)
+	}
+	if pyFloat11.MatchString(s) {
+		return parseYAMLFloat(s)
+	}
+	if pyTS11.MatchString(s) {
+		if len(s) == 10 && !strings.ContainsAny(s, "Tt :") {
+			return Date{ISO: s}
+		}
+		return DateTime{ISO: s}
+	}
+	return s
+}
+
+var (
+	underscoreLed = regexp.MustCompile(`^[-+]?_`)
+	dotLedPower   = regexp.MustCompile(`^\.[0-9]+[eE][0-9]+$`)
+)
+
+// ResolvePlainScalar types a plain scalar as YAML 1.2: the core schema plus
+// ruamel's timestamps, `0b` integers and `_` between digits. It departs from
+// ruamel twice, on the core schema's side: `_1` is text and `.5e3` a number.
+// The emitter quotes a string of either form, so neither changes what khub
+// writes. `-.5e3` stays text, as ruamel reads it, because the emitter writes
+// that string plain.
+func ResolvePlainScalar(s string) any {
+	switch {
+	case underscoreLed.MatchString(s):
+		return s
+	case dotLedPower.MatchString(s):
+		return parseYAMLFloat(s)
+	}
+	return resolveRuamel(s)
+}
+
+// resolveRuamel types a plain scalar by the table the emitter quotes against.
+func resolveRuamel(s string) any {
 	switch s {
 	case "~", "null", "Null", "NULL", "":
 		return nil
@@ -313,10 +482,21 @@ func parseYAMLInt11(s string) any {
 		}
 		return n
 	}
-	if neg {
-		t = "-" + t
+	return bigInt(s, t, base, neg)
+}
+
+// bigInt is an integer past int64, parsed in its base and carried as the
+// decimal literal Python's unbounded int would print. Digits the base does
+// not hold stay the string the scalar was.
+func bigInt(s, digits string, base int, neg bool) any {
+	n, ok := new(big.Int).SetString(digits, base)
+	if !ok {
+		return s
 	}
-	return BigInt{Literal: t}
+	if neg {
+		n.Neg(n)
+	}
+	return BigInt{Literal: n.String()}
 }
 
 func parseSexagesimal(s string) any {
@@ -360,10 +540,7 @@ func parseYAMLInt(s string) any {
 		}
 		return n
 	}
-	if neg {
-		t = "-" + t
-	}
-	return BigInt{Literal: t} // decimal big ints only; radix big ints are unreachable in khub data
+	return bigInt(s, t, base, neg)
 }
 
 func parseYAMLFloat(s string) float64 {

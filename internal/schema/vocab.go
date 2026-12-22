@@ -21,15 +21,20 @@ package schema
 import (
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
-// Scalar attribute types (schema_model.ScalarType).
-var scalarTypes = []string{"text", "number", "date", "datetime", "bool", "list"}
+// Attribute types (schema_model.ScalarType, plus `object`). An object's
+// value is a mapping whose keys `fields` declares; a list's elements may be
+// declared by `items`.
+var scalarTypes = []string{"text", "number", "date", "datetime", "bool", "list", "object"}
 
 // Layout literal set (schema_model.TypeDecl.layout).
 var layoutLiterals = []string{"file", "folder", "collection", "singleton"}
@@ -56,8 +61,9 @@ const TemplateNamePattern = `^[a-z][a-z0-9-]*$`
 
 var templateNameRE = regexp.MustCompile(TemplateNamePattern)
 
-// AttrDecl is a scalar or enum attribute declaration. Type may be omitted on
-// an override (it is inherited from the base) or when Enum is given.
+// AttrDecl is an attribute declaration. Type may be omitted on an override
+// (it is inherited from the base) or when Enum is given. Fields and Items nest
+// the same grammar: the keys of an object, the element of a list.
 type AttrDecl struct {
 	Type *string // nil = not declared
 	// nil = not declared: an override inherits the base's required, while an
@@ -66,6 +72,8 @@ type AttrDecl struct {
 	Default  any      // nil = not declared (Python cannot tell `default: null` from absent either)
 	Enum     []string // nil/empty = not declared (Python truthiness: [] inherits the base's)
 	Pattern  *string
+	Fields   *Ordered[*AttrDecl] // nil = not declared
+	Items    *AttrDecl           // nil = not declared
 }
 
 // ToDecl is the `to:` union — a single type name (or the literal "any"), or a
@@ -86,6 +94,16 @@ type RelationDecl struct {
 	Inverse  *string
 	// `check` reports elementary and self cycles over every acyclic predicate.
 	Acyclic bool
+}
+
+// RetentionDecl is a type's end-of-life rule, authored in policy as
+// `retention: { days: N, no_outbound: true }`. `check` reports an entity whose
+// effective date (`updated`, else `created`) is more than Days old, and, with
+// NoOutbound, only one that also has no outbound edge. A finding is reported,
+// never acted on: nothing in khub deletes an entity.
+type RetentionDecl struct {
+	Days       int
+	NoOutbound bool
 }
 
 // IDPrefixDecl is a prefix chosen by the value of another attribute (By), one
@@ -122,6 +140,9 @@ type TypeDecl struct {
 	Required bool
 	// Opt out of the orphan sweep (see schema_model.TypeDecl.orphan).
 	Orphan bool
+	// Policy `retention`: the end-of-life rule `check` reports against. nil
+	// when undeclared.
+	Retention *RetentionDecl
 	// Prefixed ids: `add` mints `<prefix>-<slug>` instead of a bare slug.
 	IDPrefix *IDPrefixSpec
 	// Dated ids: the minted id carries the day it was minted on
@@ -137,6 +158,15 @@ type TypeDecl struct {
 	// workspace file by its path. One that is an entity's file is an edge to
 	// it; any other existing file satisfies an `any` relation without an edge.
 	PathRefs bool
+	// Policy `waive`: per-entity check-finding waivers, each with its reason,
+	// in authored order. See Waiver.
+	Waivers []Waiver
+	// Policy `locked: true`: the type is load-bearing, and `khub upgrade`
+	// refuses a schema that drops it unless the run names it in --unlock.
+	Locked bool
+	// Policy `locked_relations`: the type's own predicates held the same way,
+	// in authored order. Resolve refuses a name the type does not declare.
+	LockedRelations []string
 	// The declared template stem (.khub/templates/<name>.yaml). nil = the
 	// standing convention (the type's own name); see TemplateOff for the
 	// explicit opt-out. A NAME, never a path: templates live in one directory,
@@ -158,6 +188,14 @@ type BaseBlock struct {
 	Relations  *Ordered[*RelationDecl]
 }
 
+// orEmpty returns the block, or an empty one when no base was supplied.
+func (b *BaseBlock) orEmpty() *BaseBlock {
+	if b != nil {
+		return b
+	}
+	return &BaseBlock{Attributes: NewOrdered[*AttrDecl](), Relations: NewOrdered[*RelationDecl]()}
+}
+
 // SchemaFile is a whole authored schema input, post-merge: the base block plus
 // one merged TypeDecl per type — each type's ontology delta annotated with its
 // policy gates and storage config, joined by type name.
@@ -171,6 +209,9 @@ type SchemaFile struct {
 	// document is walked first, as the vocabulary walk does everywhere else.
 	UnknownPolicy  []string
 	UnknownStorage []string
+	// Unevaluated lists what an Ossie document carries that khub keeps and
+	// does not act on.
+	Unevaluated []Unevaluated
 }
 
 // --- the storage matrix (schema_model.TypeDecl._storage_matrix) --------------
@@ -186,6 +227,9 @@ func (t *TypeDecl) storageMatrix() error {
 	case "singleton":
 		if t.Path == nil || *t.Path == "" {
 			return errors.New("a singleton type needs path: the exact file it lives at")
+		}
+		if err := reservedLeaf(*t.Path); err != nil {
+			return err
 		}
 		suffix := strings.TrimLeft(pySuffix(*t.Path), ".")
 		fmtv := t.Format
@@ -290,11 +334,24 @@ func (t *TypeDecl) parseTemplates() error {
 			return fmt.Errorf("'%s' in a list of paths is not a template; "+
 				"each entry places {slug}", raw)
 		}
+		if err := reservedLeaf(raw); err != nil {
+			return err
+		}
 		tp, err := ParseTemplate(raw, t.Format)
 		if err != nil {
 			return err
 		}
 		t.Templates = append(t.Templates, tp)
+	}
+	return nil
+}
+
+// reservedLeaf refuses a storage path whose file is OKF navigation: an entity
+// stored there would never be read back.
+func reservedLeaf(p string) error {
+	if name := path.Base(p); ReservedEntityName(name) {
+		return fmt.Errorf("'%s' stores entities at %s, which OKF reserves for navigation; "+
+			"choose another file name", p, name)
 	}
 	return nil
 }
@@ -322,6 +379,9 @@ type vocabErr struct {
 	kind string // pydantic error type: "extra_forbidden", "value_error", …
 	loc  []string
 	msg  string
+	// ossie marks an unknown key of an Ossie document, as opposed to one of
+	// khub's own vocabulary.
+	ossie bool
 }
 
 type vocabCollector struct{ list []vocabErr }
@@ -345,7 +405,15 @@ const (
 	msgList      = "Input should be a valid list"
 	msgDict      = "Input should be a valid dictionary"
 	msgMissing   = "Field required"
+	msgInt       = "Input should be a valid integer"
 	msgExtra     = "Extra inputs are not permitted"
+	msgTooShort  = "String should have at least 1 character"
+)
+
+// The waive-specific messages (khub's own, not pydantic's catalog).
+const (
+	msgWaiveSlug  = "Value error, a waiver names an entity by its slug, and a key here is empty; quote a key YAML reads as null, a number or a boolean"
+	msgWaiveEmpty = "Dictionary should have at least 1 item after validation, not 0"
 )
 
 func msgModel(name string) string {
@@ -382,7 +450,11 @@ func msgPattern(pattern string) string {
 // (Required from policy, Layout/Path/Format from storage, Attributes/Relations
 // from ontology), so it can only run once the merge is complete — Resolve does
 // it, beside checkCollectionPaths.
-func validateSchemaFile(raw *omap.Map) (*SchemaFile, []vocabErr) {
+//
+// ossieDoc, when given, is the Ossie ontology document that declares the
+// types in place of `ontology.entities`. It is read after the base block,
+// because a rule may tighten a base attribute the type does not redeclare.
+func validateSchemaFile(raw, ossieDoc *omap.Map) (*SchemaFile, []vocabErr, *errs.Located) {
 	c := &vocabCollector{}
 	sf := &SchemaFile{Entities: NewOrdered[*TypeDecl]()}
 
@@ -409,6 +481,13 @@ func validateSchemaFile(raw *omap.Map) (*SchemaFile, []vocabErr) {
 			c.add("dict_type", []string{"ontology"}, msgDict)
 		}
 	}
+	if ossieDoc != nil {
+		decls, unevaluated, err := buildOssieDecls(ossieDoc, sf.Base, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		sf.Entities, sf.Unevaluated = decls, unevaluated
+	}
 
 	sf.UnknownPolicy = applyLayer(raw, "policy", sf, c, applyPolicyDecl)
 	sf.UnknownStorage = applyLayer(raw, "storage", sf, c, applyStorageDecl)
@@ -418,7 +497,7 @@ func validateSchemaFile(raw *omap.Map) (*SchemaFile, []vocabErr) {
 			c.add("extra_forbidden", []string{k}, msgExtra)
 		}
 	}
-	return sf, c.list
+	return sf, c.list, nil
 }
 
 // applyLayer walks one annotating layer (policy or storage), folding each entry
@@ -499,7 +578,125 @@ func applyPolicyDecl(m *omap.Map, td *TypeDecl, loc []string, c *vocabCollector)
 	td.Required = takeBool(m, "required", loc, c)
 	td.Orphan = takeBool(m, "orphan", loc, c)
 	td.PathRefs = takeBool(m, "path_refs", loc, c)
-	addExtras(m, loc, c, "required", "orphan", "path_refs")
+	if rv, has := m.Get("retention"); has {
+		td.Retention = buildRetentionDecl(rv, at(loc, "retention"), c)
+	}
+	td.Waivers = takeWaivers(m, loc, c)
+	td.Locked = takeBool(m, "locked", loc, c)
+	if lv, has := m.Get("locked_relations"); has && lv != nil {
+		for _, rn := range takeStrList(lv, at(loc, "locked_relations"), c) {
+			if !slices.Contains(td.LockedRelations, rn) {
+				td.LockedRelations = append(td.LockedRelations, rn)
+			}
+		}
+	}
+	addExtras(m, loc, c, "required", "orphan", "path_refs", "retention", "waive", "locked", "locked_relations")
+}
+
+// takeWaivers reads policy `waive`: a mapping of slug to a mapping of check
+// bucket to the reason the finding is accepted.
+//
+//	waive:
+//	  legacy-billing:
+//	    orphans: Retired; kept as the audit trail of the 2025 migration.
+//
+// A reason is mandatory and non-blank — a waiver nobody can explain is the
+// thing the feature exists to prevent. Whether the slug names an entity is not
+// asked here: the schema resolves before the scan, and capture is never
+// blocked, so a waiver matching nothing is `check`'s finding (stale_waivers).
+func takeWaivers(m *omap.Map, loc []string, c *vocabCollector) []Waiver {
+	v, has := m.Get("waive")
+	if !has || v == nil {
+		return nil
+	}
+	wl := at(loc, "waive")
+	wm, isMap := v.(*omap.Map)
+	if !isMap {
+		c.add("dict_type", wl, msgDict)
+		return nil
+	}
+	var out []Waiver
+	for _, slug := range wm.Keys() {
+		ev, _ := wm.Get(slug)
+		el := at(wl, slug)
+		// A plain `null:` or `~:` key loads as "" — no entity has that slug.
+		// The YAML resolver has already turned other non-string keys into
+		// text by now (`0x10:` is "16"); those surface as stale waivers.
+		if strings.TrimSpace(slug) == "" {
+			c.add("value_error", wl, msgWaiveSlug)
+			continue
+		}
+		em, isEntryMap := ev.(*omap.Map)
+		if !isEntryMap {
+			c.add("dict_type", el, msgDict)
+			continue
+		}
+		if em.Len() == 0 {
+			c.add("too_short", el, msgWaiveEmpty)
+			continue
+		}
+		for _, finding := range em.Keys() {
+			rv, _ := em.Get(finding)
+			fl := at(el, finding)
+			if !slices.Contains(WaivableFindings, finding) {
+				c.add("literal_error", fl, msgLiteral(WaivableFindings))
+				continue
+			}
+			reason, isStr := rv.(string)
+			if !isStr {
+				c.add("string_type", fl, msgString)
+				continue
+			}
+			if strings.TrimSpace(reason) == "" {
+				c.add("string_too_short", fl, msgTooShort)
+				continue
+			}
+			out = append(out, Waiver{Slug: slug, Finding: finding, Reason: reason})
+		}
+	}
+	return out
+}
+
+// buildRetentionDecl validates `retention: { days, no_outbound }`. `days` is
+// required and at least 1: a zero-day rule would report every dated entity on
+// the day it was written.
+func buildRetentionDecl(v any, loc []string, c *vocabCollector) *RetentionDecl {
+	m, ok := v.(*omap.Map)
+	if !ok {
+		c.add("model_type", loc, msgModel("RetentionDecl"))
+		return nil
+	}
+	rd := &RetentionDecl{}
+	if dv, has := m.Get("days"); has {
+		switch n, isInt := intStrict(dv); {
+		case !isInt:
+			c.add("int_type", at(loc, "days"), msgInt)
+		case n < 1:
+			c.add("greater_than_equal", at(loc, "days"), "Input should be greater than or equal to 1")
+		default:
+			rd.Days = n
+		}
+	} else {
+		c.add("missing", at(loc, "days"), msgMissing)
+	}
+	// Lax like every other vocabulary boolean (`required`, `orphan`,
+	// `path_refs`, a relation's `many`): one reading of `yes`/`true` across
+	// the schema. `days` is strict because a string there is a typo.
+	rd.NoOutbound = takeBool(m, "no_outbound", loc, c)
+	addExtras(m, loc, c, "days", "no_outbound")
+	return rd
+}
+
+// intStrict reads a YAML integer. A bool, a float or a numeric string is not
+// one: `days: "30"` or `days: 1.5` is a typo worth refusing, not coercing.
+func intStrict(v any) (int, bool) {
+	switch x := v.(type) {
+	case int:
+		return x, true
+	case int64:
+		return int(x), true
+	}
+	return 0, false
 }
 
 // applyStorageDecl folds a type's STORAGE delta — where and how its bytes
@@ -598,7 +795,13 @@ func buildAttrDecl(v any, loc []string, c *vocabCollector) *AttrDecl {
 		ad.Enum = takeStrList(ev, at(loc, "enum"), c)
 	}
 	ad.Pattern = takeStrOrNil(m, "pattern", loc, c)
-	addExtras(m, loc, c, "type", "required", "default", "enum", "pattern")
+	if _, has := m.Get("fields"); has {
+		ad.Fields = buildAttrMap(m, "fields", loc, c)
+	}
+	if iv, has := m.Get("items"); has {
+		ad.Items = buildAttrDecl(iv, at(loc, "items"), c)
+	}
+	addExtras(m, loc, c, "type", "required", "default", "enum", "pattern", "fields", "items")
 	return ad
 }
 

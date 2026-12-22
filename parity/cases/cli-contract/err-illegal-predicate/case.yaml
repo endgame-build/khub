@@ -2,4 +2,4 @@ steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
 - argv: ["add", "requirement", "--title", "R", "--kind", "functional"]
 - argv: ["add", "requirement", "--title", "S", "--kind", "functional"]
-- argv: ["link", "req-r", "supersedes", "req-s"]
+- argv: ["link", "req-r", "affects", "req-s"]
