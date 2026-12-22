@@ -87,6 +87,15 @@ func CheckModel(doc *omap.Map) error {
 			if err := checkBlock(list, item); err != nil {
 				return fmt.Errorf("%s '%s': %s", list, name, err.Error())
 			}
+
+			// body is khub's prose key. A value it cannot read faults the whole
+			// model here, so no list loads from a file another list rejects.
+			_, rec := Project(item)
+			if body, _ := rec.Get("body"); body != nil {
+				if _, isText := body.(string); !isText {
+					return fmt.Errorf("%s '%s': its 'body' is not text", list, name)
+				}
+			}
 		}
 	}
 	return nil

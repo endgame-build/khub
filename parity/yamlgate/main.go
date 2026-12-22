@@ -443,7 +443,7 @@ func flowList(src, key string) bool {
 // `- {key: value, …}`.
 func flowItem(src string, item *omap.Map) bool {
 	if item.Len() == 0 {
-		return false
+		return true // `{}`, the one way to write an empty mapping
 	}
 	first := item.Keys()[0] + ":"
 	for _, l := range strings.Split(src, "\n") {

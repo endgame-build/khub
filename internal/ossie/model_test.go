@@ -166,6 +166,7 @@ func TestCheckModelRefuses(t *testing.T) {
 		"case":      {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: Orders\n- name: orders\n", "without case"},
 		"two khub":  {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a\n  nonportable_extensions:\n  - {vendor_name: KHUB, data: {}}\n  - {vendor_name: KHUB, data: {}}\n", "two KHUB"},
 		"collision": {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a\n  nonportable_extensions:\n  - {vendor_name: KHUB, data: {source: x}}\n", "'source'"},
+		"body":      {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a\nmetrics:\n- name: b\n  nonportable_extensions:\n  - {vendor_name: KHUB, data: {body: 42}}\n", "metrics 'b': its 'body' is not text"},
 	} {
 		err := CheckModel(loadModel(t, tc.text))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
