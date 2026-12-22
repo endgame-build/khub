@@ -21,7 +21,7 @@ steps:
     {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_recent","arguments":{"days":-1},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
 - argv: ["mcp"]
   stdin: |
-    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_get","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_get","arguments":{"id":[]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
 - argv: ["mcp"]
   stdin: |
     {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_search","arguments":{"text":"token","limit":1},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}

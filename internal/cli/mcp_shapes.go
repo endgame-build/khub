@@ -23,6 +23,10 @@ type mcpSpec struct {
 	// lead a model to the right tool.
 	describe string
 
+	// required are the positionals the command refuses to go without although
+	// its usage line brackets them.
+	required []string
+
 	// writes are the options that write. The tool does not offer them.
 	writes []string
 }
@@ -36,7 +40,7 @@ var mcpSpecs = map[string]mcpSpec{
 		"okf_conformant", jsType("boolean"), "okf_nonconformant", jsStrings(),
 		"stray", jsType("integer"), "malformed", jsType("integer"),
 	))},
-	"get": {output: func(fields []string) *omap.Map {
+	"get": {required: []string{"id"}, output: func(fields []string) *omap.Map {
 		// One id answers with the record, several with a list of them.
 		s := jsObject("id", jsType("string"), "type", jsType("string"), "slug", jsType("string"),
 			"path", jsType("string"), "frontmatter", jsFrontmatter(fields), "body", jsType("string"),
@@ -71,7 +75,7 @@ var mcpSpecs = map[string]mcpSpec{
 		jsObject("text", jsType("string"), "also", jsStrings(), "match", jsStrings(),
 			"plain", jsType("boolean"), "type", jsType("string", "null"), "limit", jsType("integer")),
 	))},
-	"retrieve": {describe: "Gather the entities around a topic in one call: search hits and what they link to.", output: func(fields []string) *omap.Map {
+	"retrieve": {describe: "Gather the entities around a topic in one call: search hits and what they link to. Takes text, id or both.", output: func(fields []string) *omap.Map {
 		return jsObject(
 			"count", jsType("integer"),
 			"entities", jsList(jsNode(append(jsFlags(),

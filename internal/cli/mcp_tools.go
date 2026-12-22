@@ -86,6 +86,9 @@ func mcpToolFor(cmd *cobra.Command, path []string, spec mcpSpec) mcpTool {
 		t.desc = strings.TrimSuffix(t.desc, ".") + "."
 	}
 	t.args = mcpPositionals(cmd)
+	for i, a := range t.args {
+		t.args[i].required = a.required || slices.Contains(spec.required, a.name)
+	}
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		if f.Name == "format" || f.Name == "help" || slices.Contains(spec.writes, f.Name) {
 			return

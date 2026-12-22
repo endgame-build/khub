@@ -105,7 +105,7 @@ func (t mcpTool) call(ctx context.Context, exe, ws string, args *omap.Map) mcpse
 	cmd.Dir, cmd.Stdout, cmd.Stderr = ws, &stdout, &stderr
 	// In a partial clone git fetches what a read lacks, over the network and
 	// into .git. A tool does neither.
-	cmd.Env = append(os.Environ(), gitlog.NoLazyFetch)
+	cmd.Env = append(os.Environ(), gitlog.Offline...)
 	err := cmd.Run()
 
 	var exit *exec.ExitError

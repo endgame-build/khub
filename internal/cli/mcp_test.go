@@ -104,6 +104,7 @@ func TestMcpArgv(t *testing.T) {
 		{"khub_review", `{"record":"-"}`, `unknown_argument record`},
 		{"khub_status", `{"x":1}`, `unknown_argument x`},
 		{"khub_search", `{}`, `invalid_argument text`},
+		{"khub_get", `{}`, `invalid_argument id`},
 		{"khub_query", `{"type":["a"]}`, `invalid_argument type`},
 		{"khub_query", `{"fields":"a"}`, `invalid_argument fields`},
 		{"khub_query", `{"fields":{"a=b":"c"}}`, `invalid_argument fields.a=b`},
@@ -505,6 +506,31 @@ func TestMcpFetchesNothingInAPartialClone(t *testing.T) {
 	}
 	if r := runCLI(t, self, clone, false, "recent"); strings.Contains(r.stderr, "partial clone") || !strings.Contains(r.stdout, "cmp-undated") {
 		t.Errorf("khub recent itself still reads the whole history: %s", r)
+	}
+}
+
+// A tool that lists no required argument answers a call that sends none, or
+// refuses for a reason its description or the workspace gives.
+func TestMcpNamesItsRequiredArguments(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	if r := runCLI(t, self, ws, false, "init", "build-hub", ".", "--no-wire"); r.code != 0 {
+		t.Fatal(r)
+	}
+	for _, tool := range mcpTools(newRoot()) {
+		if slices.ContainsFunc(tool.args, func(a mcpArg) bool { return a.required }) {
+			continue
+		}
+		got := callTool(t, self, ws, tool.name, `{}`)
+		if !got.IsError {
+			continue
+		}
+		if text := got.Content[0].Text; !strings.Contains(text, `"no_seed"`) && !strings.Contains(text, `"no_schema_snapshot"`) {
+			t.Errorf("%s lists no required argument and refuses a call without one: %s", tool.name, text)
+		}
 	}
 }
 

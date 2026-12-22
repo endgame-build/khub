@@ -5,9 +5,9 @@
   "skill.setup.description_chars": 161,
   "wire.build-hub.CLAUDE.md.bytes": 4357,
   "wire.build-hub.AGENTS.md.bytes": 4220,
-  "mcp.build-hub.tools_list.bytes": 29224,
+  "mcp.build-hub.tools_list.bytes": 29266,
   "wire.firm-ops.CLAUDE.md.bytes": 3428,
   "wire.firm-ops.AGENTS.md.bytes": 3291,
-  "mcp.firm-ops.tools_list.bytes": 30034,
+  "mcp.firm-ops.tools_list.bytes": 30076,
   "mcp.instructions.chars": 1379
 }

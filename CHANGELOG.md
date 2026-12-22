@@ -16,6 +16,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   [MCP server](docs/cli.md#mcp-server).
 - Error codes `mcp_needs_pipe`, `unknown_argument` and `invalid_argument`, all
   from `khub mcp`.
+- `khub recent` and `khub stale` print a `note:` to stderr when git fails to
+  read some of the history, so that a missing date does not pass unseen.
 
 ## [0.38.1] — 2026-12-22
 
