@@ -371,7 +371,7 @@ func passes(node index.Node, meta *omap.Map, g *graph.Graph, f Filters,
 		case isAttr && got == nil:
 			got = attr.Default
 		}
-		if !fieldMatches(got, wanted) {
+		if !fieldMatches(got, wanted) && (!isAttr || !fieldMatches(attr.Typed(got), wanted)) {
 			return false
 		}
 	}

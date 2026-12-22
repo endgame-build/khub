@@ -23,6 +23,13 @@ const firstMask = '\ufffe'
 //   - Tabs inside a plain scalar are content (YAML 1.2, s-white). goccy
 //     drops some or all of them, and `b<tab>c` reads as `bc`.
 func lexYAML(text string) token.Tokens {
+	toks, _ := lexRepaired(text)
+	return toks
+}
+
+// lexRepaired also answers what goccy read each repaired token as.
+func lexRepaired(text string) (token.Tokens, map[*token.Token]string) {
+	was := map[*token.Token]string{}
 	var toks token.Tokens
 	mask := ""
 	if strings.Contains(text, "<<") {
@@ -36,9 +43,12 @@ func lexYAML(text string) token.Tokens {
 			tk.Value = strings.ReplaceAll(tk.Value, mask, "<")
 		}
 		plain := strings.Trim(tk.Origin, spaceChars)
-		if mask != "" && plain == "<<" && tk.Type == token.StringType && isKeyOnItsLine(toks, i) {
-			retype(tk, token.MergeKey(tk.Origin, tk.Position))
-			continue
+		if mask != "" && strings.HasSuffix(plain, "<<") && tk.Type == token.StringType && isKeyOnItsLine(toks, i) {
+			if plain == "<<" {
+				retype(tk, token.MergeKey(tk.Origin, tk.Position))
+				continue
+			}
+			was[tk] = "<<"
 		}
 		if strings.ContainsAny(plain, "\r\n") {
 			continue // foldPlain reads a multi-line scalar from its source
@@ -47,10 +57,13 @@ func lexYAML(text string) token.Tokens {
 		// scalar's own text never holds fewer tabs than its trimmed source, so
 		// it is left alone.
 		if strings.Count(tk.Value, "\t") < strings.Count(plain, "\t") && withoutTabs(tk.Value) == withoutTabs(plain) {
+			if _, set := was[tk]; !set {
+				was[tk] = tk.Value
+			}
 			retype(tk, token.New(plain, tk.Origin, tk.Position))
 		}
 	}
-	return toks
+	return toks, was
 }
 
 // lexMasked is goccy's lexer over text with every `<` spelled as mask, a rune
