@@ -64,3 +64,15 @@ steps:
 - argv: ["mcp"]
   stdin: |
     [{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_status","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}},{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}]
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_get","arguments":{"id":["cmp-auth\u0000"]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_get","arguments":{"id":[["cmp-auth"]]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_query","arguments":{"orphan":"yes"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_status","arguments":[1],"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
