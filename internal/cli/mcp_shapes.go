@@ -92,7 +92,7 @@ var mcpSpecs = map[string]mcpSpec{
 	"neighbors": {output: fixedShape(jsList(jsNode("predicate", jsType("string"),
 		"direction", jsType("string"), "derived", jsType("boolean"), "depth", jsType("integer"), "trust", jsTier())))},
 	"impact": {
-		describe: "List all an entity depends on, at any depth, or with reverse all that depends on it.",
+		describe: "Follow one relation from an entity, at any depth. That is depends_on unless predicate names another, and reverse follows it backwards, to what depends on the entity. khub_neighbors lists every relation.",
 		output:   fixedShape(jsList(jsNode("depth", jsType("integer")))),
 	},
 	"history": {

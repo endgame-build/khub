@@ -81,11 +81,17 @@ stays the surface for an agent that has one, and costs less context.
   verb validates against. A key added to a command's JSON is added to its shape
   in the same commit.
 - **It is read-only.** Write commands are not tools, nor is `doctor`, which
-  writes a probe file on Windows. A call runs with `gitlog.Offline`, because git
-  otherwise fetches what a partial clone lacks. An option that writes
-  on a read command is listed in that command's `writes`, which keeps it out of
-  the input schema and refuses it in a call. Flag values go as `--name=value`
+  writes a probe file on Windows. An option that writes on a read command is
+  listed in that command's `writes`, which keeps it out of the input schema and
+  refuses it in a call. Flag values go as `--name=value`
   and positionals after `--`, so no value can become an option.
+- **It is bounded.** `mcpMaxCalls` caps the calls that run at once and
+  `mcpMaxAnswer` the bytes of one answer. `docs/cli.md` states both, and the
+  instructions state the second. A call runs through `runGroup`, so stopping it
+  stops the git it started, and the server waits for that before it exits.
+- **Every request read is answered**, save one the client cancels on 2026-07-28.
+  `lineReader` refuses a batch before the SDK sees it, on each version that has
+  none. A request is on 2026-07-28 only when its own `_meta` says so.
 - **Pinned.** Parity pins its JSON-RPC bytes (`parity/cases/mcp`, one request
   per step, since calls run side by side) and `plugin/budget.json` pins its
   `tools/list` bytes.

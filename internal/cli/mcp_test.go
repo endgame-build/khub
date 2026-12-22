@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/spf13/cobra"
@@ -504,8 +506,156 @@ func TestMcpFetchesNothingInAPartialClone(t *testing.T) {
 	if objects() != before {
 		t.Error("a tool call fetched objects")
 	}
-	if r := runCLI(t, self, clone, false, "recent"); strings.Contains(r.stderr, "partial clone") || !strings.Contains(r.stdout, "cmp-undated") {
-		t.Errorf("khub recent itself still reads the whole history: %s", r)
+}
+
+// Impact follows one relation, so nothing may offer it as the whole answer to
+// what depends on an entity.
+func TestMcpSaysWhatImpactFollows(t *testing.T) {
+	impact := mcpSpecs["impact"].describe
+	for _, word := range []string{"one relation", "depends_on", "predicate", "khub_neighbors"} {
+		if !strings.Contains(impact, word) {
+			t.Errorf("khub_impact's description does not say %q: %s", word, impact)
+		}
+	}
+	if !strings.Contains(mcpInstructions, "khub_impact follows depends_on, or the predicate you name") {
+		t.Error("the instructions do not say which relation khub_impact follows")
+	}
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "build-hub", ".", "--no-wire"},
+		{"add", "system", "--title", "Core", "--id", "core"},
+		{"add", "component", "--title", "Gate", "--kind", "service", "--system", "core"},
+	} {
+		if r := runCLI(t, self, ws, false, args...); r.code != 0 {
+			t.Fatal(r)
+		}
+	}
+	id := "system/core"
+	for args, found := range map[string]bool{
+		`{"id":"` + id + `","reverse":true}`:                      false,
+		`{"id":"` + id + `","reverse":true,"predicate":"system"}`: true,
+	} {
+		got := callTool(t, self, ws, "khub_impact", args)
+		if got.IsError || strings.Contains(string(got.StructuredContent), "cmp-gate") != found {
+			t.Errorf("khub_impact %s finds the component: want %v: %+v", args, found, got.Content)
+		}
+	}
+	if got := callTool(t, self, ws, "khub_neighbors", `{"id":"`+id+`"}`); !strings.Contains(string(got.StructuredContent), "cmp-gate") {
+		t.Errorf("khub_neighbors misses the component: %+v", got.Content)
+	}
+}
+
+// An answer past the limit is refused with a code and the way out, and the
+// instructions and the docs state the limit the server holds.
+func TestMcpRefusesAnAnswerPastTheLimit(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	body := filepath.Join(t.TempDir(), "body.md")
+	if err := os.WriteFile(body, []byte(strings.Repeat("word ", mcpMaxAnswer/5)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "build-hub", ".", "--no-wire"},
+		{"add", "component", "--title", "Large", "--kind", "service", "--body-file", body},
+	} {
+		if r := runCLI(t, self, ws, false, args...); r.code != 0 {
+			t.Fatal(r)
+		}
+	}
+	got := callTool(t, self, ws, "khub_get", `{"id":["cmp-large"]}`)
+	if !got.IsError || len(got.Content) != 1 || !strings.Contains(got.Content[0].Text, `"answer_too_large"`) ||
+		!strings.Contains(got.Content[0].Text, "narrow the call with id, edges, path") {
+		t.Errorf("an answer past the limit: refused %v, %.300s", got.IsError, got.Content)
+	}
+	if got := callTool(t, self, ws, "khub_query", `{}`); got.IsError {
+		t.Errorf("an answer inside the limit is refused: %+v", got.Content)
+	}
+	docs, err := os.ReadFile("../../docs/cli.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mcpMaxAnswer != 1<<20 || !strings.Contains(mcpInstructions, "over 1 MiB is refused") || !strings.Contains(string(docs), "larger than 1,048,576 bytes") {
+		t.Error("the limit, the instructions and docs/cli.md disagree")
+	}
+}
+
+// What cannot be put on a command line refuses by code, before or as khub starts.
+func TestMcpRefusesWhatNoCommandLineHolds(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	if r := runCLI(t, self, ws, false, "init", "build-hub", ".", "--no-wire"); r.code != 0 {
+		t.Fatal(r)
+	}
+	for name, c := range map[string][2]string{
+		"NUL in a field name": {"khub_query", `{"fields":{"a\u0000b":"c"}}`},
+		"NUL in a value":      {"khub_query", `{"fields":{"a":"b\u0000"}}`},
+		"3 MB of text":        {"khub_search", `{"text":"` + strings.Repeat("word ", 600_000) + `"}`},
+	} {
+		got := callTool(t, self, ws, c[0], c[1])
+		if !got.IsError || !strings.Contains(got.Content[0].Text, `"invalid_argument"`) {
+			t.Errorf("%s: %.300s", name, got.Content)
+		}
+	}
+}
+
+// A path is judged only beside changed, and the tool says so.
+func TestMcpSaysThatAPathNeedsChanged(t *testing.T) {
+	for _, tool := range mcpTools(newRoot()) {
+		if tool.name != "khub_review" && tool.name != "khub_check" {
+			continue
+		}
+		i := slices.IndexFunc(tool.args, func(a mcpArg) bool { return a.name == "path" })
+		if i < 0 || !tool.args[i].list || !strings.Contains(tool.args[i].usage, "needs changed") {
+			t.Errorf("%s does not say that path needs changed: %+v", tool.name, tool.args)
+		}
+	}
+}
+
+// A usage error reaches the model as its message, without the box around it.
+func TestUnboxRich(t *testing.T) {
+	for _, message := range []string{
+		"Missing option '--by'.",
+		"Got unexpected extra argument(s) (a b c); pass paths after --changed, one after another, as many as there are.",
+		"No such option: --" + strings.Repeat("x", 200) + " and more",
+	} {
+		if got := unboxRich("Usage: khub x\nTry 'khub x --help' for help.\n" + richBox("Error", message) + "\n"); got != message {
+			t.Errorf("unboxRich = %q, want %q", got, message)
+		}
+	}
+	if got := unboxRich("plain\n"); got != "plain" {
+		t.Errorf("unboxRich without a box = %q", got)
+	}
+}
+
+// Cancelling a call stops what khub started too. The inner process holds the
+// output pipe open, so runGroup returns early only once it is gone.
+func TestRunGroupStopsTheWholeGroup(t *testing.T) {
+	argv := []string{"sh", "-c", "echo up; sleep 60; echo down"}
+	if runtime.GOOS == "windows" {
+		argv = []string{"cmd", "/c", "ping -n 60 127.0.0.1 & echo down"}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	started := cappedBuffer{max: 1, full: cancel} // cancels at the first output
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Stdout = &started
+	begin := time.Now()
+	if err := runGroup(cmd); err == nil {
+		t.Error("the cancelled command succeeded")
+	}
+	if took := time.Since(begin); took > 20*time.Second {
+		t.Errorf("a process outlived its cancelled call by %v", took)
 	}
 }
 

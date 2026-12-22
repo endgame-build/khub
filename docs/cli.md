@@ -664,10 +664,6 @@ options that write on a read command (`query --save-as` and `--replace`;
 `review --record`, `--by` and `--dry-run`) are not offered, and neither is
 `doctor`, which [writes a probe file on Windows](#diagnosing-the-workspace).
 
-**Partial clones.** A call keeps git from fetching what a partial clone lacks.
-Where git then cannot read the history that dates an entity, `khub_recent` and
-`khub_stale` add the note `khub recent` and `khub stale` print.
-
 **Arguments.** An option is an argument under its own name with `_` for `-`
 (`--max-bytes` is `max_bytes`), and a positional is one under its name in the
 usage line (`id`, `text`, `type`, `name`, `target`, `path`). A repeatable one
@@ -682,10 +678,11 @@ the answer is what the command prints.
 |---|---|
 | exit 0, or exit 1 for a gate that failed | `structuredContent` holds the JSON document, and a text block holds the same bytes as printed. A failed `check` has `passed: false` and is no error |
 | a `note:` or `warning:` line on stderr | one more text block each |
-| exit 2 | `isError: true`, with the [error envelope](#failures) as text, or the usage message when the command printed one |
+| exit 2 | `isError: true`, with the [error envelope](#failures) as text, or a usage error's message on its own |
 
-An argument the tool does not take refuses as `unknown_argument`, and one that is
-missing or has the wrong shape as `invalid_argument`; khub does not run. A name
+An argument the tool does not take refuses as `unknown_argument`. One that is
+missing, has the wrong shape, holds a NUL character or is too long for a command
+line refuses as `invalid_argument`. khub does not run for either. A name
 that is no tool is JSON-RPC error -32602.
 
 Each tool declares an `outputSchema`. The records' `frontmatter` names the fields
@@ -693,13 +690,25 @@ the schema declares and leaves their values open, because khub returns a value
 the schema refuses. A `tools/list` reads the schema again, so an edit to it shows
 without a restart.
 
+**Limits.** An answer larger than 1,048,576 bytes (1 MiB) is refused as
+`answer_too_large`, and the message lists the arguments that can narrow the call.
+`khub_query`, `khub_recent` and `khub_search` take `limit`, `khub_retrieve` takes
+`max_bytes`, and `khub_schema_show` is one type where `khub_schema` is all of them.
+As many calls run at once as the machine has CPUs, and at most 8. The rest wait
+their turn. A message to the server may be 16 MiB long.
+
 **Protocol versions.** 2026-07-28 and the `initialize` versions back to
 2024-11-05. A version before 2026-07-28 carries objects alone, so there a command
 that prints a list answers with text only, and a tool whose result can be a list
-has no `outputSchema`.
+has no `outputSchema`. A request is on 2026-07-28 only when its own `_meta` says so;
+`initialize` opens 2025-11-25 at the latest. A batch (several messages in one
+array) belongs to 2024-11-05 and 2025-03-26. On any other version each call in it
+is refused with JSON-RPC error -32600, and the session goes on.
 
 **Lifetime.** The server answers every request it has read, then exits 0 when
-stdin closes. It opens no socket. It refuses when stdin is a terminal, and
+stdin closes. A call that the client cancels on 2026-07-28 gets no answer, as that
+version asks. A cancelled call stops, along with the git it started, and so does
+every call when the server gets SIGINT, SIGTERM or SIGHUP. The server opens no socket. It refuses when stdin is a terminal, and
 outside a workspace, with the reason on stderr and exit 2; stdout carries
 protocol messages alone. Input that is not JSON-RPC ends it the same way.
 

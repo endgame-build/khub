@@ -857,6 +857,16 @@ func InvalidArgument(tool, name, problem string) *Located {
 	}
 }
 
+// AnswerTooLarge is `answer_too_large`: an MCP call whose answer passes the
+// server's limit. args are the arguments that can narrow the call.
+func AnswerTooLarge(tool string, limit int, args []string) *Located {
+	message := fmt.Sprintf("The answer of %s is larger than %d bytes", tool, limit)
+	if len(args) > 0 {
+		message += "; narrow the call with " + strings.Join(args, ", ")
+	}
+	return &Located{Code: "answer_too_large", Message: message, Target: tool}
+}
+
 // PathFieldMissing is `path_field_missing`: a templated type cannot place a
 // new entity until the fields its path names are given. The message names the
 // flags that supply them.

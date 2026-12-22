@@ -126,8 +126,8 @@ func mcpPositionals(cmd *cobra.Command) []mcpArg {
 			list:     m[3] != "",
 		})
 	}
-	if len(args) == 0 && pathArgs[cmd.CommandPath()] {
-		args = append(args, mcpArg{name: "path", kind: mcpPositional, list: true})
+	if pathArgs[cmd.CommandPath()] {
+		args = []mcpArg{{name: "path", kind: mcpPositional, list: true, usage: "Files to judge; needs changed: true."}}
 	}
 	return args
 }
@@ -217,6 +217,14 @@ func mcpFieldNames(resolved *schema.ResolvedSchema) []string {
 	return names
 }
 
+func (t mcpTool) argNames() []string {
+	names := make([]string, len(t.args))
+	for i, a := range t.args {
+		names[i] = a.name
+	}
+	return names
+}
+
 // arguments reads the object a client sent, or none.
 func (t mcpTool) arguments(raw []byte) (*omap.Map, *errs.Located) {
 	if len(raw) == 0 {
@@ -242,11 +250,7 @@ func (t mcpTool) argv(args *omap.Map) ([]string, *errs.Located) {
 	}
 	for _, name := range args.Keys() {
 		if !slices.ContainsFunc(t.args, func(a mcpArg) bool { return a.name == name }) {
-			names := make([]string, len(t.args))
-			for i, a := range t.args {
-				names[i] = a.name
-			}
-			return nil, errs.UnknownArgument(t.name, name, names)
+			return nil, errs.UnknownArgument(t.name, name, t.argNames())
 		}
 	}
 	flags := append(slices.Clone(t.path), "--format=json")
@@ -265,6 +269,9 @@ func (t mcpTool) argv(args *omap.Map) ([]string, *errs.Located) {
 				return nil, errs.InvalidArgument(t.name, a.name, "takes an object of field names and values")
 			}
 			for _, field := range filters.Keys() {
+				if strings.ContainsRune(field, 0) {
+					return nil, errs.InvalidArgument(t.name, a.name, "takes field names without a NUL character")
+				}
 				text, ok := mcpText(filters.Value(field))
 				if !ok || field == "" || strings.Contains(field, "=") {
 					return nil, errs.InvalidArgument(t.name, a.name+"."+field, "takes one field name and one value")

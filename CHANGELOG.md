@@ -10,14 +10,12 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   that has no shell, such as the Claude Desktop chat. Each read command is one
   tool (`khub_query`, `khub_get`, `khub_check` and 17 more), generated from the
   command tree and the workspace's schema. A call runs khub and returns the
-  command's JSON. No tool writes, the server opens no socket, and a call
-  in a partial clone fetches nothing. It speaks MCP
-  2026-07-28 and the `initialize` versions back to 2024-11-05. See
+  command's JSON. No tool writes, and the server opens no socket. At most 8 calls
+  run at once, and an answer over 1 MiB is refused. It speaks MCP 2026-07-28 and
+  the `initialize` versions back to 2024-11-05. See
   [MCP server](docs/cli.md#mcp-server).
-- Error codes `mcp_needs_pipe`, `unknown_argument` and `invalid_argument`, all
-  from `khub mcp`.
-- `khub recent` and `khub stale` print a `note:` to stderr when git fails to
-  read some of the history, so that a missing date does not pass unseen.
+- Error codes `mcp_needs_pipe`, `unknown_argument`, `invalid_argument` and
+  `answer_too_large`, all from `khub mcp`.
 
 ## [0.38.1] — 2026-12-22
 
