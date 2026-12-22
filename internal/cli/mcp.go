@@ -152,7 +152,7 @@ func (c mcpCalls) run(ctx context.Context, t mcpTool, raw []byte) mcpserve.Resul
 	var exit *exec.ExitError
 	switch {
 	case stdout.cut:
-		return mcpRefusal(errs.AnswerTooLarge(t.name, mcpMaxAnswer, t.argNames()))
+		return mcpRefusal(errs.AnswerTooLarge(t.name, mcpMaxAnswer, t.spec.narrows))
 	case isArgsTooLong(err):
 		return mcpRefusal(errs.InvalidArgument(t.name, "arguments", "is too long for a command line on this system"))
 	case ctx.Err() != nil:

@@ -27,6 +27,10 @@ type mcpSpec struct {
 	// its usage line brackets them.
 	required []string
 
+	// narrows are the arguments that make an answer smaller. A refusal of one
+	// that is too large names them.
+	narrows []string
+
 	// writes are the options that write. The tool does not offer them.
 	writes []string
 }
@@ -40,7 +44,7 @@ var mcpSpecs = map[string]mcpSpec{
 		"okf_conformant", jsType("boolean"), "okf_nonconformant", jsStrings(),
 		"stray", jsType("integer"), "malformed", jsType("integer"),
 	))},
-	"get": {required: []string{"id"}, output: func(fields []string) *omap.Map {
+	"get": {required: []string{"id"}, narrows: []string{"id"}, output: func(fields []string) *omap.Map {
 		// One id answers with the record, several with a list of them.
 		s := jsObject("id", jsType("string"), "type", jsType("string"), "slug", jsType("string"),
 			"path", jsType("string"), "frontmatter", jsFrontmatter(fields), "body", jsType("string"),
@@ -51,6 +55,7 @@ var mcpSpecs = map[string]mcpSpec{
 	}},
 	"review": {
 		describe: "List the review lenses that apply to entities and the state of each.",
+		narrows:  []string{"path"},
 		writes:   []string{"record", "by", "dry-run"},
 		output: fixedShape(jsObject(
 			"entities", jsList(jsNode("path", jsType("string"), "rev", jsType("string"),
@@ -60,11 +65,12 @@ var mcpSpecs = map[string]mcpSpec{
 	},
 	"query": {
 		describe: "List entities by type, field, tag, edge, edge count or review tier.",
+		narrows:  []string{"limit", "type", "fields"},
 		writes:   []string{"save-as", "replace"},
 		output:   fixedShape(jsQueryRows()),
 	},
 	"run": {output: fixedShape(jsQueryRows())},
-	"search": {describe: "Search titles, bodies and fields for words, best match first.", output: fixedShape(jsRowsOrReceipt(
+	"search": {describe: "Search titles, bodies and fields for words, best match first.", narrows: []string{"limit", "type"}, output: fixedShape(jsRowsOrReceipt(
 		jsNode(append(jsFlags(),
 			"score", jsType("number"), "fused", jsType("number"), "groups", jsType("integer"),
 			"match", jsType("number"), "title_match", jsType("number"),
@@ -75,7 +81,7 @@ var mcpSpecs = map[string]mcpSpec{
 		jsObject("text", jsType("string"), "also", jsStrings(), "match", jsStrings(),
 			"plain", jsType("boolean"), "type", jsType("string", "null"), "limit", jsType("integer")),
 	))},
-	"retrieve": {describe: "Gather the entities around a topic in one call: search hits and what they link to. Takes either text or id.", output: func(fields []string) *omap.Map {
+	"retrieve": {describe: "Gather the entities around a topic in one call: search hits and what they link to. Takes either text or id.", narrows: []string{"max_bytes", "limit"}, output: func(fields []string) *omap.Map {
 		return jsObject(
 			"count", jsType("integer"),
 			"entities", jsList(jsNode(append(jsFlags(),
@@ -89,7 +95,7 @@ var mcpSpecs = map[string]mcpSpec{
 				"truncated", jsType("boolean"), "insufficient", jsType("boolean")),
 		)
 	}},
-	"neighbors": {output: fixedShape(jsList(jsNode("predicate", jsType("string"),
+	"neighbors": {narrows: []string{"predicate", "depth"}, output: fixedShape(jsList(jsNode("predicate", jsType("string"),
 		"direction", jsType("string"), "derived", jsType("boolean"), "depth", jsType("integer"), "trust", jsTier())))},
 	"impact": {
 		describe: "Follow one relation from an entity, at any depth. That is depends_on unless predicate names another, and reverse follows it backwards, to what depends on the entity. khub_neighbors lists every relation.",
@@ -99,7 +105,7 @@ var mcpSpecs = map[string]mcpSpec{
 		describe: "List the records an entity replaced, newest first.",
 		output:   fixedShape(jsList(jsNode("superseded_by", jsType("string", "null")))),
 	},
-	"validate": {output: fixedShape(jsObject(
+	"validate": {narrows: []string{"target"}, output: fixedShape(jsObject(
 		"count", jsType("integer"),
 		"errors", jsList(jsNode("field", jsType("string"), "reason", jsType("string"))),
 		"gaps", jsList(jsNode("field", jsType("string"), "reason", jsType("string"))),
@@ -108,9 +114,9 @@ var mcpSpecs = map[string]mcpSpec{
 		"lenses", jsList(jsLens()),
 	))},
 	"check": {output: fixedShape(jsCheck())},
-	"stale": {output: fixedShape(jsList(jsNode("effective_date", jsType("string", "null"),
+	"stale": {narrows: []string{"days"}, output: fixedShape(jsList(jsNode("effective_date", jsType("string", "null"),
 		"age", jsType("integer", "null"), "source", jsType("string"), "reason", jsType("string"))))},
-	"recent": {output: fixedShape(jsList(jsNode("title", jsType("string"), "draft", jsType("boolean"),
+	"recent": {narrows: []string{"limit", "days"}, output: fixedShape(jsList(jsNode("title", jsType("string"), "draft", jsType("boolean"),
 		"effective_date", jsType("string"), "age", jsType("integer"), "source", jsType("string"))))},
 	"schema": {output: fixedShape(jsWithDefs(jsObject(
 		"provenance", jsType("object"),

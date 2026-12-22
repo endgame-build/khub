@@ -27,7 +27,8 @@ type lineReader struct {
 	in  *bufio.Reader
 	out io.Writer
 
-	batches bool   // the client opened a session on a version that has them
+	opened  bool   // the client sent initialize
+	batches bool   // and the version it asked for has batches
 	rest    []byte // of the line being read
 	err     error  // what follows rest
 }
@@ -70,7 +71,7 @@ func (r *lineReader) line() ([]byte, error) {
 // Input that does not parse is the SDK's to report.
 func (r *lineReader) judge(line []byte) []byte {
 	batch := bytes.HasPrefix(bytes.TrimSpace(line), []byte("["))
-	if batch && r.batches || !batch && !bytes.Contains(line, []byte(`"initialize"`)) {
+	if batch && r.batches || !batch && r.opened {
 		return nil
 	}
 	v, err := canon.DecodeOrderedJSONStrict(line)
@@ -78,8 +79,8 @@ func (r *lineReader) judge(line []byte) []byte {
 		return nil
 	}
 	if request, ok := v.(*omap.Map); ok && request.Value("method") == "initialize" {
-		params, _ := request.Value("params").(*omap.Map)
-		if params != nil {
+		r.opened = true
+		if params, ok := request.Value("params").(*omap.Map); ok {
 			version, _ := params.Value("protocolVersion").(string)
 			r.batches = batching[version]
 		}

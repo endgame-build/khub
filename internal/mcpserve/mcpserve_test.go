@@ -262,6 +262,27 @@ func TestBatchIsRefused(t *testing.T) {
 	}
 }
 
+// A batch is answered on a version that has them, however the client spells the
+// initialize that opened it.
+func TestBatchIsAnsweredWhereItBelongs(t *testing.T) {
+	for _, method := range []string{"initialize", `\u0069nitialize`} {
+		var out strings.Builder
+		in := strings.Join([]string{
+			`{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`,
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+			"[" + call(7, "tools/call", `"name":"list"`) + "," + call(8, "tools/call", `"name":"object"`) + "]",
+		}, "\n") + "\n"
+		if err := testServer(none).Serve(t.Context(), strings.NewReader(in), &out); err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		var batch []map[string]any
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &batch); err != nil || len(batch) != 2 || result(batch[0]) == nil || result(batch[1]) == nil {
+			t.Errorf("%s: the batch is answered with %s", method, lines[len(lines)-1])
+		}
+	}
+}
+
 // A message may be longer than one read, and the last may lack its newline.
 func TestLineReaderPassesMessagesWhole(t *testing.T) {
 	text := strings.Repeat("x", 100_000)

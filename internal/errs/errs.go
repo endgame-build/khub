@@ -858,7 +858,7 @@ func InvalidArgument(tool, name, problem string) *Located {
 }
 
 // AnswerTooLarge is `answer_too_large`: an MCP call whose answer passes the
-// server's limit. args are the arguments that can narrow the call.
+// server's limit. args are the arguments that make its answer smaller.
 func AnswerTooLarge(tool string, limit int, args []string) *Located {
 	message := fmt.Sprintf("The answer of %s is larger than %d bytes", tool, limit)
 	if len(args) > 0 {

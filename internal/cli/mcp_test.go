@@ -573,7 +573,7 @@ func TestMcpRefusesAnAnswerPastTheLimit(t *testing.T) {
 	}
 	got := callTool(t, self, ws, "khub_get", `{"id":["cmp-large"]}`)
 	if !got.IsError || len(got.Content) != 1 || !strings.Contains(got.Content[0].Text, `"answer_too_large"`) ||
-		!strings.Contains(got.Content[0].Text, "narrow the call with id, edges, path") {
+		!strings.Contains(got.Content[0].Text, "narrow the call with id\"") {
 		t.Errorf("an answer past the limit: refused %v, %.300s", got.IsError, got.Content)
 	}
 	if got := callTool(t, self, ws, "khub_query", `{}`); got.IsError {
@@ -585,6 +585,17 @@ func TestMcpRefusesAnAnswerPastTheLimit(t *testing.T) {
 	}
 	if mcpMaxAnswer != 1<<20 || !strings.Contains(mcpInstructions, "over 1 MiB is refused") || !strings.Contains(string(docs), "larger than 1,048,576 bytes") {
 		t.Error("the limit, the instructions and docs/cli.md disagree")
+	}
+}
+
+// The arguments a refusal suggests are ones the tool takes.
+func TestMcpNarrowsWithItsOwnArguments(t *testing.T) {
+	for _, tool := range mcpTools(newRoot()) {
+		for _, name := range tool.spec.narrows {
+			if !slices.Contains(tool.argNames(), name) {
+				t.Errorf("%s suggests %q, which it does not take", tool.name, name)
+			}
+		}
 	}
 }
 

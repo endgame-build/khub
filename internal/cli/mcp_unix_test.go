@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -95,9 +94,16 @@ func TestMcpRunsAFewCallsAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	counts := strings.Fields(string(seen))
-	if most := slices.Max(counts); len(counts) != 12 || most != "3" {
-		t.Errorf("%d calls ran, at most %s at once; want 12 and 3", len(counts), most)
+	ran, most := 0, 0
+	for count := range strings.FieldsSeq(string(seen)) {
+		n, err := strconv.Atoi(count)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ran, most = ran+1, max(most, n)
+	}
+	if ran != 12 || most != 3 {
+		t.Errorf("%d calls ran, at most %d at once; want 12 and 3", ran, most)
 	}
 }
 

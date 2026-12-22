@@ -691,7 +691,7 @@ the schema refuses. A `tools/list` reads the schema again, so an edit to it show
 without a restart.
 
 **Limits.** An answer larger than 1,048,576 bytes (1 MiB) is refused as
-`answer_too_large`, and the message lists the arguments that can narrow the call.
+`answer_too_large`, and the message names the arguments that make it smaller.
 `khub_query`, `khub_recent` and `khub_search` take `limit`, `khub_retrieve` takes
 `max_bytes`, and `khub_schema_show` is one type where `khub_schema` is all of them.
 As many calls run at once as the machine has CPUs, and at most 8. The rest wait
