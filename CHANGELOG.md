@@ -33,6 +33,24 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ### Changed
 
+- **Read semantics: an unquoted value in Markdown frontmatter follows YAML 1.2
+  rules.** `industry: no` reads as the text `no` instead of `false`, and `query
+  --industry no` finds it. `0777` reads as 777 instead of 511, `1:30` as text
+  instead of 90, and `08` and `1e5` as numbers instead of text. A frontmatter
+  key follows the same rules, so `on:` is no longer the key `true`. YAML
+  entities already read this way, and `edit` already did for Markdown. The
+  files do not change. See Migration.
+- **`khub upgrade` lists every value that now reads differently.** `upgrade
+  --dry-run` and a real run print one line per entity, with the old and the new
+  reading, and the JSON gains `reread`. The upgrade leaves the values as
+  written.
+- A `bool` attribute takes `yes`, `no`, `on` and `off` as before. `query
+  --published true` and a lens `when` read `published: yes` as true, quoted or
+  not, while `get` shows the word as written.
+- `docs/schema.md` states how an unquoted value is read, and that a number, a
+  boolean or a date in a `text` attribute stays valid.
+- Keys that a YAML merge (`<<`) supplies come after the entity's own keys in
+  `get`, as they already did for YAML entities.
 - The README, the design memo and the npm package describe khub as an OKF
   implementation that adds an ontology, a knowledge graph and an integrity gate
   to plain files in git. Apache Ossie is still the format of `ontology.yaml`,
@@ -53,6 +71,20 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   as `bc`. khub writes such a value in double quotes, so only hand-written
   files were affected. An entity holding one reads differently now, so a review
   of it can read as superseded.
+
+### Migration
+
+Run `khub upgrade --dry-run` before relying on the new readings. For each value
+it lists, write the old value to keep the old meaning (`industry: false`) or
+quote the value to keep it as text (`industry: "no"`). Either takes it off the
+list.
+
+- A review of a listed entity can read as superseded, because its revision is
+  computed from the values khub reads. Run `khub verify` on it again. `check
+  --require-verified` fails until then.
+- A `number` attribute holding `1:30` passed `validate` as 90 and now fails.
+- A script that filters on the old reading, such as `query --industry false`,
+  needs the new one.
 
 ## [0.38.0] — 2026-12-06
 

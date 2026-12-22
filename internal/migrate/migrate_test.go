@@ -413,3 +413,34 @@ func TestSeveralDocumentsAreAConflict(t *testing.T) {
 	}
 	entity(t, res, "note/n")
 }
+
+// A Markdown value YAML 1.1 read as another type is listed and left as
+// written, beside a migration of the same file or without one. Quoting it
+// ends the listing. A value the migration rewrites is reported there alone,
+// and a yaml entity, always read by 1.2 rules, is never listed.
+func TestRereadValuesAreListedAndKept(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/a.md", "---\ntype: note\narea: no\nmode: 0777\n---\n")
+	write(t, root, "notes/b.md", "---\ntype: note\ndraft: yes\non: x\n---\n")
+	write(t, root, "notes/c.md", "---\ntype: note\narea: 'no'\nyear: 2026\n---\n")
+	write(t, root, "svcs/s.yaml", "type: svc\narea: no\n")
+	want := []migrate.Entity{
+		{ID: "note/a", Path: "notes/a.md", Changes: []migrate.Change{
+			{Op: migrate.OpMapValue, Field: "area", From: false, To: "no"},
+			{Op: migrate.OpMapValue, Field: "mode", From: int64(511), To: int64(777)}}},
+		{ID: "note/b", Path: "notes/b.md", Changes: []migrate.Change{
+			{Op: migrate.OpRenameKey, Field: "true", From: "true", To: "on"}}},
+	}
+	for range 2 { // the list stands until the files change
+		res := run(t, root)
+		if !reflect.DeepEqual(res.Reread, want) {
+			t.Errorf("reread = %+v", res.Reread)
+		}
+	}
+	if got := read(t, root, "notes/a.md"); got != "---\ntype: note\narea: no\nmode: 0777\n---\n" {
+		t.Errorf("a.md was rewritten:\n%s", got)
+	}
+	if got := read(t, root, "notes/b.md"); got != "---\ntype: note\nstatus: draft\non: x\n---\n" {
+		t.Errorf("b.md = %q", got)
+	}
+}

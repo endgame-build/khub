@@ -103,6 +103,25 @@ What khub refuses:
 - A document that states another specification version, or none, is `schema_version_unsupported`.
 - A value type that extends no value type, a relationship declared twice on a concept, a base attribute redeclared as a relation (or the reverse), and a pattern RE2 cannot compile are `invalid_schema`.
 
+## How a value is read
+
+khub types an unquoted value by YAML 1.2 rules, in every file and on every command. Quotes always make it text.
+
+| Written | Read as |
+|---|---|
+| `true`, `false` | a boolean |
+| `yes`, `no`, `on`, `off` | text |
+| `0777` | the number 777. An octal is written `0o777` |
+| `1e5`, `.5` | a number |
+| `1:30` | text |
+| `2026-01-15`, `2026-01-15T10:00:00Z` | a date, a datetime |
+
+A `date` or `datetime` attribute takes the quoted spelling too. A `bool` attribute takes `yes`, `no`, `on`, `off`, `1` and `0`, and `query --published true` and a lens `when` read `published: yes` as true, while `get` shows the word as written.
+
+**A number, a boolean or a date in a `text` attribute is valid.** `title: 2026` is a title, and neither `validate` nor `check` reports it. A filter compares its printed form, so `query --title 2026` matches it. Quote the value to have `get --format json` answer a string.
+
+When khub writes a string that YAML 1.2 or the older YAML 1.1 would read as another type, it quotes the string, so every YAML reader gets the text back. khub 0.38.0 and older read Markdown frontmatter by YAML 1.1 rules, and [`khub upgrade --dry-run`](cli.md#workspace) lists each value that now reads differently.
+
 ## khub's own vocabulary
 
 khub also reads a domain layer written in its own vocabulary. Four places use it:

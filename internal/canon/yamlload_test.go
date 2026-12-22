@@ -22,33 +22,43 @@ func TestScalarResolutionDifferential(t *testing.T) {
 	for sc.Scan() {
 		var r struct {
 			Scalar string `json:"scalar"`
-			PyYAML struct {
-				T string `json:"t"`
-				V any    `json:"v"`
-			} `json:"pyyaml"`
-			Ruamel struct {
-				T string `json:"t"`
-				V any    `json:"v"`
-			} `json:"ruamel"`
+			T      string `json:"t"`
+			V      any    `json:"v"`
 		}
 		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
 			t.Fatal(err)
 		}
-		check := func(mode ResolveMode, wantT string, wantV any, label string) {
-			if wantT == "error" {
-				return // loader-level failure; parse path pins these separately
-			}
-			got := ResolvePlainScalarMode(r.Scalar, mode)
-			if !scalarMatches(got, wantT, wantV) {
-				t.Errorf("%s %q: got %T %v, want %s %v", label, r.Scalar, got, got, wantT, wantV)
-			}
-		}
-		check(Mode11, r.PyYAML.T, r.PyYAML.V, "pyyaml")
-		check(Mode12, r.Ruamel.T, r.Ruamel.V, "ruamel")
 		n++
+		if r.T == "error" {
+			continue // loader-level failure; the parse path pins these separately
+		}
+		if got := ResolvePlainScalar(r.Scalar); !scalarMatches(got, r.T, r.V) {
+			t.Errorf("%q: got %T %v, want %s %v", r.Scalar, got, got, r.T, r.V)
+		}
 	}
 	if n < 50 {
 		t.Fatalf("small corpus: %d", n)
+	}
+}
+
+// What a YAML 1.1 reader makes of a scalar, read from PyYAML's safe_load. The
+// emitter's quotes and the upgrade's list of moved values both rest on it.
+func TestResolve11(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want any
+	}{
+		{"yes", true}, {"NO", false}, {"On", true}, {"off", false}, {"y", "y"}, {"N", "N"},
+		{"TRUE", true}, {"false", false}, {"~", nil}, {"Null", nil}, {"", nil},
+		{"017", int64(15)}, {"0777", int64(511)}, {"0o17", "0o17"}, {"08", "08"},
+		{"0x1f", int64(31)}, {"0b101", int64(5)}, {"1_000", int64(1000)},
+		{"1:30", int64(90)}, {"1:30:30", int64(5430)}, {"-0", int64(0)},
+		{"1.5", 1.5}, {".5", 0.5}, {"5.", 5.0}, {"1e5", "1e5"}, {"1.5e-3", 0.0015},
+		{"2026-01-15", Date{ISO: "2026-01-15"}}, {"017x", "017x"}, {"=", "="},
+	} {
+		if got := resolve11(c.in); got != c.want {
+			t.Errorf("%q: got %T %v, want %T %v", c.in, got, got, c.want, c.want)
+		}
 	}
 }
 

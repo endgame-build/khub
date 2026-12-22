@@ -65,11 +65,14 @@ type Conflict struct {
 	ID, Path, Field, Reason string
 }
 
-// Result lists what a run changed and what it refused, in scan order. Both
-// slices are empty, never nil.
+// Result lists what a run changed and what it refused, in scan order. Reread
+// lists the md entities holding a value or a key that YAML 1.1 rules read as
+// something else, which the run leaves as written. Every slice is empty, never
+// nil.
 type Result struct {
 	Migrated  []Entity
 	Conflicts []Conflict
+	Reread    []Entity
 }
 
 // legacyStatus maps the values the retired type-level statuses used onto the
@@ -145,7 +148,7 @@ func Run(root string, write Writer) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Migrated: []Entity{}, Conflicts: []Conflict{}}
+	res := &Result{Migrated: []Entity{}, Conflicts: []Conflict{}, Reread: []Entity{}}
 	done := map[string]bool{}
 	for _, node := range idx.Order {
 		rtype, _ := resolved.Types.Get(node.Type)
@@ -205,7 +208,7 @@ func rewriteDoc(rtype *schema.ResolvedType, text, format string, scan *omap.Map)
 	if len(p.changes) == 0 {
 		return rewrite{}, nil
 	}
-	out, err := canon.SpliceDoc(text, p.meta, body, format, canon.Mode12, p.renames...)
+	out, err := canon.SpliceDoc(text, p.meta, body, format, p.renames...)
 	reemitted := errors.Is(err, canon.ErrNoSplice)
 	if reemitted {
 		out, err = canon.Render(p.meta, body, format)
@@ -221,6 +224,24 @@ func rewriteDoc(rtype *schema.ResolvedType, text, format string, scan *omap.Map)
 	return rewrite{Text: out, Changes: p.changes, Reemitted: reemitted && format != "json"}, nil
 }
 
+// rereadChanges lists the frontmatter values and keys of an md document that
+// YAML 1.1 rules read as something else. A field the migration rewrote is
+// reported there.
+func rereadChanges(text string, migrated []Change) []Change {
+	var out []Change
+	for _, r := range canon.Rereads(text) {
+		if slices.ContainsFunc(migrated, func(c Change) bool { return c.Field == r.Field }) {
+			continue
+		}
+		op := OpMapValue
+		if r.Key {
+			op = OpRenameKey
+		}
+		out = append(out, Change{op, r.Field, r.From, r.To})
+	}
+	return out
+}
+
 func migrateDoc(root, rel string, rtype *schema.ResolvedType, node index.Node, scan *omap.Map, res *Result, write Writer) error {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	text, err := canon.ReadTextIn(root, path)
@@ -231,6 +252,11 @@ func migrateDoc(root, rel string, rtype *schema.ResolvedType, node index.Node, s
 	rw, err := rewriteDoc(rtype, text, canon.FmtOf(path), scan)
 	if err != nil {
 		return err
+	}
+	if canon.FmtOf(path) == "md" {
+		if changes := rereadChanges(text, rw.Changes); len(changes) > 0 {
+			res.Reread = append(res.Reread, Entity{ID: node.ID(), Path: rel, Changes: changes})
+		}
 	}
 	if rw.Conflict != nil {
 		c := *rw.Conflict

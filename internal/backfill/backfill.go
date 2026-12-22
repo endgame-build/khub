@@ -400,8 +400,7 @@ func apply(root, path string, adds *additionSet) error {
 	}
 	fmtName := canon.FmtOf(path)
 	// EDIT altitude, matching Python's _apply -> _read_doc. Parse (the scan
-	// altitude) strips the body's trailing newline and resolves frontmatter
-	// under YAML 1.1, so backfilling a date silently rewrote the body.
+	// altitude) strips the body's trailing newline.
 	meta, body, err := canon.ReadDoc(text, fmtName)
 	if err != nil {
 		return err
@@ -422,7 +421,7 @@ func apply(root, path string, adds *additionSet) error {
 		// blank line above the new key.
 		text, err = canon.Render(meta, body, fmtName)
 	} else {
-		text, err = canon.SpliceOrRender(text, meta, body, fmtName, readDocMode(fmtName))
+		text, err = canon.SpliceOrRender(text, meta, body, fmtName)
 	}
 	if err != nil {
 		return err
@@ -443,12 +442,6 @@ func relTo(root, path string) string {
 	}
 	return path
 }
-
-// readDocMode is the resolver canon.ReadDoc read `meta` under, so an untouched
-// exotic scalar is not mistaken for a change. read_doc loads every format under
-// ruamel's 1.2 — unlike the scan altitude, where md goes through
-// python-frontmatter's 1.1 loader.
-func readDocMode(string) canon.ResolveMode { return canon.Mode12 }
 
 // changeValue is Python's `"" if value is None else str(value)`: the scaffold
 // placeholder reads as the empty string (never "None"), a date as its ISO form.
