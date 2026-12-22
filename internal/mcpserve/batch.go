@@ -42,7 +42,7 @@ const maxNesting = 500
 // JSON value, since the SDK would read a value across lines and so past the checks.
 type lineReader struct {
 	in     *bufio.Reader
-	refuse func(answer []byte)
+	refuse func(refusal []byte, ids *answer)
 	ids    *waitingIDs
 
 	opened  bool   // the client sent initialize
@@ -58,12 +58,14 @@ func (r *lineReader) Read(p []byte) (int, error) {
 		}
 		r.rest, r.err = r.line()
 		var refusal []byte
+		var ids *answer // in use until the refusal is written
 		if len(r.rest) > MaxMessage {
-			refusal, r.rest = r.refuseLong(r.rest), nil
+			refusal, ids = r.refuseLong(r.rest)
+			r.rest = nil
 		} else if r.rest = bytes.TrimSpace(r.rest); len(r.rest) > 0 {
 			var pass bool
 			var err error
-			if refusal, pass, err = r.judge(r.rest); err != nil {
+			if refusal, ids, pass, err = r.judge(r.rest); err != nil {
 				r.err = err
 			}
 			if pass {
@@ -73,7 +75,7 @@ func (r *lineReader) Read(p []byte) (int, error) {
 			}
 		}
 		if refusal != nil {
-			r.refuse(refusal)
+			r.refuse(refusal, ids)
 		}
 	}
 	n := copy(p, r.rest)
@@ -100,18 +102,18 @@ func (r *lineReader) line() ([]byte, error) {
 
 // judge says whether the SDK may have line, and if not, what answers it. It fails
 // on a line that is not one JSON value, which ends the session.
-func (r *lineReader) judge(line []byte) (answer []byte, pass bool, err error) {
+func (r *lineReader) judge(line []byte) (refusal []byte, ids *answer, pass bool, err error) {
 	deep := nesting(line) > maxNesting
 	if err := canon.CheckJSON(line); err != nil {
 		if deep { // the decoder has a limit of its own
-			return refuse(nil, nestingRefusal), false, nil
+			return refuse(nil, nestingRefusal), nil, false, nil
 		}
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	batch, raws := line[0] == '[', [][]byte{line}
 	if batch {
 		if raws, err = canon.JSONItems(line); err != nil {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 	}
 	messages := make([]message, len(raws))
@@ -147,24 +149,23 @@ func (r *lineReader) judge(line []byte) (answer []byte, pass bool, err error) {
 			r.batches = batching[m.asked] && (r.batches || !r.opened)
 			r.opened = true
 		}
-		return nil, true, nil
+		return nil, nil, true, nil
 	}
 	unnamed := false // a message is refused whose ID is not known, or is in use
-	named := map[any]bool{}
+	ids = &answer{}
 	for _, m := range messages {
-		if key := idKey(m.id); key != nil && (named[key] || r.ids.waits(key)) {
+		if key := idKey(m.id); key != nil && !r.ids.hold(ids, key) {
 			unnamed = true
 		} else if key != nil {
-			named[key] = true
-			answer = append(answer, refuse(m.id, problem)...)
+			refusal = append(refusal, refuse(m.id, problem)...)
 		} else if m.problem != "" && (m.request == nil || m.request.ID.IsValid()) {
 			unnamed = true
 		}
 	}
-	if unnamed || batch && answer == nil {
-		answer = append(answer, refuse(nil, problem)...)
+	if unnamed || batch && refusal == nil {
+		refusal = append(refusal, refuse(nil, problem)...)
 	}
-	return answer, false, nil
+	return refusal, ids, false, nil
 }
 
 var nestingRefusal = fmt.Sprintf("A message nests at most %d levels deep", maxNesting)
@@ -243,7 +244,7 @@ type waitingIDs struct {
 	batched int             // of them in batches
 }
 
-// answer is what goes out at once, for one request or for a batch.
+// answer is what goes out at once, for one request, for a batch or for a refused line.
 type answer struct {
 	ids   []any
 	batch bool
@@ -290,11 +291,19 @@ func (w *waitingIDs) add(ids []jsonrpc.ID, batch bool) (problem string) {
 	return ""
 }
 
-// waits reports whether a request has the ID with this idKey.
-func (w *waitingIDs) waits(key any) bool {
+// hold gives a refusal the ID with this idKey, or reports that it is in use.
+func (w *waitingIDs) hold(refusal *answer, key any) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.ids[key] != nil
+	if w.ids[key] != nil {
+		return false
+	}
+	if w.ids == nil {
+		w.ids = map[any]*answer{}
+	}
+	w.ids[key] = refusal
+	refusal.ids = append(refusal.ids, key)
+	return true
 }
 
 // result counts the result of one request. It returns the answer that is now whole,
@@ -312,8 +321,11 @@ func (w *waitingIDs) result(id jsonrpc.ID) *answer {
 	return a
 }
 
-// release frees the IDs of an answer.
+// release frees the IDs of an answer, if there is one.
 func (w *waitingIDs) release(a *answer) {
+	if a == nil {
+		return
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, id := range a.ids {
@@ -345,24 +357,24 @@ const maxEchoedID = 1 << 10
 // notification takes no answer.
 // What cannot be read as one message, a batch included, gets one answer with a
 // null ID, and so does a message whose ID is long itself or in use.
-func (r *lineReader) refuseLong(line []byte) []byte {
+func (r *lineReader) refuseLong(line []byte) ([]byte, *answer) {
 	problem := fmt.Sprintf("A message holds at most %d bytes, and this one has %d", MaxMessage, len(line))
 	if canon.CheckJSON(line) != nil { // which also bounds how deep it nests
-		return refuse(nil, problem)
+		return refuse(nil, problem), nil
 	}
 	msg, err := jsonrpc.DecodeMessage(line)
 	if err != nil {
-		return refuse(nil, problem)
+		return refuse(nil, problem), nil
 	}
 	request, ok := msg.(*jsonrpc.Request)
 	if !ok || !request.ID.IsValid() {
-		return nil
+		return nil, nil
 	}
-	id := request.ID.Raw()
-	if text, ok := id.(string); ok && len(text) > maxEchoedID || r.ids.waits(id) {
+	id, ids := request.ID.Raw(), &answer{}
+	if text, ok := id.(string); ok && len(text) > maxEchoedID || !r.ids.hold(ids, id) {
 		id = nil
 	}
-	return refuse(id, problem)
+	return refuse(id, problem), ids
 }
 
 func refuse(id any, message string) []byte {
@@ -461,11 +473,7 @@ func newAnswerWriter(lines *lineWriter, ids *waitingIDs) *answerWriter {
 }
 
 func (w *answerWriter) Write(p []byte) (int, error) {
-	return w.write(p, func() {
-		if w.next != nil {
-			w.ids.release(w.next)
-		}
-	})
+	return w.write(p, func() { w.ids.release(w.next) })
 }
 
 // send has the SDK write a response. Of a batch the SDK writes the last alone, and then
@@ -483,7 +491,5 @@ func (w *answerWriter) send(ctx context.Context, id jsonrpc.ID, write func() err
 
 // drop frees the ID of a request that gets no answer.
 func (w *answerWriter) drop(id jsonrpc.ID) {
-	if a := w.ids.result(id); a != nil {
-		w.ids.release(a)
-	}
+	w.ids.release(w.ids.result(id))
 }

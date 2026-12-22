@@ -418,7 +418,8 @@ func TestLongNestedMessageIsRefused(t *testing.T) {
 		"params": `{"jsonrpc":"2.0","id":1,"method":"x","params":` + deep + `}`,
 		"id":     `{"jsonrpc":"2.0","method":"x","id":` + deep + `}`,
 	} {
-		if got := string((&lineReader{ids: &waitingIDs{}}).refuseLong([]byte(line))); !strings.Contains(got, "-32600") || len(got) > 1000 {
+		refusal, _ := (&lineReader{ids: &waitingIDs{}}).refuseLong([]byte(line))
+		if got := string(refusal); !strings.Contains(got, "-32600") || len(got) > 1000 {
 			t.Errorf("%s: %.200s", name, got)
 		}
 	}
@@ -650,7 +651,7 @@ func TestBatchesHoldALimitedNumberOfCalls(t *testing.T) {
 // The refusal of a long message does not repeat a long ID.
 func TestLongIDIsNotRepeated(t *testing.T) {
 	id := strings.Repeat("\x7f", MaxMessage)
-	got := (&lineReader{ids: &waitingIDs{}}).refuseLong([]byte(`{"jsonrpc":"2.0","id":"` + id + `","method":"x"}`))
+	got, _ := (&lineReader{ids: &waitingIDs{}}).refuseLong([]byte(`{"jsonrpc":"2.0","id":"` + id + `","method":"x"}`))
 	if len(got) > 1000 || !strings.Contains(string(got), `"id": null`) {
 		t.Errorf("refused with %d bytes: %.200s", len(got), got)
 	}
@@ -974,6 +975,49 @@ func TestRefusalDoesNotTakeAnIDInUse(t *testing.T) {
 			}
 			if len(answers) != 2 || result(answers["7"]) == nil {
 				t.Errorf("%s: the request that has the ID is answered with %.200v", name, answers["7"])
+			}
+		})
+	}
+}
+
+// A refusal that is not yet written has its ID in use, and once it is out the ID is free.
+func TestRefusalKeepsItsIDUntilItIsWritten(t *testing.T) {
+	seven := call(7, "tools/call", `"name":"list",`+modernMeta)
+	for name, refused := range map[string]string{
+		"no version": `{"id":7,"method":"ping"}`,
+		"a batch":    "[" + seven + "]",
+		"long":       call(7, "ping", `"a":"`+strings.Repeat("x", MaxMessage)+`"`),
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			in, client := io.Pipe()
+			back, out := io.Pipe()
+			done := make(chan error)
+			go func() {
+				done <- testServer(none).Serve(t.Context(), in, out)
+				out.Close()
+			}()
+			for _, line := range []string{call(1, "ping", modernMeta), refused, seven} { // the first answer blocks the output
+				fmt.Fprintln(client, line)
+				synctest.Wait()
+			}
+			var answers []string
+			go func() {
+				for scan := bufio.NewScanner(back); scan.Scan(); {
+					answers = append(answers, scan.Text())
+				}
+			}()
+			synctest.Wait()
+			if len(answers) != 3 || !strings.Contains(answers[1], `"id": 7`) || !strings.Contains(answers[2], `"id": null`) {
+				t.Errorf("%s: answered with %.600v", name, answers)
+			}
+			fmt.Fprintln(client, seven)
+			client.Close()
+			if err := <-done; err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			synctest.Wait()
+			if last := answers[len(answers)-1]; !strings.Contains(last, `"id":7`) || !strings.Contains(last, `"result"`) {
+				t.Errorf("%s: once the refusal is out, its ID gets %.300s", name, last)
 			}
 		})
 	}

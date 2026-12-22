@@ -85,7 +85,9 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	defer close(done)
 	go refused.write(done)
 	reader := &lineReader{in: bufio.NewReader(in), ids: ids,
-		refuse: func(answer []byte) { refused <- func() { _, _ = lines.Write(answer) } }}
+		refuse: func(refusal []byte, held *answer) {
+			refused <- func() { _, _ = lines.write(refusal, func() { ids.release(held) }) }
+		}}
 	answers := newAnswerWriter(lines, ids)
 	err := server.Run(ctx, drainTransport{&mcp.IOTransport{Reader: io.NopCloser(reader), Writer: answers}, refused, answers})
 	if errors.Is(err, context.Canceled) {
