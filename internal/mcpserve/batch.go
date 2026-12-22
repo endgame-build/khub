@@ -120,7 +120,11 @@ func (r *lineReader) judge(line []byte) ([]byte, error) {
 	}
 	var ids []any
 	for _, message := range messages {
-		if call, ok := message.(*omap.Map); ok && call.Value("method") != nil && call.Value("id") != nil {
+		call, ok := message.(*omap.Map)
+		if !ok || call.Value("id") == nil {
+			continue
+		}
+		if _, asks := call.Get("method"); asks { // a null method is answered too
 			ids = append(ids, call.Value("id"))
 		}
 	}

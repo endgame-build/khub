@@ -695,7 +695,8 @@ without a restart.
 `khub_query`, `khub_recent` and `khub_search` take `limit`, `khub_retrieve` takes
 `max_bytes`, and `khub_schema_show` is one type where `khub_schema` is all of them.
 As many calls run at once as the machine has CPUs, and at most 8. The rest wait
-their turn. While 32 requests are unanswered, the server reads no further message.
+their turn. While 64 requests are unanswered, a further one is refused with JSON-RPC
+error -32000, and the client can send it again after an answer.
 
 A message to the server is one line, and holds at most 131,072 bytes (128 KiB), its
 arguments included. A longer request is refused with JSON-RPC error -32600, and the

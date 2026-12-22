@@ -3,8 +3,10 @@ package mcpserve
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -15,7 +17,7 @@ import (
 // drainTransport holds the end of input back until every call already read has
 // its answer. The SDK cancels calls in flight when its reader ends, so without
 // this a client that writes its requests and closes the pipe loses the answers.
-// It also stops reading while maxWaiting requests are unanswered.
+// It also refuses a request while maxWaiting others are unanswered.
 type drainTransport struct{ mcp.Transport }
 
 // Connect opens the wrapped transport's connection.
@@ -30,7 +32,10 @@ func (t drainTransport) Connect(ctx context.Context) (mcp.Connection, error) {
 
 // maxWaiting caps the requests read and not yet answered. The server holds each
 // one, and each answer until it is written.
-const maxWaiting = 32
+const maxWaiting = 64
+
+// codeBusy is JSON-RPC's first code for a server's own errors.
+const codeBusy = -32000
 
 type drainConn struct {
 	mcp.Connection
@@ -52,32 +57,58 @@ type request struct {
 }
 
 // Read returns the next message, and the end of input only once no call waits.
+// It refuses a request past maxWaiting and reads on, since the next message may
+// cancel a call that waits.
 func (c *drainConn) Read(ctx context.Context) (jsonrpc.Message, error) {
-	if err := c.await(ctx, maxWaiting-1); err != nil {
-		return nil, err
-	}
-	msg, err := c.Connection.Read(ctx)
-	if errors.Is(err, io.EOF) {
-		if stopped := c.await(ctx, 0); stopped != nil {
-			return nil, stopped
+	for {
+		msg, err := c.Connection.Read(ctx)
+		if errors.Is(err, io.EOF) {
+			if stopped := c.await(ctx); stopped != nil {
+				return nil, stopped
+			}
+			return nil, err
 		}
-		return nil, err
+		req, ok := msg.(*jsonrpc.Request)
+		if err != nil || !ok || !req.ID.IsValid() {
+			return msg, err
+		}
+		if !c.full() {
+			// The SDK reads the version from each request, whatever opened the
+			// session. Params that do not parse name none.
+			params, _ := canon.DecodeOrderedJSON(req.Params)
+			c.mu.Lock()
+			c.pending[req.ID] = &request{droppable: versionIn(params) >= anyOutputSince}
+			c.mu.Unlock()
+			return msg, nil
+		}
+		busy := &jsonrpc.Error{Code: codeBusy, Message: fmt.Sprintf("%d requests are unanswered; send this one again after an answer", maxWaiting)}
+		if err := c.Connection.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: busy}); err != nil {
+			return nil, err
+		}
 	}
-	if req, ok := msg.(*jsonrpc.Request); ok && err == nil && req.ID.IsValid() {
-		// The SDK reads the version from each request, whatever opened the
-		// session. Params that do not parse name none.
-		params, _ := canon.DecodeOrderedJSON(req.Params)
-		c.mu.Lock()
-		c.pending[req.ID] = &request{droppable: versionIn(params) >= anyOutputSince}
-		c.mu.Unlock()
-	}
-	return msg, err
 }
 
-// await returns once at most n requests wait for their answers, or with the
-// reason to stop reading.
-func (c *drainConn) await(ctx context.Context, n int) error {
-	for c.waiting() > n {
+// full reports whether maxWaiting requests are unanswered. The client can have an
+// answer just before its write returns here, so full gives a write that moment.
+func (c *drainConn) full() bool {
+	for moment := time.After(100 * time.Millisecond); ; {
+		c.mu.Lock()
+		full, writing := len(c.pending)+c.writing >= maxWaiting, c.writing > 0
+		c.mu.Unlock()
+		if !full || !writing {
+			return full
+		}
+		select {
+		case <-c.idle:
+		case <-moment:
+			return true
+		}
+	}
+}
+
+// await returns once every request has its answer, or with the reason not to wait.
+func (c *drainConn) await(ctx context.Context) error {
+	for c.waiting() {
 		select {
 		case <-c.idle:
 		case <-c.closed:
@@ -125,10 +156,10 @@ func (c *drainConn) Close() error {
 	return c.Connection.Close()
 }
 
-func (c *drainConn) waiting() int {
+func (c *drainConn) waiting() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.pending) + c.writing
+	return len(c.pending)+c.writing > 0
 }
 
 func (c *drainConn) written() {

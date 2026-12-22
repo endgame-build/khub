@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -582,8 +583,13 @@ func TestBatchesHoldALimitedNumberOfCalls(t *testing.T) {
 		read()
 		fmt.Fprintln(client, batch(100, maxBatchCalls))
 		fmt.Fprintln(client, batch(200, 1))
-		if got := read(); !strings.Contains(got, `"id": 200`) || !strings.Contains(got, "-32600") {
-			t.Errorf("a batch past the limit is answered with %.200s", got)
+		for _, method := range []string{`"method":"tools/call"`, `"method":null`} {
+			if got := read(); !strings.Contains(got, `"id": 200`) || !strings.Contains(got, "-32600") {
+				t.Errorf("%s: a batch past the limit is answered with %.200s", method, got)
+			}
+			if method == `"method":"tools/call"` { // the SDK answers a null method too
+				fmt.Fprintln(client, `[{"jsonrpc":"2.0","id":200,"method":null}]`)
+			}
 		}
 		close(release)
 		if got := read(); strings.Count(got, `"result"`) != maxBatchCalls {
@@ -634,5 +640,54 @@ func TestClientThatDoesNotRead(t *testing.T) {
 		}
 		back.Close()
 		in.Close()
+	})
+}
+
+// At the limit a request is refused and a cancellation still gets through, which
+// makes room for the next.
+func TestCancellationIsReadAtTheLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in, client := io.Pipe()
+		back, out := io.Pipe()
+		done := make(chan error)
+		go func() {
+			done <- testServer(func(ctx context.Context) { <-ctx.Done() }).Serve(t.Context(), in, out)
+			out.Close()
+		}()
+		lines := bufio.NewScanner(back)
+		var answers []string
+		go func() {
+			for lines.Scan() {
+				answers = append(answers, lines.Text())
+			}
+		}()
+		send := func(id int) {
+			fmt.Fprintln(client, call(id, "tools/call", `"name":"list",`+modernMeta))
+			synctest.Wait()
+		}
+		for i := range maxWaiting {
+			send(i)
+		}
+		if len(answers) != 0 {
+			t.Fatalf("a call inside the limit is answered with %.200s", answers[0])
+		}
+		send(1000)
+		if len(answers) != 1 || !strings.Contains(answers[0], `"id":1000`) || !strings.Contains(answers[0], "-32000") {
+			t.Fatalf("a call past the limit is answered with %.300v", answers)
+		}
+		fmt.Fprintln(client, cancelSeven)
+		synctest.Wait()
+		send(1001)
+		if len(answers) != 1 {
+			t.Errorf("the call after a cancelled one is answered with %.200s", answers[1])
+		}
+		for i := range maxWaiting {
+			fmt.Fprintln(client, strings.Replace(cancelSeven, "7", strconv.Itoa(i), 1))
+		}
+		fmt.Fprintln(client, strings.Replace(cancelSeven, "7", "1001", 1))
+		client.Close()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
 	})
 }
