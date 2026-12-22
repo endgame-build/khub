@@ -40,6 +40,7 @@ const (
 	OpMapValue    Op = "map_value"    // From and To are values
 	OpDeleteKey   Op = "delete_key"   // From is the dropped value
 	OpMoveEntries Op = "move_entries" // From lists the moved entries, To names their field
+	OpReorderKeys Op = "reorder_keys" // From and To list a mapping's keys; only a reread has it
 )
 
 // Change is one rewrite of one field.
@@ -66,9 +67,8 @@ type Conflict struct {
 }
 
 // Result lists what a run changed and what it refused, in scan order. Reread
-// lists the md entities holding a value or a key that YAML 1.1 rules read as
-// something else, which the run leaves as written. Every slice is empty, never
-// nil.
+// lists the entities khub 0.38.0 read differently, which the run leaves as
+// written. Every slice is empty, never nil.
 type Result struct {
 	Migrated  []Entity
 	Conflicts []Conflict
@@ -167,7 +167,24 @@ func Run(root string, write Writer) (*Result, error) {
 			}
 		}
 	}
+	collisions(root, idx, res)
 	return res, nil
+}
+
+// collisions reports each file khub no longer reads because two keys of one
+// mapping now read as one name. Its entity is in no index, so it has no ID.
+func collisions(root string, idx *index.Index, res *Result) {
+	for _, rel := range idx.Malformed {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		text, err := canon.ReadTextIn(root, path)
+		if err != nil {
+			continue // check reports it
+		}
+		var c *canon.KeyCollision
+		if _, err := canon.Rereads(text, canon.FmtOf(path)); errors.As(err, &c) {
+			res.Conflicts = append(res.Conflicts, Conflict{Path: rel, Field: c.Key, Reason: "unreadable: " + c.Error()})
+		}
+	}
 }
 
 func unreadable(id, rel string, err error) Conflict {
@@ -224,22 +241,39 @@ func rewriteDoc(rtype *schema.ResolvedType, text, format string, scan *omap.Map)
 	return rewrite{Text: out, Changes: p.changes, Reemitted: reemitted && format != "json"}, nil
 }
 
-// rereadChanges lists the frontmatter values and keys of an md document that
-// YAML 1.1 rules read as something else. A field the migration rewrote is
-// reported there.
-func rereadChanges(text string, migrated []Change) []Change {
-	var out []Change
-	for _, r := range canon.Rereads(text) {
-		if slices.ContainsFunc(migrated, func(c Change) bool { return c.Field == r.Field }) {
-			continue
+// rereadChanges lists what khub 0.38.0 read differently in a document of one
+// entity: its fields as they were before the migration, and, for a field the
+// migration wrote, what is left of it in out, the migrated text.
+func rereadChanges(text, out, format string, migrated []Change) []Change {
+	written := map[string]bool{}
+	for _, c := range migrated {
+		written[c.Field] = true
+		if to, isName := c.To.(string); isName && (c.Op == OpRenameKey || c.Op == OpMoveEntries) {
+			written[to] = true
 		}
-		op := OpMapValue
-		if r.Key {
-			op = OpRenameKey
-		}
-		out = append(out, Change{op, r.Field, r.From, r.To})
 	}
-	return out
+	changes := []Change{}
+	collect := func(doc string, wanted bool) {
+		found, err := canon.Rereads(doc, format)
+		if err != nil {
+			return // a file khub cannot read is a conflict
+		}
+		for _, r := range found {
+			if written[r.Path[0]] == wanted {
+				changes = append(changes, rereadChange(r, r.Path))
+			}
+		}
+	}
+	collect(text, false)
+	if len(written) > 0 {
+		collect(out, true)
+	}
+	return changes
+}
+
+func rereadChange(r canon.Reread, path []string) Change {
+	op := map[canon.RereadKind]Op{canon.RereadValue: OpMapValue, canon.RereadKey: OpRenameKey, canon.RereadOrder: OpReorderKeys}[r.Kind]
+	return Change{op, canon.FieldPath(path), r.From, r.To}
 }
 
 func migrateDoc(root, rel string, rtype *schema.ResolvedType, node index.Node, scan *omap.Map, res *Result, write Writer) error {
@@ -253,10 +287,8 @@ func migrateDoc(root, rel string, rtype *schema.ResolvedType, node index.Node, s
 	if err != nil {
 		return err
 	}
-	if canon.FmtOf(path) == "md" {
-		if changes := rereadChanges(text, rw.Changes); len(changes) > 0 {
-			res.Reread = append(res.Reread, Entity{ID: node.ID(), Path: rel, Changes: changes})
-		}
+	if changes := rereadChanges(text, rw.Text, canon.FmtOf(path), rw.Changes); len(changes) > 0 {
+		res.Reread = append(res.Reread, Entity{ID: node.ID(), Path: rel, Changes: changes})
 	}
 	if rw.Conflict != nil {
 		c := *rw.Conflict
@@ -280,11 +312,37 @@ func migrateCollection(root, rel string, rtype *schema.ResolvedType, idx *index.
 	if err == nil {
 		var rows *omap.Map
 		if rows, err = canon.LoadCollection(text, rtype.Storage.Fmt); err == nil {
+			rereadRows(rel, text, rtype, idx, res)
 			return migrateRows(root, rel, path, text, rows, rtype, idx, res, write)
 		}
 	}
 	res.Conflicts = append(res.Conflicts, unreadable("", rel, err))
 	return nil
+}
+
+// rereadRows lists the rows of a yaml collection khub 0.38.0 read differently.
+func rereadRows(rel, text string, rtype *schema.ResolvedType, idx *index.Index, res *Result) {
+	found, err := canon.Rereads(text, rtype.Storage.Fmt)
+	if err != nil {
+		return // LoadCollection read it, so this cannot be
+	}
+	at := map[string]int{}
+	for _, r := range found {
+		slug, path := r.Path[0], r.Path[1:]
+		if len(path) == 0 {
+			slug, path = values.Str(r.To), r.Path // the slug itself reads differently
+		}
+		node := index.Node{Type: rtype.Name, Slug: slug}
+		if idx.Meta[node] == nil {
+			continue
+		}
+		if _, seen := at[slug]; !seen {
+			at[slug] = len(res.Reread)
+			res.Reread = append(res.Reread, Entity{ID: node.ID(), Path: rel})
+		}
+		e := &res.Reread[at[slug]]
+		e.Changes = append(e.Changes, rereadChange(r, path))
+	}
 }
 
 func migrateRows(root, rel, path, text string, rows *omap.Map, rtype *schema.ResolvedType, idx *index.Index, res *Result, write Writer) error {

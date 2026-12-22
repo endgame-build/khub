@@ -73,14 +73,24 @@ in `splice.go`'s fallback policy; change it there and in T4–T7 together.
 
 `canon.ResolvePlainScalar` types every plain scalar, on the scan and on the
 edit, by YAML 1.2 rules as ruamel applies them: the core schema plus
-timestamps, `0b` integers and `_` between digits. `load-cases.jsonl` pins it
-against ruamel. A second resolver on a read path would make `query` and `edit`
+timestamps, `0b` integers and `_` between digits. It departs from ruamel twice,
+where the core schema does: `_1` is text and `.5e3` a number. The emitter
+quotes a string of either form by ruamel's own table (`resolveRuamel`), so the
+departures move no written byte. `-.5e3` stays text, because the emitter writes
+that string plain. `load-cases.jsonl` pins the rest against ruamel. A second
+resolver on a read path would make `query` and `edit`
 disagree about one file.
 
 The unexported `resolve11` holds the YAML 1.1 rules and types nothing khub
 reads. The emitter asks it which strings a 1.1 reader would misread, and
-quotes them. `canon.Rereads` asks it which values of a Markdown file 1.1 rules
-read as something else, which `khub upgrade` lists.
+quotes them. `canon.Rereads` asks it how khub 0.38.0 typed a Markdown file, and
+adds what else that version read differently: tabs dropped from plain scalars, a
+nested merge's keys ahead of the mapping's own, and in YAML files `_1` and
+`.5e3`. `khub upgrade` lists the result, so a change to what a read returns
+belongs there too.
+
+A decimal key keeps its spelling as its name (`12e4`, `1.50`), and the resolver
+finds that spelling through a `?`, an anchor, a tag and an alias.
 
 ## Several documents in one file
 

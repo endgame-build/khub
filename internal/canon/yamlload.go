@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"github.com/endgame-build/khub/internal/omap"
@@ -55,13 +56,18 @@ func (r *resolver) load(text string) (any, error) {
 		return nil, fmt.Errorf("unacceptable character #x%04x: control characters are not allowed\n"+
 			"  in \"<unicode string>\", position %d", ch, i)
 	}
-	f, err := parseYAML(text)
+	toks, was := lexRepaired(text)
+	if r.rereads != nil {
+		r.rereads.was = was
+	}
+	f, err := parser.Parse(toks, 0)
 	if err != nil {
 		return nil, err
 	}
 	if len(f.Docs) == 0 || f.Docs[0].Body == nil {
 		return nil, nil
 	}
+	r.anchored = map[string]ast.Node{}
 	return r.node(f.Docs[0].Body, map[string]any{})
 }
 
@@ -71,7 +77,8 @@ func (r *resolver) load(text string) (any, error) {
 // Rereads.
 type resolver struct {
 	nodes, aliased int
-	sizes          map[string]int // anchor name → expanded node count
+	sizes          map[string]int      // anchor name → expanded node count
+	anchored       map[string]ast.Node // anchor name → the node it names
 	rereads        *rereader
 }
 
@@ -102,6 +109,7 @@ func (r *resolver) node(n ast.Node, anchors map[string]any) (any, error) {
 		}
 		name := x.Name.GetToken().Value
 		anchors[name] = v
+		r.anchored[name] = x.Value
 		r.sizes[name] = r.nodes - start
 		return v, nil
 	case *ast.AliasNode:
@@ -155,6 +163,7 @@ func (r *resolver) mapping(values []*ast.MappingValueNode, anchors map[string]an
 			return nil, err
 		}
 	}
+	r.rereads.merge(explicit, merged)
 	for _, mm := range merged {
 		for _, k := range mm.Keys() {
 			if _, has := explicit.Get(k); !has {
@@ -194,22 +203,46 @@ func (r *resolver) entry(mv *ast.MappingValueNode, m *omap.Map, anchors map[stri
 	}
 	key, ok := scalarKeyString(keyAny)
 	if _, isFloat := keyAny.(float64); isFloat {
-		key, ok = mv.Key.GetToken().Value, true // `12e4` is a name here, kept as written
+		key, ok = r.spelling(mv.Key), true // `12e4` is a name here, kept as written
 	}
 	if !ok {
 		return fmt.Errorf("unsupported mapping key %v", keyAny)
 	}
 	if _, dup := m.Get(key); dup {
+		if err := r.rereads.collision(m, key, r.spelling(mv.Key)); err != nil {
+			return err
+		}
 		return fmt.Errorf("duplicate key '%s'", key)
 	}
+	r.rereads.named(m, key, r.spelling(mv.Key))
 	r.rereads.push(key)
 	val, err := r.node(mv.Value, anchors)
 	r.rereads.pop()
 	if err != nil {
 		return err
 	}
+	r.rereads.unmerged(m, key, val)
 	m.Set(key, val)
 	return nil
+}
+
+// spelling is a scalar key as its author wrote it, behind any `?`, tag,
+// anchor or alias.
+func (r *resolver) spelling(key ast.Node) string {
+	for {
+		switch x := key.(type) {
+		case *ast.MappingKeyNode:
+			key = x.Value
+		case *ast.TagNode:
+			key = x.Value
+		case *ast.AnchorNode:
+			key = x.Value
+		case *ast.AliasNode:
+			key = r.anchored[x.Value.GetToken().Value]
+		default:
+			return key.GetToken().Value
+		}
+	}
 }
 
 func scalarKeyString(v any) (string, bool) {
@@ -248,7 +281,7 @@ func (r *resolver) scalar(n ast.Node) (any, error) {
 	if folded, ok := foldPlain(tok.Origin, s); ok {
 		s = folded
 	}
-	r.rereads.scalar(s)
+	r.rereads.scalar(tok, s)
 	return ResolvePlainScalar(s), nil
 }
 
@@ -383,9 +416,29 @@ func resolve11(s string) any {
 	return s
 }
 
-// ResolvePlainScalar types a plain scalar as YAML 1.2, the way ruamel does:
-// the core schema plus timestamps, `0b` integers and `_` between digits.
+var (
+	underscoreLed = regexp.MustCompile(`^[-+]?_`)
+	dotLedPower   = regexp.MustCompile(`^\.[0-9]+[eE][0-9]+$`)
+)
+
+// ResolvePlainScalar types a plain scalar as YAML 1.2: the core schema plus
+// ruamel's timestamps, `0b` integers and `_` between digits. It departs from
+// ruamel twice, on the core schema's side: `_1` is text and `.5e3` a number.
+// The emitter quotes a string of either form, so neither changes what khub
+// writes. `-.5e3` stays text, as ruamel reads it, because the emitter writes
+// that string plain.
 func ResolvePlainScalar(s string) any {
+	switch {
+	case underscoreLed.MatchString(s):
+		return s
+	case dotLedPower.MatchString(s):
+		return parseYAMLFloat(s)
+	}
+	return resolveRuamel(s)
+}
+
+// resolveRuamel types a plain scalar by the table the emitter quotes against.
+func resolveRuamel(s string) any {
 	switch s {
 	case "~", "null", "Null", "NULL", "":
 		return nil

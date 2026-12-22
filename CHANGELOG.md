@@ -40,17 +40,22 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   key follows the same rules, so `on:` is no longer the key `true`. YAML
   entities already read this way, and `edit` already did for Markdown. The
   files do not change. See Migration.
-- **`khub upgrade` lists every value that now reads differently.** `upgrade
-  --dry-run` and a real run print one line per entity, with the old and the new
-  reading, and the JSON gains `reread`. The upgrade leaves the values as
-  written.
+- **Two forms read differently in YAML files as well.** `_1` reads as text
+  instead of 1, and `.5e3` as 500 instead of text.
+- **`khub upgrade` lists every entity that now reads differently.** `upgrade
+  --dry-run` and a real run print one line per Markdown entity, YAML entity or
+  YAML collection row, with the old and the new reading of each value and key
+  that changed. Kept tabs and reordered merge keys are listed too. The JSON gains
+  `reread`. The upgrade leaves the values as written.
 - A `bool` attribute takes `yes`, `no`, `on` and `off` as before. `query
   --published true` and a lens `when` read `published: yes` as true, quoted or
   not, while `get` shows the word as written.
 - `docs/schema.md` states how an unquoted value is read, and that a number, a
   boolean or a date in a `text` attribute stays valid.
-- Keys that a YAML merge (`<<`) supplies come after the entity's own keys in
-  `get`, as they already did for YAML entities.
+- Keys that a YAML merge (`<<`) supplies come after a mapping's own keys in
+  Markdown frontmatter, as they already did in YAML files. `upgrade` lists each
+  nested mapping this reorders. The order of an entity's top-level keys changes
+  only what `get` prints, so it is not listed.
 - The README, the design memo and the npm package describe khub as an OKF
   implementation that adds an ontology, a knowledge graph and an integrity gate
   to plain files in git. Apache Ossie is still the format of `ontology.yaml`,
@@ -80,8 +85,15 @@ quote the value to keep it as text (`industry: "no"`). Either takes it off the
 list.
 
 - A review of a listed entity can read as superseded, because its revision is
-  computed from the values khub reads. Run `khub verify` on it again. `check
+  computed from the values khub reads. A changed type, a kept tab and
+  reordered merge keys in a nested mapping each do this. Run `khub verify` on it again. `check
   --require-verified` fails until then.
+- An unquoted number that names a relation's target can stop resolving.
+  `client: 0089` found `client/0089` and now fails `validate` with `no client
+  '89'`. Quote it (`client: "0089"`).
+- Two keys of one mapping can now read as one, such as `010` and `10`, and the
+  file then does not parse. `upgrade` names both keys under `not migrated`.
+  Quote one of them.
 - A `number` attribute holding `1:30` passed `validate` as 90 and now fails.
 - A script that filters on the old reading, such as `query --industry false`,
   needs the new one.

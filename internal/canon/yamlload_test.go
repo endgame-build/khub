@@ -41,6 +41,62 @@ func TestScalarResolutionDifferential(t *testing.T) {
 	}
 }
 
+// khub departs from ruamel on two forms, and what it writes for the strings
+// that spell them reads back.
+func TestCoreSchemaDepartures(t *testing.T) {
+	for in, want := range map[string]any{
+		"_1": "_1", "+_1": "+_1", "-_1": "-_1", "1_000": int64(1000),
+		".5e3": 500.0, ".5E3": 500.0, ".5e+3": 500.0, "-.5e3": "-.5e3",
+	} {
+		if got := ResolvePlainScalar(in); got != want {
+			t.Errorf("%q: got %T %v, want %v", in, got, got, want)
+		}
+		out, err := DumpRT(oneKey("k", in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back, err := LoadDoc(out); err != nil || !equalValue(back, oneKey("k", in)) {
+			t.Errorf("the string %q was written as %q and read back as %v, %v", in, out, back, err)
+		}
+	}
+}
+
+// A decimal key keeps its spelling behind `?`, an anchor, a tag or an alias,
+// and through an edit of another field.
+func TestDecimalKeysKeepTheirSpelling(t *testing.T) {
+	for doc, want := range map[string]string{
+		"12e4: v\n":                "12e4",
+		"? 12e4\n: v\n":            "12e4",
+		"? 1.5\n: v\n":             "1.5",
+		"&a 1.5: v\n":              "1.5",
+		"!!float 1.5: v\n":         "1.5",
+		"? &a !!float 1.50\n: v\n": "1.50",
+		"z: &a 1.50\n*a : v\n":     "1.50",
+	} {
+		m, _, err := LoadDocMap(doc)
+		if err != nil {
+			t.Errorf("%q: %v", doc, err)
+			continue
+		}
+		if v, _ := m.Get(want); v != "v" {
+			t.Errorf("%q: keys %q, want %q", doc, m.Keys(), want)
+		}
+		m.Set("other", "x")
+		out, err := SpliceOrRender("---\n"+doc+"---\n", m, "", "md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, _, err := ReadDoc(out, "md")
+		if err != nil || !equalValue(back, m) {
+			t.Errorf("%q: after an edit %q reads as %v, %v", doc, out, back, err)
+		}
+	}
+	// Two anchored decimal keys are two keys.
+	if m, _, err := LoadDocMap("&a 1.5: x\n&b 2.5: y\n"); err != nil || m.Len() != 2 {
+		t.Errorf("two anchored keys: %v, %v", m, err)
+	}
+}
+
 // What a YAML 1.1 reader makes of a scalar, read from PyYAML's safe_load. The
 // emitter's quotes and the upgrade's list of moved values both rest on it.
 func TestResolve11(t *testing.T) {

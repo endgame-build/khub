@@ -103,8 +103,8 @@ type UpgradeResult struct {
 	// MigrationConflicts the ones left unchanged because their fields disagree.
 	Migrated           []migrate.Entity
 	MigrationConflicts []migrate.Conflict
-	// Reread lists the entities holding a value YAML 1.1 rules read as
-	// something else. They are left as written.
+	// Reread lists the entities khub 0.38.0 read differently. They are left as
+	// written.
 	Reread []migrate.Entity
 }
 

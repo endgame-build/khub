@@ -73,7 +73,7 @@ func TestLexKeepsAnEscapedMask(t *testing.T) {
 		`\u003<`:                    "<", // malformed, read as goccy reads it
 	} {
 		doc := "k<<: x\nv: \"" + escaped + "\"\n"
-		m, _, err := LoadDocMap(doc, Mode12)
+		m, _, err := LoadDocMap(doc)
 		if err != nil {
 			t.Errorf("%q: %v", doc, err)
 			continue
@@ -195,11 +195,11 @@ func TestLexMatchesAPlainTwin(t *testing.T) {
 		}
 		src := strings.NewReplacer("T", "\t", "Q", "<<").Replace(doc)
 		twin := strings.NewReplacer("T", "_T_", "Q", "ZZ").Replace(doc)
-		want, _, err := LoadDocMap(twin, Mode12)
+		want, _, err := LoadDocMap(twin)
 		if err != nil {
 			t.Fatalf("%q: %v", twin, err)
 		}
-		got, _, err := LoadDocMap(src, Mode12)
+		got, _, err := LoadDocMap(src)
 		if err != nil {
 			t.Fatalf("%q: %v", src, err)
 		}
@@ -208,7 +208,7 @@ func TestLexMatchesAPlainTwin(t *testing.T) {
 		if w = strings.NewReplacer("_T_", `\t`, "ZZ", "<<").Replace(w); g != w {
 			t.Fatalf("%q\n got %s\nwant %s", src, g, w)
 		}
-		if out, err := SpliceMapping([]byte(src), got, Mode12); err == nil && string(out) != src {
+		if out, err := SpliceMapping([]byte(src), got); err == nil && string(out) != src {
 			t.Fatalf("%q: an edit of nothing gave %q", src, out)
 		}
 		// The twin holds nothing to repair, so its tokens are goccy's own.
