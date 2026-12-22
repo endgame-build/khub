@@ -28,9 +28,13 @@ requests those quotes, so T3 stays an exact ruamel differential.
 
 The reader departs from goccy in two places. `lexYAML` in `lex.go` is the one
 way into goccy's lexer and `parseYAML` the one way into its parser, and they
-repair two misread plain scalars from the token's source: a key that ends in
-`<<` (`a<<: 1`) is an ordinary key, where goccy reads a merge key and drops
-`a`, and a tab inside the scalar is content, where goccy drops it.
+repair two misread plain scalars. A key that ends in `<<` (`a<<: 1`) is an
+ordinary key, where goccy reads a merge key, drops `a` and measures the value's
+indentation from the `<<`; goccy therefore lexes with each `<` masked, and a
+plain key that is `<<` alone becomes the merge key afterwards. Tabs inside a
+plain scalar are content, where goccy drops some or all of them; the token's
+source puts them back. `TestLexMatchesAPlainTwin` holds both over generated
+documents.
 `foldPlain` in `yamlload.go` folds a
 multi-line plain scalar from its source as the spec does: white space around
 each break is dropped and a trailing `# comment` ends the value. goccy keeps

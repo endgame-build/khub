@@ -1,7 +1,11 @@
 package canon
 
 import (
+	"math/rand"
+	"strings"
 	"testing"
+
+	"github.com/goccy/go-yaml/lexer"
 
 	"github.com/endgame-build/khub/internal/omap"
 )
@@ -22,6 +26,15 @@ func TestLexRepairsPlainScalars(t *testing.T) {
 		{"a: b\tc\t# note\n", `{"a": "b\tc"}`},
 		{"a: b\tc\n  - d\n", `{"a": "b\tc - d"}`},
 		{"a: |\n  b\tc\n", `{"a": "b\tc\n"}`},
+		// After a `<<` key or a block scalar goccy keeps, and counts, one tab.
+		{"k<<: 1\nx\t\ty: 1\n", `{"k<<": 1, "x\t\ty": 1}`},
+		{"a: |\n  t\nx\t\ty: v\n", `{"a": "t\n", "x\t\ty": "v"}`},
+		{"k<<: v\nx\ty<<: v\n", `{"k<<": "v", "x\ty<<": "v"}`},
+		{"a: |\n  t\nx\t\ty<<: v\n", `{"a": "t\n", "x\t\ty<<": "v"}`},
+		{"r:\n  k<<: v\n  x\ty<<: v\n  z: 1\n", `{"r": {"k<<": "v", "x\ty<<": "v", "z": 1}}`},
+		{"l:\n- k<<: 1\n  x\t\té\ty<<: 1\n  z: 2\n", `{"l": [{"k<<": 1, "x\t\t\u00e9\ty<<": 1, "z": 2}]}`},
+		// A block scalar's text keeps the tabs its lines start and end with.
+		{"a: |-\n  \tb\tc\t\nd: 1\n", `{"a": "\tb\tc\t", "d": 1}`},
 		{"a:\t'b\tc'\n", `{"a": "b\tc"}`},
 	} {
 		for _, mode := range []ResolveMode{Mode12, Mode11} {
@@ -105,5 +118,82 @@ func TestSpliceOpsOnRepairedKeys(t *testing.T) {
 		row.(*omap.Map).Set(key, "two")
 		out, err = SpliceMapping([]byte(src), nested, Mode12)
 		check("nested edit", string(out), err, "row:\n  "+key+": two  # note\n  k: 1\n"+tail)
+	}
+}
+
+// A long value under such a key is wrapped by the emitter, and the wrapped
+// lines read back as that value.
+func TestWrappedValueUnderARepairedKey(t *testing.T) {
+	long := strings.Repeat("word ", 40) + "end"
+	for _, key := range []string{"note<<", "a\t<<", "日本 <<"} {
+		out, err := DumpRT(oneKey(key, long))
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := LoadDoc(out)
+		if err != nil || !equalValue(back, oneKey(key, long)) {
+			t.Errorf("%q written as %q read back as %v, %v", key, out, back, err)
+		}
+	}
+}
+
+// Tabs and `<<` inside plain scalars are letters like any other: a document
+// loads as its twin, which spells them with letters, does. T stands for a tab
+// and Q for `<<`; a real `<<` is a merge key in both.
+func TestLexMatchesAPlainTwin(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	keys := []string{"a", "xTy", "xTTy", "kQ", "é Q", "xTyQ", "xTTéTyQ", "日TTQ", "bTcTd", "<<"}
+	vals := []string{"v", "1", "aTb", "aTbTTc # nTo", "'qTr'", `"q"`, "[aTb, 'c']", "{xTyQ: 1, zTTw: bTc}", "{<<: {mTn: 1}, k: 2}",
+		"|\n@  tTu", "|-\n@  TtTTuT", "|-\n@  t\n@  u", "aTb\n@  cTTd", "aTb\n@  - cTd", "aQ", "<<", "'Q'"}
+	var gen func(indent string, depth int) string
+	gen = func(indent string, depth int) string {
+		var b strings.Builder
+		for _, k := range r.Perm(len(keys))[:1+r.Intn(4)] {
+			b.WriteString(indent + keys[k] + ":")
+			nested := indent + "  "
+			switch c := r.Intn(6); {
+			case keys[k] == "<<":
+				b.WriteString(" {pTq: 1}\n")
+			case c == 0 && depth < 3:
+				b.WriteString("\n" + gen(nested, depth+1))
+			case c == 1 && depth < 3:
+				b.WriteString("\n" + indent + "- " + strings.TrimPrefix(gen(nested, depth+1), nested))
+			default:
+				b.WriteString(" " + strings.ReplaceAll(vals[r.Intn(len(vals))], "@", indent) + "\n")
+			}
+		}
+		return b.String()
+	}
+	for range 5000 {
+		doc := gen("", 0)
+		if r.Intn(4) == 0 {
+			doc = strings.ReplaceAll(doc, "\n", "\r\n")
+		}
+		src := strings.NewReplacer("T", "\t", "Q", "<<").Replace(doc)
+		twin := strings.NewReplacer("T", "_T_", "Q", "ZZ").Replace(doc)
+		want, _, err := LoadDocMap(twin, Mode12)
+		if err != nil {
+			t.Fatalf("%q: %v", twin, err)
+		}
+		got, _, err := LoadDocMap(src, Mode12)
+		if err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		g, _ := EncodeCLI(got)
+		w, _ := EncodeCLI(want)
+		if w = strings.NewReplacer("_T_", `\t`, "ZZ", "<<").Replace(w); g != w {
+			t.Fatalf("%q\n got %s\nwant %s", src, g, w)
+		}
+		if out, err := SpliceMapping([]byte(src), got, Mode12); err == nil && string(out) != src {
+			t.Fatalf("%q: an edit of nothing gave %q", src, out)
+		}
+		// The twin holds nothing to repair, so its tokens are goccy's own.
+		repaired := lexYAML(twin)
+		for i, tk := range lexer.Tokenize(twin) {
+			if ours := repaired[i]; ours.Type != tk.Type || ours.Value != tk.Value ||
+				ours.Origin != tk.Origin || *ours.Position != *tk.Position {
+				t.Fatalf("%q: token %d is %v, goccy's is %v", twin, i, ours, tk)
+			}
+		}
 	}
 }

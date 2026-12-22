@@ -24,7 +24,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   could not read back.
 - **A tab inside an unquoted YAML value or key is kept.** `note: b<tab>c` read
   as `bc`. khub writes such a value in double quotes, so only hand-written
-  files were affected.
+  files were affected. An entity holding one reads differently now, so a review
+  of it can read as superseded.
 
 ## [0.38.0] — 2026-12-06
 
