@@ -91,7 +91,9 @@ stays the surface for an agent that has one, and costs less context.
   value across lines and so past the check. `maxWaiting` caps the requests read
   and not yet answered. Past it a request is refused and the server reads on,
   since the next line may be the cancellation that makes room. For the same reason
-  a refusal goes to `refusals`, a queue written apart from the input. `maxBatchCalls`
+  a refusal goes to `refusals`, a queue written apart from the input. Of the
+  notifications, `drainConn` passes on the first to cancel each request that waits and
+  drops the rest. They change nothing, and the SDK would queue them without a limit. `maxBatchCalls`
   caps the calls whose answers the SDK holds for a batch, `mcpMaxCalls` the calls
   that run at once and `mcpMaxAnswer` the bytes of one answer. A refusal repeats at
   most 200 characters of the client's text. `Emit` prints a document as it encodes

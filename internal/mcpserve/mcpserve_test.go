@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/omap"
@@ -764,6 +768,49 @@ func TestCancellationIsReadBehindARefusal(t *testing.T) {
 			back.Close()
 			in.Close()
 		})
+	}
+}
+
+// The SDK queues what it is given while the client leaves the answer to initialize
+// unread. Of the notifications it gets the first to cancel each request that waits.
+func TestNotificationsDoNotPileUp(t *testing.T) {
+	cancel := func(id string) string {
+		return `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":` + id + `}}`
+	}
+	waits := func(id string) string {
+		return `{"jsonrpc":"2.0","id":` + id + `,"method":"tools/call","params":{` + modernMeta + `}}`
+	}
+	lines := []string{
+		waits("7"), waits(`"7"`), waits("8.0"), waits("9007199254740993"),
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":1,"progress":1}}`,
+		`{"jsonrpc":"2.0","method":"notifications/roots/list_changed"}`,
+		`{"jsonrpc":"2.0","method":"x"}`,
+		`{"jsonrpc":"2.0","method":"notifications/cancelled"}`,
+		cancel("6"), cancel("null"), cancel("[7]"), cancel("{}"), cancel("1e400"),
+		cancel("7"), cancel("7"),
+		waits("7"), cancel("7"), // a second request under the ID changes nothing
+		cancel(`"7"`), cancel("8"), cancel("9007199254740993"),
+	}
+	want := []string{lines[0], lines[1], lines[2], lines[3], cancel("7"), waits("7"), cancel(`"7"`), cancel("8"), cancel("9007199254740993")}
+	inner, err := (&mcp.IOTransport{Reader: io.NopCloser(strings.NewReader(strings.Join(lines, "\n") + "\n")), Writer: newLineWriter(io.Discard, &openBatches{})}).Connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &drainConn{Connection: inner, pending: map[jsonrpc.ID]*request{}}
+	for i, line := range want {
+		got, err := conn.Read(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected, err := jsonrpc.DecodeMessage([]byte(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, expected) {
+			encoded, _ := jsonrpc.EncodeMessage(got)
+			t.Fatalf("message %d is %s, want %s", i, encoded, line)
+		}
 	}
 }
 

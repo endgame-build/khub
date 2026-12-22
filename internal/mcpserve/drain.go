@@ -12,12 +12,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/omap"
 )
 
 // drainTransport holds the end of input back until every call already read has
 // its answer. The SDK cancels calls in flight when its reader ends, so without
 // this a client that writes its requests and closes the pipe loses the answers.
-// It also refuses a request while maxWaiting others are unanswered.
+// It also refuses a request while maxWaiting others are unanswered, and drops a
+// notification that changes nothing.
 type drainTransport struct {
 	mcp.Transport
 	refused refusals
@@ -58,6 +60,7 @@ type drainConn struct {
 type request struct {
 	droppable bool // once cancelled it gets no answer
 	dropped   bool
+	cancelled bool // the SDK has the cancellation
 }
 
 // Read returns the next message, and the end of input only once no call waits.
@@ -76,21 +79,56 @@ func (c *drainConn) Read(ctx context.Context) (jsonrpc.Message, error) {
 			return nil, err
 		}
 		req, ok := msg.(*jsonrpc.Request)
-		if err != nil || !ok || !req.ID.IsValid() {
+		if err != nil || !ok {
 			return msg, err
+		}
+		if !req.ID.IsValid() {
+			if c.cancels(req) {
+				return msg, nil
+			}
+			continue
 		}
 		if !c.full() {
 			// The SDK reads the version from each request, whatever opened the
 			// session. Params that do not parse name none.
 			params, _ := canon.DecodeOrderedJSON(req.Params)
 			c.mu.Lock()
-			c.pending[req.ID] = &request{droppable: versionIn(params) >= anyOutputSince}
+			if c.pending[req.ID] == nil { // the SDK drops a second one under the same ID
+				c.pending[req.ID] = &request{droppable: versionIn(params) >= anyOutputSince}
+			}
 			c.mu.Unlock()
 			return msg, nil
 		}
 		busy := &jsonrpc.Error{Code: codeBusy, Message: fmt.Sprintf("%d requests are unanswered; send this one again after an answer", maxWaiting)}
 		c.refused <- func() { _ = c.Connection.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: busy}) }
 	}
+}
+
+// cancels reports whether a notification is the first to cancel a request that
+// waits. No other changes anything here, and the SDK queues each one without a
+// limit while its answer to initialize waits for the client to read.
+func (c *drainConn) cancels(note *jsonrpc.Request) bool {
+	if note.Method != "notifications/cancelled" {
+		return false
+	}
+	params, _ := canon.DecodeOrderedJSON(note.Params)
+	named, _ := params.(*omap.Map)
+	if named == nil {
+		return false
+	}
+	of := named.Value("requestId")
+	if n, ok := of.(float64); ok { // as the SDK reads 7.0
+		of = int64(n)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, r := range c.pending {
+		if id.Raw() == of && !r.cancelled {
+			r.cancelled = true
+			return true
+		}
+	}
+	return false
 }
 
 // full reports whether maxWaiting requests are unanswered. The client can have an
