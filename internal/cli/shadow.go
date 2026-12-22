@@ -25,11 +25,9 @@ var writeVerbs = []string{"add", "edit"}
 func shadowedFields(root *cobra.Command, resolved *schema.ResolvedSchema) []integrity.FlagShadow {
 	verbsOf := map[string][]string{}
 	for _, verb := range writeVerbs {
-		cmd, _, err := root.Find([]string{verb})
-		if err != nil || cmd.Name() != verb {
-			continue
+		for _, name := range verbFlags(root, verb) {
+			verbsOf[name] = append(verbsOf[name], verb)
 		}
-		cmd.Flags().VisitAll(func(f *pflag.Flag) { verbsOf[f.Name] = append(verbsOf[f.Name], verb) })
 	}
 	out := []integrity.FlagShadow{}
 	for _, name := range resolved.Types.Keys() {
@@ -41,6 +39,18 @@ func shadowedFields(root *cobra.Command, resolved *schema.ResolvedSchema) []inte
 		}
 	}
 	return out
+}
+
+// verbFlags lists the options of one top-level command, sorted; none when the
+// tree holds no such command.
+func verbFlags(root *cobra.Command, verb string) []string {
+	cmd, _, err := root.Find([]string{verb})
+	if err != nil || cmd.Name() != verb {
+		return nil
+	}
+	var names []string
+	cmd.Flags().VisitAll(func(f *pflag.Flag) { names = append(names, f.Name) })
+	return names
 }
 
 // refuseAmbiguousFlag refuses a write that passes a flag the type being
