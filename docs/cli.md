@@ -267,6 +267,15 @@ Every command that takes an entity ID (`get`, `edit`, `link`, `unlink`, `remove`
 
 `stale`, `recent` and the `stale` flag on `query`, `search` and `status` rows do not read the same date yet. The two commands fall back to the file's last commit when `updated` is absent; the row flag does not read git, and goes from `updated` straight to `created`. An entity with no `updated`, an old `created` and a recent commit is therefore flagged `stale: true` by `query` while `recent` lists it and `stale` does not. Trust the commands for a date judgement; the flag is the cheap per-row hint.
 
+### What khub asks of git
+
+`stale`, `recent`, `backfill`, `doctor`, `serve` and `verify --commit` start `git`.
+
+- **A read runs no program that git configuration names.** Signature programs, file system monitors, pagers, external diffs, text converters and hooks stay off, whatever the repository's config or the user's own says.
+- **A read fetches nothing.** In a partial clone that lacks part of the history, `stale`, `recent` and `backfill` print `note: git could not read the whole history, …` to stderr. They leave out an entity that only git can date, or for `backfill` its date, rather than fall back to `created`. `git fetch --refetch --no-filter` gets the rest.
+- **A repository found inside another one's files is refused**, with git 2.38 or later. A clone can hold a folder that git would take for a bare repository, and khub reads such a workspace as having no git history. A linked worktree or a `.git` file is unaffected.
+- **`verify --commit` runs what `git commit` runs**, which is the repository's hooks, its filters and the signing program.
+
 ### Reading check output
 
 Every finding carries a stable location — the `field` on a `validate` row, the bucket on a `check` payload. Other tools key on these, so they do not change without a release note. The body findings are defined under [Body templates](#body-templates).

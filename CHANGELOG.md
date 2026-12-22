@@ -4,6 +4,33 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Security
+
+- **Reading a workspace no longer runs a program that git configuration
+  names.** `khub recent`, `stale`, `backfill` and `serve` ask git for history,
+  and in a repository from someone else the config could make git run a program
+  of its choice. Every read now overrules those settings, fetches nothing, and
+  refuses a repository found inside another one's files (git 2.38 and later).
+  `khub verify --commit` refuses such a repository too. It still runs the hooks,
+  filters and signing program `git commit` runs. khub 0.38.0 and earlier
+  are affected.
+
+### Fixed
+
+- **`log.showSignature=true` in the user's git config no longer breaks the
+  dates `recent`, `stale` and `backfill` read.** With signed commits they failed
+  or came back empty.
+- **`recent`, `stale` and `backfill` say when git could not read the whole
+  history**, in a note on stderr, and leave out what only git can date. A partial
+  clone made with `--filter=tree:0`
+  is the usual case, since khub no longer fetches what the clone lacks.
+  `git fetch --refetch --no-filter` gets the rest.
+- **A `*`, `?` or `[` in a file's name is part of the name when khub reads its
+  dates**, so a file no longer takes the date of others it would match.
+- **`khub verify --commit` commits the one file it verified** when the file's
+  name holds a `*`, `?` or `[`. The name was a pattern, so the signed commit also
+  took a new file it matched, such as `acme.md` for `ac[m]e.md`.
+
 ### Changed
 
 - The README, the design memo and the npm package describe khub as an OKF
