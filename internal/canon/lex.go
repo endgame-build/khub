@@ -34,12 +34,12 @@ func lexYAML(text string) token.Tokens {
 		if mask != "" {
 			tk.Origin = strings.ReplaceAll(tk.Origin, mask, "<")
 			tk.Value = strings.ReplaceAll(tk.Value, mask, "<")
-			if tk.Type == token.StringType && tk.Value == "<<" && isKeyOnItsLine(toks, i) {
-				retype(tk, token.MergeKey(tk.Origin, tk.Position))
-				continue
-			}
 		}
 		plain := strings.Trim(tk.Origin, spaceChars)
+		if mask != "" && plain == "<<" && tk.Type == token.StringType && isKeyOnItsLine(toks, i) {
+			retype(tk, token.MergeKey(tk.Origin, tk.Position))
+			continue
+		}
 		if strings.ContainsAny(plain, "\r\n") {
 			continue // foldPlain reads a multi-line scalar from its source
 		}

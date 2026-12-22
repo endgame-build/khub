@@ -33,6 +33,9 @@ func TestLexRepairsPlainScalars(t *testing.T) {
 		{"a: |\n  t\nx\t\ty<<: v\n", `{"a": "t\n", "x\t\ty<<": "v"}`},
 		{"r:\n  k<<: v\n  x\ty<<: v\n  z: 1\n", `{"r": {"k<<": "v", "x\ty<<": "v", "z": 1}}`},
 		{"l:\n- k<<: 1\n  x\t\té\ty<<: 1\n  z: 2\n", `{"l": [{"k<<": 1, "x\t\t\u00e9\ty<<": 1, "z": 2}]}`},
+		// A key whose tab stands between two `<` is no merge key.
+		{"<\t<: {x: 1}\nother<<: 2\n", `{"<\t<": {"x": 1}, "other<<": 2}`},
+		{"<\t<: {x: 1}\n", `{"<\t<": {"x": 1}}`},
 		// A block scalar's text keeps the tabs its lines start and end with.
 		{"a: |-\n  \tb\tc\t\nd: 1\n", `{"a": "\tb\tc\t", "d": 1}`},
 		{"a:\t'b\tc'\n", `{"a": "b\tc"}`},
@@ -165,9 +168,9 @@ func TestWrappedValueUnderARepairedKey(t *testing.T) {
 // and Q for `<<`; a real `<<` is a merge key in both.
 func TestLexMatchesAPlainTwin(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
-	keys := []string{"a", "xTy", "xTTy", "kQ", "é Q", "xTyQ", "xTTéTyQ", "日TTQ", "bTcTd", "<<"}
+	keys := []string{"a", "xTy", "xTTy", "kQ", "é Q", "xTyQ", "xTTéTyQ", "日TTQ", "bTcTd", "<T<", "<TT<", "Q<", "<TQ", "<<"}
 	vals := []string{"v", "1", "aTb", "aTbTTc # nTo", "'qTr'", `"q"`, "[aTb, 'c']", "{xTyQ: 1, zTTw: bTc}", "{<<: {mTn: 1}, k: 2}",
-		"|\n@  tTu", "|-\n@  TtTTuT", "|-\n@  t\n@  u", "aTb\n@  cTTd", "aTb\n@  - cTd", "aQ", "<<", "'Q'"}
+		"|\n@  tTu", "|-\n@  TtTTuT", "|-\n@  t\n@  u", "aTb\n@  cTTd", "aTb\n@  - cTd", "aQ", "<<", "<T<", "'Q'"}
 	var gen func(indent string, depth int) string
 	gen = func(indent string, depth int) string {
 		var b strings.Builder
