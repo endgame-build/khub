@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/gitlog"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/mcpserve"
 	"github.com/endgame-build/khub/internal/omap"
@@ -102,6 +103,9 @@ func (t mcpTool) call(ctx context.Context, exe, ws string, args *omap.Map) mcpse
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, exe, argv...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = ws, &stdout, &stderr
+	// In a partial clone git fetches what a read lacks, over the network and
+	// into .git. A tool does neither.
+	cmd.Env = append(os.Environ(), gitlog.NoLazyFetch)
 	err := cmd.Run()
 
 	var exit *exec.ExitError
@@ -145,7 +149,7 @@ Pick the narrowest tool that can answer:
 - Words in titles or bodies: khub_search, with plain for ordinary words. Then khub_get the hit.
 - Context around a topic in one call: khub_retrieve. Read "omitted" before you trust it.
 - What changed lately: khub_recent. What is out of date: khub_stale.
-- Is the graph sound: khub_check, or khub_validate with a type/slug target for one entity. passed: false is a finding, not an error. khub_doctor checks the setup.
+- Is the graph sound: khub_check, or khub_validate with a type/slug target for one entity. passed: false is a finding, not an error.
 
 Ids are type/slug, and a bare slug works when it is unique. Read types and fields from the schema tools; never guess them.
 Descriptions, notes and errors use command-line spelling: --max-bytes 9000 is the argument max_bytes, and khub get is khub_get. A note after a result says it was cut short or empty; follow it.

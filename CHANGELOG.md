@@ -8,9 +8,10 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 - **`khub mcp`, a read-only MCP server over stdin and stdout.** It is for a host
   that has no shell, such as the Claude Desktop chat. Each read command is one
-  tool (`khub_query`, `khub_get`, `khub_check` and 18 more), generated from the
+  tool (`khub_query`, `khub_get`, `khub_check` and 17 more), generated from the
   command tree and the workspace's schema. A call runs khub and returns the
-  command's JSON. No tool writes, and the server opens no socket. It speaks MCP
+  command's JSON. No tool writes, the server opens no socket, and a call
+  in a partial clone fetches nothing. It speaks MCP
   2026-07-28 and the `initialize` versions back to 2024-11-05. See
   [MCP server](docs/cli.md#mcp-server).
 - Error codes `mcp_needs_pipe`, `unknown_argument` and `invalid_argument`, all

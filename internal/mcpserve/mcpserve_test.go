@@ -136,6 +136,37 @@ func TestCallCancelledAtOnceGetsNoAnswer(t *testing.T) {
 	}
 }
 
+// A batch is answered as a whole, so a cancelled call in it must not hold back
+// the answers to the others.
+func TestCancelledCallDoesNotHoldBackItsBatch(t *testing.T) {
+	started := make(chan struct{})
+	s := testServer(func(ctx context.Context) {
+		close(started)
+		<-ctx.Done()
+	})
+	in, client := io.Pipe()
+	var out strings.Builder
+	done := make(chan error)
+	go func() { done <- s.Serve(t.Context(), in, &out) }()
+	fmt.Fprintln(client, call(1, "initialize", `"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"0"}`))
+	fmt.Fprintln(client, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	fmt.Fprintln(client, "["+call(7, "tools/call", `"name":"list"`)+","+call(8, "tools/call", `"name":"object"`)+"]")
+	<-started
+	fmt.Fprintln(client, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}`)
+	client.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	var batch []map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &batch); err != nil || len(batch) != 2 {
+		t.Fatalf("the batch was not answered: %s", out.String())
+	}
+	if result(batch[1])["structuredContent"] == nil {
+		t.Errorf("the call beside the cancelled one has no answer: %v", batch[1])
+	}
+}
+
 // A subscription is answered only when the connection ends, so the end of
 // input must not wait for it.
 func TestSubscriptionDoesNotHoldTheServerOpen(t *testing.T) {

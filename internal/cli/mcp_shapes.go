@@ -36,12 +36,6 @@ var mcpSpecs = map[string]mcpSpec{
 		"okf_conformant", jsType("boolean"), "okf_nonconformant", jsStrings(),
 		"stray", jsType("integer"), "malformed", jsType("integer"),
 	))},
-	"doctor": {output: fixedShape(jsObject(
-		"workspace", jsType("string", "null"),
-		"passed", jsType("boolean"),
-		"checks", jsList(jsObject("name", jsType("string"), "status", jsType("string"),
-			"code", jsType("string", "null"), "message", jsType("string"))),
-	))},
 	"get": {output: func(fields []string) *omap.Map {
 		// One id answers with the record, several with a list of them.
 		s := jsObject("id", jsType("string"), "type", jsType("string"), "slug", jsType("string"),

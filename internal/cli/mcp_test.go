@@ -28,10 +28,11 @@ import (
 )
 
 // notMcpTools are the commands `khub mcp` leaves out: the ones that write, and
-// the operator commands a person runs.
+// the operator commands a person runs. doctor is both, since on Windows it
+// writes a probe file.
 var notMcpTools = []string{
 	"init", "upgrade", "add", "edit", "link", "unlink", "remove", "verify", "import", "schema snapshot",
-	"reindex", "export", "viz", "serve", "mcp", "backfill", "wire", "completion",
+	"reindex", "export", "viz", "serve", "mcp", "doctor", "backfill", "wire", "completion",
 }
 
 func TestMcpExposesEachReadCommand(t *testing.T) {
@@ -126,7 +127,8 @@ func TestMcpArgv(t *testing.T) {
 }
 
 // The generator holds no entity type and no field. A word of a preset may
-// still appear in it as a key khub's own records use, such as title.
+// still appear in it as a command name or as a key khub's own records use, such
+// as title.
 func TestMcpGeneratorNamesNoTypeOrField(t *testing.T) {
 	own := map[string]bool{}
 	var collect func(v any)
@@ -146,6 +148,7 @@ func TestMcpGeneratorNamesNoTypeOrField(t *testing.T) {
 		}
 	}
 	for _, tool := range mcpTools(newRoot()) {
+		own[strings.Join(tool.path, " ")] = true
 		described := tool.describe(nil)
 		collect(described.Input)
 		collect(described.Output)
@@ -392,7 +395,6 @@ func TestMcpAnswersWithTheCLIsBytes(t *testing.T) {
 		argv       []string
 	}{
 		{"khub_status", `{}`, []string{"status"}},
-		{"khub_doctor", `{}`, []string{"doctor"}},
 		{"khub_get", `{"id":"cmp-c00","edges":true}`, []string{"get", "cmp-c00", "--edges"}},
 		{"khub_get", `{"id":["cmp-c04","cmp-c06"]}`, []string{"get", "cmp-c04", "cmp-c06"}},
 		{"khub_review", `{}`, []string{"review"}},
@@ -443,6 +445,66 @@ func TestMcpAnswersWithTheCLIsBytes(t *testing.T) {
 		if !called[tool.name] {
 			t.Errorf("%s has no call in this test", tool.name)
 		}
+	}
+}
+
+// A tool reads a partial clone without fetching, and says so when that leaves
+// an entity undated.
+func TestMcpFetchesNothingInAPartialClone(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com",
+			"-c", "commit.gpgsign=false"}, args...)...)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return string(out)
+	}
+	top := t.TempDir()
+	source, clone := filepath.Join(top, "source"), filepath.Join(top, "clone")
+	if r := runCLI(t, self, top, false, "init", "build-hub", source, "--no-wire"); r.code != 0 {
+		t.Fatal(r)
+	}
+	// Only git can date an entity whose file holds no date.
+	entity := filepath.Join(source, "knowledge", "components", "cmp-undated.md")
+	if err := os.MkdirAll(filepath.Dir(entity), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(entity, []byte("---\ntype: component\ntitle: Undated\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(source, "init", "-q")
+	git(source, "config", "uploadpack.allowFilter", "true")
+	git(source, "add", "-A")
+	git(source, "commit", "-q", "-m", "one")
+	for _, text := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(source, "notes.txt"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(source, "add", "-A")
+		git(source, "commit", "-q", "-m", text)
+	}
+	git(top, "clone", "-q", "--filter=tree:0", "file://"+filepath.ToSlash(source), clone)
+	objects := func() string {
+		return git(clone, "cat-file", "--batch-all-objects", "--batch-check")
+	}
+	before := objects()
+	for _, tool := range []string{"khub_recent", "khub_stale"} {
+		got := callTool(t, self, clone, tool, `{}`)
+		if got.IsError || len(got.Content) != 2 || !strings.Contains(got.Content[1].Text, "partial clone") {
+			t.Errorf("%s does not say that history is missing: %+v", tool, got.Content)
+		}
+	}
+	if objects() != before {
+		t.Error("a tool call fetched objects")
+	}
+	if r := runCLI(t, self, clone, false, "recent"); strings.Contains(r.stderr, "partial clone") || !strings.Contains(r.stdout, "cmp-undated") {
+		t.Errorf("khub recent itself still reads the whole history: %s", r)
 	}
 }
 

@@ -40,6 +40,10 @@ type drainConn struct {
 	mu      sync.Mutex
 	pending map[jsonrpc.ID]bool
 	dropped map[jsonrpc.ID]bool
+
+	// initialized marks a session on a version before 2026-07-28. Its calls may
+	// come in a batch, which is answered as a whole, so each one is answered.
+	initialized bool
 }
 
 // Read returns the next message, and the end of input only once no call waits.
@@ -60,6 +64,7 @@ func (c *drainConn) Read(ctx context.Context) (jsonrpc.Message, error) {
 	if req, ok := msg.(*jsonrpc.Request); ok && err == nil && req.ID.IsValid() && req.Method != subscriptionsListen {
 		c.mu.Lock()
 		c.pending[req.ID] = true
+		c.initialized = c.initialized || req.Method == "initialize"
 		c.mu.Unlock()
 	}
 	return msg, err
@@ -81,12 +86,12 @@ func (c *drainConn) Write(ctx context.Context, msg jsonrpc.Message) error {
 	return c.Connection.Write(ctx, msg)
 }
 
-// DropResponse tells the connection that the client cancelled a call, whose
-// answer the protocol says not to send.
+// DropResponse tells the connection that the client cancelled a call. From
+// 2026-07-28 on the protocol says not to answer it.
 func (c *drainConn) DropResponse(id jsonrpc.ID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.pending[id] {
+	if c.pending[id] && !c.initialized {
 		c.dropped[id] = true
 	}
 }

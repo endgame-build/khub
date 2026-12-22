@@ -80,7 +80,9 @@ stays the surface for an agent that has one, and costs less context.
 - **Every tool declares an `outputSchema`** that each parity fixture for its
   verb validates against. A key added to a command's JSON is added to its shape
   in the same commit.
-- **It is read-only.** Write commands are not tools, and an option that writes
+- **It is read-only.** Write commands are not tools, nor is `doctor`, which
+  writes a probe file on Windows. A call sets `GIT_NO_LAZY_FETCH`, because git
+  otherwise fetches what a partial clone lacks. An option that writes
   on a read command is listed in that command's `writes`, which keeps it out of
   the input schema and refuses it in a call. Flag values go as `--name=value`
   and positionals after `--`, so no value can become an option.

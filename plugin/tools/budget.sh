@@ -18,8 +18,8 @@
 #
 # The rule: every measured number is at most its budget, every budgeted key is
 # measured, a description is under 1,536 and the MCP instructions are under
-# 1,500 whatever the budget says. A
-# budget is a ceiling only: shrinking is always fine. To grow one, run
+# 1,500 whatever the budget says. A measurement that fails, fails the gate.
+# A budget is a ceiling only: shrinking is always fine. To grow one, run
 # --write in the same commit as the text change and say why in the message —
 # the parity re-record discipline applied to a number. The parity fixtures pin
 # the wire block's bytes by hash; this is the number beside the hash, and the
@@ -58,15 +58,23 @@ export KHUB_PARITY_NOW=2026-01-15
       printf 'wire.%s.%s.bytes %s\n' "$p" "$f" \
         "$(awk '/<!-- khub:begin -->/{p=1} p{print} /<!-- khub:end -->/{p=0}' "$TMP/$p/$f" | wc -c | tr -d ' ')"
     done
-    printf 'mcp.%s.tools_list.bytes %s\n' "$p" "$(mcp_result "$TMP/$p" tools/list | node -e '
+    # Assigned first: printf would hide a failure inside its own argument.
+    size="$(mcp_result "$TMP/$p" tools/list | node -e '
 const { result } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-if (!result.tools.length) throw new Error("tools/list is empty");
 console.log(Buffer.byteLength(JSON.stringify(result.tools)));')"
+    printf 'mcp.%s.tools_list.bytes %s\n' "$p" "$size"
   done
-  printf 'mcp.instructions.chars %s\n' "$(mcp_result "$TMP/build-hub" server/discover | node -e '
+  size="$(mcp_result "$TMP/build-hub" server/discover | node -e '
 const { result } = JSON.parse(require("fs").readFileSync(0, "utf8"));
 console.log([...result.instructions].length);')"
+  printf 'mcp.instructions.chars %s\n' "$size"
 } >"$TMP/measured"
+
+# A measurement that is missing or zero measured nothing.
+if grep -vE '^[^ ]+ [1-9][0-9]*$' "$TMP/measured" >&2; then
+  echo "budget: the lines above hold no measurement" >&2
+  exit 1
+fi
 
 if [ "${1:-}" = "--write" ]; then
   node -e '

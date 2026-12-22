@@ -655,13 +655,18 @@ A desktop app may not see the shell's `PATH`; give `command` as an absolute path
 if it does not start.
 
 **Tools.** Each read command is one tool, named `khub_<command>`:
-`khub_status`, `khub_doctor`, `khub_get`, `khub_review`, `khub_query`,
-`khub_run`, `khub_search`, `khub_retrieve`, `khub_neighbors`, `khub_impact`,
-`khub_history`, `khub_validate`, `khub_check`, `khub_stale`, `khub_recent`,
-`khub_schema`, `khub_schema_types`, `khub_schema_show`, `khub_schema_edges`,
-`khub_schema_base` and `khub_schema_diff`. No tool writes, and each says so with
-`readOnlyHint`. The options that write on a read command (`query --save-as` and
-`--replace`; `review --record`, `--by` and `--dry-run`) are not offered.
+`khub_status`, `khub_get`, `khub_review`, `khub_query`, `khub_run`,
+`khub_search`, `khub_retrieve`, `khub_neighbors`, `khub_impact`, `khub_history`,
+`khub_validate`, `khub_check`, `khub_stale`, `khub_recent`, `khub_schema`,
+`khub_schema_types`, `khub_schema_show`, `khub_schema_edges`, `khub_schema_base`
+and `khub_schema_diff`. No tool writes, and each says so with `readOnlyHint`. The
+options that write on a read command (`query --save-as` and `--replace`;
+`review --record`, `--by` and `--dry-run`) are not offered, and neither is
+`doctor`, which [writes a probe file on Windows](#diagnosing-the-workspace).
+
+**Partial clones.** A call sets `GIT_NO_LAZY_FETCH`, so git (2.45 or newer)
+fetches nothing. Where the clone lacks part of its history, `khub_recent` and
+`khub_stale` add a note that dates from git may be missing.
 
 **Arguments.** An option is an argument under its own name with `_` for `-`
 (`--max-bytes` is `max_bytes`), and a positional is one under its name in the
