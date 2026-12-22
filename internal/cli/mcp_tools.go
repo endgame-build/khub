@@ -133,6 +133,26 @@ func mcpPositionals(cmd *cobra.Command) []mcpArg {
 	return args
 }
 
+// mcpDescribe describes the tools for one schema. When the field names would take
+// the list past mcpMaxAnswer it leaves them out, as it does for a schema that does
+// not load.
+func mcpDescribe(tools []mcpTool, resolved *schema.ResolvedSchema) []mcpserve.Tool {
+	described, size := make([]mcpserve.Tool, len(tools)), 0
+	for i, t := range tools {
+		described[i] = t.describe(resolved)
+		size += len(described[i].Description) + mcpSize(described[i].Input) + mcpSize(described[i].Output)
+		if resolved != nil && size > mcpMaxAnswer {
+			return mcpDescribe(tools, nil)
+		}
+	}
+	return described
+}
+
+func mcpSize(schema *omap.Map) int {
+	text, _ := canon.EncodeCLI(schema) // a schema khub built always encodes
+	return len(text)
+}
+
 // describe renders the tool for tools/list. resolved is nil when the
 // workspace's schema does not load.
 func (t mcpTool) describe(resolved *schema.ResolvedSchema) mcpserve.Tool {
@@ -203,14 +223,15 @@ func (a mcpArg) scalar(s *omap.Map) {
 
 // mcpFieldNames lists every field some type declares, in declaration order.
 func mcpFieldNames(resolved *schema.ResolvedSchema) []string {
-	names := []string{}
+	names, seen := []string{}, map[string]bool{}
 	if resolved == nil {
 		return names
 	}
 	for _, tname := range resolved.Types.Keys() {
 		rtype, _ := resolved.Types.Get(tname)
 		for _, name := range rtype.FieldNames() {
-			if !slices.Contains(names, name) {
+			if !seen[name] {
+				seen[name] = true
 				names = append(names, name)
 			}
 		}

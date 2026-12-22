@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -722,7 +723,9 @@ func TestCancellationIsReadBehindARefusal(t *testing.T) {
 				}).Serve(ctx, in, out)
 			}()
 			fmt.Fprintln(client, call(7, "tools/call", `"name":"list",`+modernMeta))
+			synctest.Wait()                                   // the call runs
 			fmt.Fprintln(client, call(8, "ping", modernMeta)) // its answer blocks the output
+			synctest.Wait()
 			go func() {
 				refused(client)
 				fmt.Fprintln(client, cancelSeven)
@@ -738,5 +741,45 @@ func TestCancellationIsReadBehindARefusal(t *testing.T) {
 			back.Close()
 			in.Close()
 		})
+	}
+}
+
+// A number no float holds is valid JSON. Its message reaches the tool, and does
+// not hide the version of the request.
+func TestNumberOutOfRangeKeepsTheSession(t *testing.T) {
+	huge := `"arguments":{"limit":1e400},`
+	answers, err := serve(t, testServer(none),
+		call(7, "tools/call", `"name":"list",`+huge+modernMeta),
+		"["+call(8, "tools/call", `"name":"list",`+huge+modernMeta)+"]",
+		call(9, "tools/call", `"name":"list",`+modernMeta))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result(answers["7"]) == nil || answers["8"]["error"] == nil || result(answers["9"]) == nil {
+		t.Errorf("answered with %v", answers)
+	}
+	params, err := canon.DecodeOrderedJSON([]byte("{" + huge + modernMeta + "}"))
+	if err != nil || versionIn(params) != anyOutputSince {
+		t.Errorf("the version reads as %q: %v", versionIn(params), err)
+	}
+}
+
+// Lists are built one at a time, since each reads the schema.
+func TestListsAreBuiltOneAtATime(t *testing.T) {
+	s := testServer(none)
+	tools := s.Tools
+	var now, most atomic.Int32
+	s.Tools = func() []Tool {
+		most.Store(max(most.Load(), now.Add(1)))
+		time.Sleep(time.Millisecond)
+		now.Add(-1)
+		return tools()
+	}
+	var lines []string
+	for i := range 20 {
+		lines = append(lines, call(i, "tools/list", modernMeta))
+	}
+	if _, err := serve(t, s, lines...); err != nil || most.Load() != 1 {
+		t.Errorf("%d lists were built at once: %v", most.Load(), err)
 	}
 }

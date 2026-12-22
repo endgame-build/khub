@@ -731,7 +731,8 @@ no tool is JSON-RPC error -32602.
 Each tool declares an `outputSchema`. The records' `frontmatter` names the fields
 the schema declares and leaves their values open, because khub returns a value
 the schema refuses. A `tools/list` reads the schema again, so an edit to it shows
-without a restart.
+without a restart. A schema with so many fields that the list would pass 1 MiB leaves
+their names out of it.
 
 **Limits.** An answer larger than 1,048,576 bytes (1 MiB) is refused as
 `answer_too_large`, and the message names the arguments that make it smaller.

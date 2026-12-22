@@ -658,6 +658,35 @@ func TestGetSharesARepeatedRecord(t *testing.T) {
 	}
 }
 
+// A list that would pass the limit leaves the schema's field names out.
+func TestMcpListFitsAnAnswer(t *testing.T) {
+	size := func(resolved *schema.ResolvedSchema) (int, bool) {
+		n, named := 0, false
+		for _, tool := range mcpDescribe(mcpTools(newRoot()), resolved) {
+			for _, part := range []*omap.Map{tool.Input, tool.Output} {
+				text, err := canon.EncodeCLI(part)
+				if err != nil {
+					t.Fatal(err)
+				}
+				n, named = n+len(text), named || strings.Contains(text, "propertyNames")
+			}
+		}
+		return n, named
+	}
+	resolved := presetSchema(t, "build-hub")
+	if n, named := size(resolved); n > mcpMaxAnswer || !named {
+		t.Errorf("a preset's list takes %d bytes, with field names: %v", n, named)
+	}
+	component, _ := resolved.Types.Get("component")
+	kind, _ := component.Attributes.Get("kind")
+	for i := range 40_000 {
+		component.Attributes.Set("a_field_with_a_long_name_"+strconv.Itoa(i), kind)
+	}
+	if n, named := size(resolved); n > mcpMaxAnswer || named {
+		t.Errorf("a large schema's list takes %d bytes, with field names: %v", n, named)
+	}
+}
+
 // The arguments a refusal suggests are ones the tool takes.
 func TestMcpNarrowsWithItsOwnArguments(t *testing.T) {
 	for _, tool := range mcpTools(newRoot()) {

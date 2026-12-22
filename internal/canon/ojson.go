@@ -20,8 +20,9 @@ import (
 
 // DecodeOrderedJSON decodes the parity corpora, where dates travel as
 // {"__date__": "…"} / {"__datetime__": "…"} tags because JSON has no date
-// type. Never use it on entity documents — a real entity may legitimately
-// carry a field of that name.
+// type. It reads JSON-RPC messages too. Of a repeated key it keeps the last, and a
+// number no float holds stays as written. Never use it on entity documents — a
+// real entity may legitimately carry a field of that name.
 func DecodeOrderedJSON(data []byte) (any, error) {
 	v, err := decode(data, false)
 	if err != nil {
@@ -150,6 +151,9 @@ func decodeFrom(dec *json.Decoder, tok json.Token, strict bool, depth int) (any,
 			return BigInt{Literal: lit}, nil
 		}
 		f, err := t.Float64()
+		if err != nil && !strict {
+			return BigInt{Literal: lit}, nil // valid JSON, and past what a float holds
+		}
 		if err != nil {
 			return nil, err
 		}

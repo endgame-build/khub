@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -133,12 +134,15 @@ func toolResult(r Result) *mcp.CallToolResult {
 // refreshList answers tools/list from the tools as they are now. The SDK's own
 // registry routes calls and refuses unknown names.
 func (s Server) refreshList(next mcp.MethodHandler) mcp.MethodHandler {
+	var building sync.Mutex // each build reads the schema, so one at a time
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		res, err := next(ctx, method, req)
 		list, ok := res.(*mcp.ListToolsResult)
 		if err != nil || !ok {
 			return res, err
 		}
+		building.Lock()
+		defer building.Unlock()
 		now := map[string]*mcp.Tool{}
 		for _, t := range s.Tools() {
 			now[t.Name] = definition(t)

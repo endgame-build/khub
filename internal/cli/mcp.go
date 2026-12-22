@@ -78,11 +78,7 @@ func mcpRun(root *cobra.Command) error {
 			// A schema that does not load leaves the tools without their field
 			// names. The tools still answer, and their refusals say what is wrong.
 			resolved, _ := introspect.LoadSchema(ws)
-			described := []mcpserve.Tool{}
-			for _, t := range tools {
-				described = append(described, t.describe(resolved))
-			}
-			return described
+			return mcpDescribe(tools, resolved)
 		},
 		Call: func(ctx context.Context, name string, args []byte) mcpserve.Result {
 			return calls.run(ctx, byName[name], args)
