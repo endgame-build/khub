@@ -534,6 +534,33 @@ func TestMcpNamesItsRequiredArguments(t *testing.T) {
 	}
 }
 
+// khub_retrieve's description says that it takes either text or id.
+func TestMcpRetrieveTakesTextOrID(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "build-hub", ".", "--no-wire"},
+		{"add", "component", "--title", "Gate", "--kind", "service"},
+	} {
+		if r := runCLI(t, self, ws, false, args...); r.code != 0 {
+			t.Fatal(r)
+		}
+	}
+	for args, refused := range map[string]bool{
+		`{"text":"gate"}`:                   false,
+		`{"id":["cmp-gate"]}`:               false,
+		`{"text":"gate","id":["cmp-gate"]}`: true,
+		`{}`:                                true,
+	} {
+		if got := callTool(t, self, ws, "khub_retrieve", args); got.IsError != refused {
+			t.Errorf("khub_retrieve %s: refused %v, want %v: %+v", args, got.IsError, refused, got.Content)
+		}
+	}
+}
+
 type toolAnswer struct {
 	Content           []struct{ Text string }
 	StructuredContent json.RawMessage

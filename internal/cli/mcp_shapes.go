@@ -75,7 +75,7 @@ var mcpSpecs = map[string]mcpSpec{
 		jsObject("text", jsType("string"), "also", jsStrings(), "match", jsStrings(),
 			"plain", jsType("boolean"), "type", jsType("string", "null"), "limit", jsType("integer")),
 	))},
-	"retrieve": {describe: "Gather the entities around a topic in one call: search hits and what they link to. Takes text, id or both.", output: func(fields []string) *omap.Map {
+	"retrieve": {describe: "Gather the entities around a topic in one call: search hits and what they link to. Takes either text or id.", output: func(fields []string) *omap.Map {
 		return jsObject(
 			"count", jsType("integer"),
 			"entities", jsList(jsNode(append(jsFlags(),
