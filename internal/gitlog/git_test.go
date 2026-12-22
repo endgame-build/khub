@@ -2,6 +2,7 @@ package gitlog
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -102,6 +103,16 @@ func gitDir(root string) string {
 	return root
 }
 
+// knowsBareRepository reports whether git has safe.bareRepository, from 2.38.
+func knowsBareRepository(t *testing.T) bool {
+	t.Helper()
+	var major, minor int
+	if _, err := fmt.Sscanf(gitIn(t, ".", "--version"), "git version %d.%d", &major, &minor); err != nil {
+		t.Fatal(err)
+	}
+	return major > 2 || major == 2 && minor >= 38
+}
+
 // readEverything calls every read this package offers.
 func readEverything(t *testing.T, root string) map[string]Dates {
 	t.Helper()
@@ -174,12 +185,15 @@ func TestADirectoryThatLooksLikeARepositoryIsRefused(t *testing.T) {
 	if _ = exec.Command("git", "-C", root, "log", "-1").Run(); !p.sprung() {
 		t.Fatal("a plain git log runs nothing here, so this test proves nothing")
 	}
-	if ok, err := HasGitHistory(root); ok || err != nil {
-		t.Errorf("HasGitHistory = %v, %v; want false", ok, err)
-	}
 	readEverything(t, root)
 	if p.sprung() {
 		t.Error("a read ran a program named by a file of the clone")
+	}
+	if !knowsBareRepository(t) {
+		t.Skip("git before 2.38 cannot refuse the directory")
+	}
+	if ok, err := HasGitHistory(root); ok || err != nil {
+		t.Errorf("HasGitHistory = %v, %v; want false", ok, err)
 	}
 
 	config := filepath.Join(root, "config")
@@ -221,6 +235,76 @@ func TestReadsFetchNothing(t *testing.T) {
 	}
 	if !dates["a.md"].Unread || !dates["b.md"].Unread {
 		t.Errorf("dates = %v, want both unread", dates)
+	}
+	if _, more, err := FileVersions(root, "a.md", 10); !more || err != nil {
+		t.Errorf("FileVersions says it read the whole history: more %v, %v", more, err)
+	}
+}
+
+// Without a transport no helper runs either, on a git that ignores
+// GIT_NO_LAZY_FETCH too, whatever name the remote gives it.
+func TestNoTransportIsAllowed(t *testing.T) {
+	root := signedHistory(t)
+	p := newTrap(t)
+	bin := filepath.Dir(p.program)
+	for _, name := range []string{"none", "x"} {
+		text, err := os.ReadFile(p.program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bin, "git-remote-"+name), text, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, name := range []string{"none", "x"} {
+		cmd := exec.Command("git", "-C", root, "ls-remote", name+"::y")
+		cmd.Env = append(os.Environ(), "GIT_ALLOW_PROTOCOL="+name)
+		if _ = cmd.Run(); !p.sprung() {
+			t.Fatalf("git runs no helper for %s here, so this test proves nothing", name)
+		}
+		if _, _, err := run(root, "ls-remote", name+"::y"); err != nil {
+			t.Fatal(err)
+		}
+		if p.sprung() {
+			t.Errorf("a read ran the transport helper of %s", name)
+		}
+	}
+}
+
+// An entity whose history git cannot read has no date, since `created` would
+// make a recent change look old.
+func TestUnreadHistoryIsNoDate(t *testing.T) {
+	root := t.TempDir()
+	initPreset(t, root, "build-hub")
+	dir := filepath.Join(root, "knowledge", "requirements")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, extra := range map[string]string{"req-old": "", "req-expired": "stale_after: 2020-01-01\n"} {
+		text := "---\ntype: requirement\ntitle: T\ncreated: 2020-01-01\n" + extra + "---\n"
+		if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(message string) {
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", message)
+	}
+	gitIn(t, root, "init", "-q")
+	commit("one")
+	commit("two")
+	tree := strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD^{tree}"))
+	if err := os.Remove(filepath.Join(root, ".git", "objects", tree[:2], tree[2:])); err != nil {
+		t.Fatal(err)
+	}
+	days := 90
+	report, err := Stale(root, &days, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.Unread || len(report.Entries) != 1 || report.Entries[0].Slug != "req-expired" || report.Entries[0].Reason != "expired" {
+		t.Errorf("stale = %+v, unread %v; want req-expired alone", report.Entries, report.Unread)
 	}
 }
 

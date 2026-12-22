@@ -110,6 +110,8 @@ func History(root, id string, now time.Time) (*omap.Map, error) {
 			return nil, err
 		} else if !ok {
 			note = "This workspace has no git history"
+		} else if more {
+			note = "Git could not read the history of this file, as in a partial clone; khub fetches nothing"
 		}
 	}
 	out.Set("commits", commits)

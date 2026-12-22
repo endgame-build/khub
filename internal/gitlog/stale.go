@@ -172,6 +172,10 @@ func (s *scope) judge(now time.Time) ([]Entry, error) {
 			Draft: rtype.IsDraft(meta), Reason: reason,
 		}
 		eff, source := project.EffectiveDate(meta, gitDate)
+		if gitDate == nil && dates[paths[node]].Unread {
+			// `created` would pass for the last change, which git may know better.
+			eff, source = nil, "none"
+		}
 		e.Source = source
 		if eff == nil {
 			if source == "none" && reason != "expired" {

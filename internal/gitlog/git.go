@@ -15,10 +15,10 @@ import (
 // trusted is what every git call passes. The first setting makes git refuse a
 // directory that merely looks like a repository, whose config a clone delivers
 // like any other file; git knows it from 2.38. The second starts no file
-// system monitor.
+// system monitor. It is empty because a git before 2.36 runs any other value.
 var trusted = []string{
 	"-c", "safe.bareRepository=explicit",
-	"-c", "core.fsmonitor=false",
+	"-c", "core.fsmonitor=",
 }
 
 // reading is what a read adds. Checking signatures would run the signature
@@ -33,8 +33,9 @@ var reading = []string{
 
 // offline keeps git from fetching the objects a partial clone lacks, which
 // would run whatever the remote's settings name. A git before 2.45 does not
-// know the first entry, and the second leaves it no transport to fetch over.
-var offline = []string{"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"}
+// know the first entry, and the second leaves it no transport to fetch over: it
+// lists the ones allowed, and none can have a slash for a name.
+var offline = []string{"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=/"}
 
 // readCommand is git reading root. No program that configuration names runs.
 func readCommand(root string, args ...string) *exec.Cmd {

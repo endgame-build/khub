@@ -34,7 +34,7 @@ type Version struct {
 }
 
 // FileVersions is the last limit commits that changed relpath, newest first,
-// and whether git may hold older ones. Outside a git repository, or for a file
+// and whether git may hold older ones, as it does when it cannot read them all. Outside a git repository, or for a file
 // git has never held, there are none. A rename starts a file's history anew, as
 // it does for the dates this package derives.
 //
@@ -49,9 +49,10 @@ func FileVersions(root, relpath string, limit int) (versions []Version, more boo
 	out, code, err := run(root, "-c", "core.quotePath=true",
 		"log", "-n", strconv.Itoa(limit+1), "--raw", "--no-abbrev", "--no-renames", "--diff-merges=first-parent",
 		"--format=%x00%h%x00%P%x00%cd%x00%an%x00%s", "--date=short", "--", relpath)
-	if err != nil || code != 0 {
+	if err != nil {
 		return nil, false, err
 	}
+	more = code != 0
 	shallow, _, err := run(root, "rev-parse", "--is-shallow-repository")
 	if err != nil {
 		return nil, false, err

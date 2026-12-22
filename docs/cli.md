@@ -272,7 +272,7 @@ Every command that takes an entity ID (`get`, `edit`, `link`, `unlink`, `remove`
 `stale`, `recent`, `backfill`, `doctor`, `serve` and `verify --commit` start `git`.
 
 - **A read runs no program that git configuration names.** Signature programs, file system monitors, pagers, external diffs, text converters and hooks stay off, whatever the repository's config or the user's own says.
-- **A read fetches nothing.** In a partial clone that lacks part of the history, `stale`, `recent` and `backfill` print `note: git could not read the whole history, …` to stderr and leave those dates out. `git fetch --refetch --no-filter` gets the rest.
+- **A read fetches nothing.** In a partial clone that lacks part of the history, `stale`, `recent` and `backfill` print `note: git could not read the whole history, …` to stderr. They leave out an entity that only git can date, or for `backfill` its date, rather than fall back to `created`. `git fetch --refetch --no-filter` gets the rest.
 - **A repository found inside another one's files is refused**, with git 2.38 or later. A clone can hold a folder that git would take for a bare repository, and khub reads such a workspace as having no git history. A linked worktree or a `.git` file is unaffected.
 - **`verify --commit` runs what `git commit` runs**, which is the repository's hooks, its filters and the signing program.
 

@@ -13,6 +13,7 @@ import (
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/values"
 )
 
 func gitIn(t *testing.T, root string, args ...string) {
@@ -193,6 +194,26 @@ func TestHistoryOfAShallowClone(t *testing.T) {
 	}
 	if got := commitsOf(t, out); !eq(got, []string{"edit: unknown"}) || get(t, out, "more") != true {
 		t.Errorf("commits %q, more %v", got, get(t, out, "more"))
+	}
+}
+
+// A partial clone without the trees cannot say which commits touched the file,
+// and that is not the same as none.
+func TestHistoryOfATreelessClone(t *testing.T) {
+	root, _ := historyWS(t)
+	gitIn(t, root, "config", "uploadpack.allowFilter", "true")
+	clone := filepath.Join(t.TempDir(), "clone")
+	from := filepath.ToSlash(root)
+	if !strings.HasPrefix(from, "/") {
+		from = "/" + from // a Windows drive
+	}
+	gitIn(t, root, "clone", "-q", "--filter=tree:0", "file://"+from, clone)
+	out, err := History(clone, "cap-pay", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if get(t, out, "more") != true || strings.Contains(values.Str(get(t, out, "note")), "holds no version") {
+		t.Errorf("more %v, note %q", get(t, out, "more"), get(t, out, "note"))
 	}
 }
 

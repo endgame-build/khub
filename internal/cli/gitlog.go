@@ -87,7 +87,7 @@ const noGitNotice = "No git history; dates come from updated or created only"
 
 // unreadHistoryNote says that git could not date every entity.
 const unreadHistoryNote = "git could not read the whole history, as in a partial clone, since khub fetches nothing; " +
-	"dates from git may be missing"
+	"what only git can date is left out"
 
 // recentDays is `recent`'s default window: a week.
 const recentDays = 7

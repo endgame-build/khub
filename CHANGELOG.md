@@ -21,7 +21,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   dates `recent`, `stale` and `backfill` read.** With signed commits they failed
   or came back empty.
 - **`recent`, `stale` and `backfill` say when git could not read the whole
-  history**, in a note on stderr. A partial clone made with `--filter=tree:0`
+  history**, in a note on stderr, and leave out what only git can date. A partial
+  clone made with `--filter=tree:0`
   is the usual case, since khub no longer fetches what the clone lacks.
   `git fetch --refetch --no-filter` gets the rest.
 - **A `*`, `?` or `[` in a file's name is part of the name when khub reads its
