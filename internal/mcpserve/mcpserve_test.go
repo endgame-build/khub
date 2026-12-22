@@ -283,6 +283,107 @@ func TestBatchIsAnsweredWhereItBelongs(t *testing.T) {
 	}
 }
 
+// A call that states 2026-07-28 may be cancelled without an answer, and a batch
+// is answered as a whole, so the two do not mix.
+func TestBatchHoldsNoCallOfAVersionWithoutBatches(t *testing.T) {
+	answers, err := serve(t, testServer(func(context.Context) { t.Error("a call of the batch ran") }),
+		call(1, "initialize", `"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"0"}`),
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		"["+call(7, "tools/call", `"name":"list",`+modernMeta)+","+call(8, "tools/call", `"name":"object"`)+"]",
+		cancelSeven)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"7", "8"} {
+		if problem, _ := answers[id]["error"].(map[string]any); problem["code"] != -32600.0 {
+			t.Errorf("call %s of the batch is answered with %v", id, answers[id])
+		}
+	}
+}
+
+// The version a call states decides whether its cancellation silences it,
+// whatever version opened the session.
+func TestCancellationFollowsTheCallsOwnVersion(t *testing.T) {
+	open := []string{
+		call(1, "initialize", `"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"0"}`),
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+	}
+	for name, c := range map[string]struct {
+		open     []string
+		meta     string
+		answered bool
+	}{
+		"2026-07-28 alone":                      {nil, "," + modernMeta, false},
+		"2026-07-28 in a session of 2025-11-25": {open, "," + modernMeta, false},
+		"2025-11-25":                            {open, "", true},
+	} {
+		started := make(chan struct{})
+		s := testServer(func(ctx context.Context) {
+			close(started)
+			<-ctx.Done()
+		})
+		in, client := io.Pipe()
+		var out strings.Builder
+		done := make(chan error)
+		go func() { done <- s.Serve(t.Context(), in, &out) }()
+		for _, line := range append(slices.Clone(c.open), call(7, "tools/call", `"name":"list"`+c.meta)) {
+			fmt.Fprintln(client, line)
+		}
+		<-started
+		fmt.Fprintln(client, cancelSeven)
+		client.Close()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), `"id":7`); got != c.answered {
+			t.Errorf("%s: answered %v, want %v: %s", name, got, c.answered, out.String())
+		}
+	}
+}
+
+// A message past the limit is refused by its ID before anything reads it, and
+// the session goes on.
+func TestLongMessageIsRefused(t *testing.T) {
+	pad := func(line string, length int) string {
+		return strings.Replace(line, "PAD", strings.Repeat("x", length-len(line)+len("PAD")), 1)
+	}
+	hello := call(1, "initialize", `"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"0"}`)
+	object := `"name":"object","arguments":{"a":"PAD"}`
+	tooLong := MaxMessage // the newline is one byte more
+	for name, c := range map[string]struct{ line, id string }{
+		"a call":             {pad(call(7, "tools/call", object), tooLong), "7"},
+		"an ID after params": {pad(`{"jsonrpc":"2.0","method":"tools/call","params":{`+object+`},"id":"s"}`, tooLong), "s"},
+		"a tool name":        {pad(call(7, "tools/call", `"name":"PAD"`), tooLong), "7"},
+		"a batch":            {pad("["+call(7, "tools/call", object)+"]", tooLong), "<nil>"},
+		"no JSON":            {pad("{PAD", tooLong), "<nil>"},
+		"a deep one":         {strings.Repeat("[", 1_000_000), "<nil>"},
+		"a notification":     {pad(`{"jsonrpc":"2.0","method":"PAD"}`, tooLong), ""},
+	} {
+		s := testServer(none)
+		s.Call = func(context.Context, string, []byte) Result {
+			t.Errorf("%s: a tool ran", name)
+			return Result{JSON: "{}"}
+		}
+		answers, err := serve(t, s, hello, c.line, call(9, "tools/list", ""))
+		if err != nil || result(answers["9"]) == nil {
+			t.Errorf("%s: the session did not go on: %v", name, err)
+		}
+		if c.id == "" {
+			if len(answers) != 2 {
+				t.Errorf("%s was answered: %v", name, answers)
+			}
+			continue
+		}
+		if problem, _ := answers[c.id]["error"].(map[string]any); problem["code"] != -32600.0 {
+			t.Errorf("%s is answered with %.200v", name, answers[c.id])
+		}
+	}
+	answers, err := serve(t, testServer(none), hello, pad(call(7, "tools/call", object), MaxMessage-1))
+	if err != nil || result(answers["7"]) == nil {
+		t.Errorf("a message at the limit is refused: %.200v, %v", answers["7"], err)
+	}
+}
+
 // A message may be longer than one read, and the last may lack its newline.
 func TestLineReaderPassesMessagesWhole(t *testing.T) {
 	text := strings.Repeat("x", 100_000)

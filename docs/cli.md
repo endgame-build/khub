@@ -681,9 +681,9 @@ the answer is what the command prints.
 | exit 2 | `isError: true`, with the [error envelope](#failures) as text, or a usage error's message on its own |
 
 An argument the tool does not take refuses as `unknown_argument`. One that is
-missing, has the wrong shape, names an entity twice, holds a NUL character or is
-too long for a command line refuses as `invalid_argument`. khub does not run for
-either. A name that is no tool is JSON-RPC error -32602.
+missing, has the wrong shape, holds a NUL character or is too long for a command
+line refuses as `invalid_argument`. khub does not run for either. A name that is
+no tool is JSON-RPC error -32602.
 
 Each tool declares an `outputSchema`. The records' `frontmatter` names the fields
 the schema declares and leaves their values open, because khub returns a value
@@ -695,19 +695,25 @@ without a restart.
 `khub_query`, `khub_recent` and `khub_search` take `limit`, `khub_retrieve` takes
 `max_bytes`, and `khub_schema_show` is one type where `khub_schema` is all of them.
 As many calls run at once as the machine has CPUs, and at most 8. The rest wait
-their turn. A message to the server may be 16 MiB long.
+their turn.
+
+A message to the server holds at most 131,072 bytes (128 KiB), its arguments
+included. A longer request is refused with JSON-RPC error -32600, and the session
+goes on. A batch that long gets one such error with a null ID, and a notification
+that long is dropped. A message past 16 MiB ends the session.
 
 **Protocol versions.** 2026-07-28 and the `initialize` versions back to
 2024-11-05. A version before 2026-07-28 carries objects alone, so there a command
 that prints a list answers with text only, and a tool whose result can be a list
 has no `outputSchema`. A request is on 2026-07-28 only when its own `_meta` says so;
 `initialize` opens 2025-11-25 at the latest. A batch (several messages in one
-array) belongs to 2024-11-05 and 2025-03-26. On any other version each call in it
-is refused with JSON-RPC error -32600, and the session goes on.
+array) belongs to 2024-11-05 and 2025-03-26. On any other version, or when a
+request in it is on 2026-07-28, each call in it is refused with JSON-RPC error
+-32600, and the session goes on.
 
 **Lifetime.** The server answers every request it has read, then exits 0 when
-stdin closes. A call that the client cancels on 2026-07-28 gets no answer, as that
-version asks. A cancelled call stops, along with the git it started, and so does
+stdin closes. A request on 2026-07-28 that the client cancels gets no answer, as
+that version asks. A cancelled call stops, along with the git it started, and so does
 every call when the server gets SIGINT, SIGTERM or SIGHUP. The server opens no socket. It refuses when stdin is a terminal, and
 outside a workspace, with the reason on stderr and exit 2; stdout carries
 protocol messages alone. Input that is not JSON-RPC ends it the same way.

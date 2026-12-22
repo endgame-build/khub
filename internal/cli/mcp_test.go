@@ -25,6 +25,7 @@ import (
 
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/mcpserve"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
 )
@@ -113,7 +114,7 @@ func TestMcpArgv(t *testing.T) {
 		{"khub_query", `{"fields":{"a":[1]}}`, `invalid_argument fields.a`},
 		{"khub_get", `{"id":[["a"]]}`, `invalid_argument id`},
 		{"khub_get", `{"id":["a\u0000"]}`, `invalid_argument id`},
-		{"khub_get", `{"id":["a","b","a"]}`, `invalid_argument id`},
+		{"khub_get", `{"id":["a","b","a"]}`, `get --format=json -- a b a`},
 	} {
 		v, err := canon.DecodeOrderedJSONStrict([]byte(c.args))
 		if err != nil {
@@ -588,6 +589,65 @@ func TestMcpRefusesAnAnswerPastTheLimit(t *testing.T) {
 	}
 }
 
+// One entity named through many spellings costs the memory of one, and the
+// answer that repeats it is refused by its size.
+func TestMcpManySpellingsOfOneEntity(t *testing.T) {
+	if testing.Short() || raceEnabled() {
+		t.Skip("measures a child's memory")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	body := filepath.Join(t.TempDir(), "body.md")
+	if err := os.WriteFile(body, []byte(strings.Repeat("word ", 400_000)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "build-hub", ".", "--no-wire"},
+		{"add", "component", "--title", "Large", "--kind", "service", "--body-file", body},
+	} {
+		if r := runCLI(t, self, ws, false, args...); r.code != 0 {
+			t.Fatal(r)
+		}
+	}
+	var record []struct{ Path string }
+	if r := runCLI(t, self, ws, false, "get", "cmp-large", "cmp-large", "--format", "json"); r.code != 0 {
+		t.Fatal(r)
+	} else if err := json.Unmarshal([]byte(r.stdout), &record); err != nil {
+		t.Fatal(err)
+	}
+	var spellings []string
+	for i := range 150 {
+		spellings = append(spellings, strings.Repeat("./", i)+record[0].Path)
+	}
+	list, err := json.Marshal(spellings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := callTool(t, self, ws, "khub_get", `{"path":true,"id":`+string(list)+`}`)
+	if !got.IsError || !strings.Contains(got.Content[0].Text, `"answer_too_large"`) {
+		t.Errorf("many spellings of a large entity: refused %v, %.300s", got.IsError, got.Content)
+	}
+
+	cmd := exec.Command(self, append([]string{"get", "--path", "--format", "json"}, spellings...)...)
+	cmd.Dir, cmd.Env = ws, cliEnv(false)
+	if err := cmd.Run(); err != nil { // the output is dropped
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		return // Rusage has no peak there
+	}
+	peak := reflect.ValueOf(cmd.ProcessState.SysUsage()).Elem().FieldByName("Maxrss").Int()
+	if runtime.GOOS != "darwin" {
+		peak <<= 10 // KiB, where darwin counts bytes
+	}
+	if peak > 150<<20 {
+		t.Errorf("150 mentions of a 2 MB entity took %d MB", peak>>20)
+	}
+}
+
 // The arguments a refusal suggests are ones the tool takes.
 func TestMcpNarrowsWithItsOwnArguments(t *testing.T) {
 	for _, tool := range mcpTools(newRoot()) {
@@ -609,14 +669,43 @@ func TestMcpRefusesWhatNoCommandLineHolds(t *testing.T) {
 	if r := runCLI(t, self, ws, false, "init", "build-hub", ".", "--no-wire"); r.code != 0 {
 		t.Fatal(r)
 	}
-	for name, c := range map[string][2]string{
+	calls := map[string][2]string{
 		"NUL in a field name": {"khub_query", `{"fields":{"a\u0000b":"c"}}`},
 		"NUL in a value":      {"khub_query", `{"fields":{"a":"b\u0000"}}`},
-		"3 MB of text":        {"khub_search", `{"text":"` + strings.Repeat("word ", 600_000) + `"}`},
-	} {
+	}
+	if runtime.GOOS == "windows" { // elsewhere a command line holds any message
+		calls["100 KB of text"] = [2]string{"khub_search", `{"text":"` + strings.Repeat("word ", 20_000) + `"}`}
+	}
+	for name, c := range calls {
 		got := callTool(t, self, ws, c[0], c[1])
 		if !got.IsError || !strings.Contains(got.Content[0].Text, `"invalid_argument"`) {
 			t.Errorf("%s: %.300s", name, got.Content)
+		}
+	}
+}
+
+// A refusal echoes the name it refuses, and the longest one a message can hold
+// still fits an answer.
+func TestMcpRefusalFitsAnAnswer(t *testing.T) {
+	name := strings.Repeat("\U0001F600", mcpserve.MaxMessage/4)
+	args := omap.New()
+	args.Set(name, "x")
+	fields := omap.New()
+	fields.Set("fields", omap.New())
+	fields.Value("fields").(*omap.Map).Set(name, []any{})
+	for _, tool := range mcpTools(newRoot()) {
+		for _, a := range []*omap.Map{args, fields} {
+			_, refused := tool.argv(a)
+			if refused == nil {
+				t.Fatalf("%s took an unknown argument", tool.name)
+			}
+			text, err := json.Marshal(mcpRefusal(refused).JSON)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(text) > mcpMaxAnswer {
+				t.Errorf("%s refuses with %d bytes, more than an answer holds", tool.name, len(text))
+			}
 		}
 	}
 }

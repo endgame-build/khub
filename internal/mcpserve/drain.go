@@ -8,6 +8,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/endgame-build/khub/internal/canon"
 )
 
 // drainTransport holds the end of input back until every call already read has
@@ -38,14 +40,9 @@ type drainConn struct {
 	idle chan struct{}
 
 	mu      sync.Mutex
-	pending map[jsonrpc.ID]bool
-	writing int // answers taken off pending and not yet written
+	pending map[jsonrpc.ID]bool // true when a cancelled call gets no answer
+	writing int                 // answers taken off pending and not yet written
 	dropped map[jsonrpc.ID]bool
-
-	// initialized marks a session on a version before 2026-07-28. On the oldest
-	// its calls may come in a batch, which is answered as a whole, so each one is
-	// answered.
-	initialized bool
 }
 
 // Read returns the next message, and the end of input only once no call waits.
@@ -64,9 +61,11 @@ func (c *drainConn) Read(ctx context.Context) (jsonrpc.Message, error) {
 		return nil, err
 	}
 	if req, ok := msg.(*jsonrpc.Request); ok && err == nil && req.ID.IsValid() && req.Method != subscriptionsListen {
+		// The SDK reads the version from each request, whatever opened the
+		// session. Params that do not parse name none.
+		params, _ := canon.DecodeOrderedJSON(req.Params)
 		c.mu.Lock()
-		c.pending[req.ID] = true
-		c.initialized = c.initialized || req.Method == "initialize"
+		c.pending[req.ID] = versionIn(params) >= anyOutputSince
 		c.mu.Unlock()
 	}
 	return msg, err
@@ -94,11 +93,11 @@ func (c *drainConn) Write(ctx context.Context, msg jsonrpc.Message) error {
 }
 
 // DropResponse tells the connection that the client cancelled a call. From
-// 2026-07-28 on the protocol says not to answer it.
+// 2026-07-28 on the protocol says not to answer it, and earlier it is answered.
 func (c *drainConn) DropResponse(id jsonrpc.ID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.pending[id] && !c.initialized {
+	if c.pending[id] {
 		c.dropped[id] = true
 	}
 }

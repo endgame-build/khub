@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -20,9 +22,14 @@ var batching = map[string]bool{"2024-11-05": true, "2025-03-26": true}
 
 const batchRefusal = "A batch is not part of this protocol version; send each message on its own line"
 
-// lineReader hands the SDK one line at a time and refuses a batch the session's
-// version does not have. The SDK would end the connection on one, or run it and
-// leave a call unanswered.
+// MaxMessage caps the bytes of one message, and with them everything a client
+// can put in a call. It is the longest argument Linux passes to a program.
+const MaxMessage = 128 << 10
+
+// lineReader hands the SDK one line at a time. It refuses a message past
+// MaxMessage before anything parses it, and a batch the session's version does
+// not have. The SDK would end the connection on such a batch, or run it and leave
+// a call unanswered.
 type lineReader struct {
 	in  *bufio.Reader
 	out io.Writer
@@ -39,8 +46,13 @@ func (r *lineReader) Read(p []byte) (int, error) {
 			return 0, r.err
 		}
 		r.rest, r.err = r.line()
-		if refusal := r.judge(r.rest); refusal != nil {
+		var refusal []byte
+		if len(r.rest) > MaxMessage {
+			refusal, r.rest = refuseLong(r.rest), nil
+		} else if refusal = r.judge(r.rest); refusal != nil {
 			r.rest = nil
+		}
+		if refusal != nil {
 			if _, err := r.out.Write(refusal); err != nil {
 				r.err = err
 			}
@@ -52,7 +64,8 @@ func (r *lineReader) Read(p []byte) (int, error) {
 }
 
 // line reads through the next newline, or up to the end of input. It holds a
-// line to the length the SDK takes.
+// line longer than MaxMessage too, since the answer that refuses it needs its ID,
+// and gives up at the length the SDK takes.
 func (r *lineReader) line() ([]byte, error) {
 	var line []byte
 	for {
@@ -70,8 +83,7 @@ func (r *lineReader) line() ([]byte, error) {
 // judge returns the answer that refuses line, or nil to let the SDK have it.
 // Input that does not parse is the SDK's to report.
 func (r *lineReader) judge(line []byte) []byte {
-	batch := bytes.HasPrefix(bytes.TrimSpace(line), []byte("["))
-	if batch && r.batches || !batch && r.opened {
+	if !bytes.HasPrefix(bytes.TrimSpace(line), []byte("[")) && r.opened {
 		return nil
 	}
 	v, err := canon.DecodeOrderedJSONStrict(line)
@@ -86,25 +98,63 @@ func (r *lineReader) judge(line []byte) []byte {
 		}
 	}
 	messages, ok := v.([]any)
-	if !ok {
+	if !ok || r.batches && !slices.ContainsFunc(messages, statesVersion) {
 		return nil
 	}
 	var answers []byte
 	for _, message := range messages {
 		if call, ok := message.(*omap.Map); ok && call.Value("method") != nil && call.Value("id") != nil {
-			answers = append(answers, refuseBatch(call.Value("id"))...)
+			answers = append(answers, refuse(call.Value("id"), batchRefusal)...)
 		}
 	}
 	if answers == nil {
-		return refuseBatch(nil)
+		return refuse(nil, batchRefusal)
 	}
 	return answers
 }
 
-func refuseBatch(id any) []byte {
+// statesVersion reports whether message names a protocol version of its own, as
+// each request from 2026-07-28 on does. That version has no batches, and the
+// answer to a batch would wait for a cancelled call that gets none.
+func statesVersion(message any) bool {
+	request, _ := message.(*omap.Map)
+	return request != nil && versionIn(request.Value("params")) >= anyOutputSince
+}
+
+// versionIn is the protocol version a request's params name, or "".
+func versionIn(params any) string {
+	named, _ := params.(*omap.Map)
+	if named == nil {
+		return ""
+	}
+	meta, _ := named.Value("_meta").(*omap.Map)
+	if meta == nil {
+		return ""
+	}
+	version, _ := meta.Value(mcp.MetaKeyProtocolVersion).(string)
+	return version
+}
+
+// refuseLong answers a message past MaxMessage. A notification takes no answer.
+// What cannot be read as one message, a batch included, gets one answer with a
+// null ID.
+func refuseLong(line []byte) []byte {
+	problem := fmt.Sprintf("A message holds at most %d bytes, and this one has %d", MaxMessage, len(line))
+	msg, err := jsonrpc.DecodeMessage(line)
+	if err != nil {
+		return refuse(nil, problem)
+	}
+	request, ok := msg.(*jsonrpc.Request)
+	if !ok || !request.ID.IsValid() {
+		return nil
+	}
+	return refuse(request.ID.Raw(), problem)
+}
+
+func refuse(id any, message string) []byte {
 	problem, answer := omap.New(), omap.New()
 	problem.Set("code", int64(jsonrpc.CodeInvalidRequest))
-	problem.Set("message", batchRefusal)
+	problem.Set("message", message)
 	answer.Set("jsonrpc", "2.0")
 	answer.Set("id", id)
 	answer.Set("error", problem)
