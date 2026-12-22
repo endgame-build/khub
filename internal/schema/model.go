@@ -96,8 +96,15 @@ func (a *ResolvedAttribute) HoldsObjects() bool {
 
 // Typed reads v as the attribute's type: a `bool` attribute's `yes`, `on` or
 // `off` is the boolean validate takes it for, though YAML 1.2 loads it as
-// text. Every other value is itself.
+// text. A list is read item by item, and every other value is itself.
 func (a *ResolvedAttribute) Typed(v any) any {
+	if list, isList := v.([]any); isList && a.Items != nil {
+		out := make([]any, len(list))
+		for i, item := range list {
+			out[i] = a.Items.Typed(item)
+		}
+		return out
+	}
 	if s, isText := v.(string); isText && a.BaseType == "bool" && values.IsBool(s) {
 		return values.AsBool(s)
 	}
