@@ -1,7 +1,7 @@
 # `khub mcp` answers `server/discover` with the protocol versions it speaks, its
 # capabilities (tools alone) and its instructions. It exits 0 when stdin closes,
-# with or without a request. A line that is not JSON ends it with exit 2 and the
-# reason on stderr, since stdout carries protocol messages alone.
+# with or without a request. A line that is not JSON is answered with a JSON-RPC
+# parse error, and the session goes on.
 #
 # Each step sends one request. The server runs calls side by side, so two
 # requests in one step could be answered in either order.

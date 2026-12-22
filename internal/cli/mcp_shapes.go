@@ -31,6 +31,10 @@ type mcpSpec struct {
 	// that is too large names them.
 	narrows []string
 
+	// widens are the options that add to an answer. The same refusal says to leave
+	// out the ones the call gave.
+	widens []string
+
 	// writes are the options that write. The tool does not offer them.
 	writes []string
 }
@@ -103,6 +107,7 @@ var mcpSpecs = map[string]mcpSpec{
 	},
 	"history": {
 		describe: "List the records an entity replaced, newest first.",
+		narrows:  []string{"limit"},
 		output:   fixedShape(jsList(jsNode("superseded_by", jsType("string", "null")))),
 	},
 	"validate": {narrows: []string{"target"}, output: fixedShape(jsObject(
@@ -113,7 +118,7 @@ var mcpSpecs = map[string]mcpSpec{
 			"sections", jsList(jsObject("heading", jsType("string"), "words", jsType("integer"))))),
 		"lenses", jsList(jsLens()),
 	))},
-	"check": {output: fixedShape(jsCheck())},
+	"check": {widens: []string{"mentions"}, output: fixedShape(jsCheck())},
 	"stale": {narrows: []string{"days"}, output: fixedShape(jsList(jsNode("effective_date", jsType("string", "null"),
 		"age", jsType("integer", "null"), "source", jsType("string"), "reason", jsType("string"))))},
 	"recent": {narrows: []string{"limit", "days"}, output: fixedShape(jsList(jsNode("title", jsType("string"), "draft", jsType("boolean"),

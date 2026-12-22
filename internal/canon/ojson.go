@@ -20,9 +20,8 @@ import (
 
 // DecodeOrderedJSON decodes the parity corpora, where dates travel as
 // {"__date__": "…"} / {"__datetime__": "…"} tags because JSON has no date
-// type. It reads JSON-RPC messages too. Of a repeated key it keeps the last, and a
-// number no float holds stays as written. Never use it on entity documents — a
-// real entity may legitimately carry a field of that name.
+// type. Never use it on entity documents — a real entity may legitimately
+// carry a field of that name.
 func DecodeOrderedJSON(data []byte) (any, error) {
 	v, err := decode(data, false)
 	if err != nil {
@@ -76,55 +75,20 @@ func decode(data []byte, strict bool) (any, error) {
 	return v, nil
 }
 
-// CheckJSON says what is wrong when data is not exactly one JSON value.
-func CheckJSON(data []byte) error {
-	var value json.RawMessage
-	return json.Unmarshal(data, &value)
-}
-
-// JSONItems returns the items of a JSON array as they are written.
-func JSONItems(data []byte) ([][]byte, error) {
-	var raws []json.RawMessage
-	err := json.Unmarshal(data, &raws)
-	items := make([][]byte, len(raws))
-	for i, raw := range raws {
-		items[i] = raw
-	}
-	return items, err
-}
-
-// RepeatsJSONKey reports whether a JSON object gives a key twice. It looks at the
-// object's own keys, not at those of the values in it.
-func RepeatsJSONKey(data []byte) bool {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
-		return false
-	}
-	seen := map[string]bool{}
-	for dec.More() {
-		tok, err := dec.Token()
-		key, ok := tok.(string)
-		if err != nil || !ok {
-			return false
-		}
-		if seen[key] {
-			return true
-		}
-		seen[key] = true
-		var value json.RawMessage
-		if dec.Decode(&value) != nil {
-			return false
-		}
-	}
-	return false
-}
+// ValidJSON reports whether data is exactly one JSON value.
+func ValidJSON(data []byte) bool { return json.Valid(data) }
 
 // DecodeOrderedJSONStrict rejects duplicate mapping keys ("duplicate key 'k'"),
 // the formats.py object_pairs_hook contract.
 func DecodeOrderedJSONStrict(data []byte) (any, error) { return decode(data, true) }
 
+var errJSONDepth = fmt.Errorf("nested more than %d levels deep", MaxJSONDepth)
+
 func decodeValue(dec *json.Decoder, strict bool, depth int) (any, error) {
 	tok, err := dec.Token()
+	if err != nil && depth >= MaxJSONDepth {
+		return nil, errJSONDepth // Go 1.27 refuses the bracket before decodeFrom sees it
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +99,7 @@ func decodeFrom(dec *json.Decoder, tok json.Token, strict bool, depth int) (any,
 	switch t := tok.(type) {
 	case json.Delim:
 		if depth >= MaxJSONDepth {
-			return nil, fmt.Errorf("nested more than %d levels deep", MaxJSONDepth)
+			return nil, errJSONDepth
 		}
 		switch t {
 		case '{':
@@ -188,9 +152,6 @@ func decodeFrom(dec *json.Decoder, tok json.Token, strict bool, depth int) (any,
 			return BigInt{Literal: lit}, nil
 		}
 		f, err := t.Float64()
-		if err != nil && !strict {
-			return BigInt{Literal: lit}, nil // valid JSON, and past what a float holds
-		}
 		if err != nil {
 			return nil, err
 		}

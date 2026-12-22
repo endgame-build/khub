@@ -4,7 +4,6 @@
 package mcpserve
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -59,7 +58,8 @@ type Server struct {
 }
 
 // Serve answers requests from in on out until in ends, then returns nil once
-// every call already read is answered. It opens no socket.
+// every call already read is answered. A line it cannot use is answered with an
+// error. It opens no socket.
 func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: s.Name, Version: s.Version},
@@ -78,18 +78,10 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	// The first one is outermost: it trims the list the second refreshed.
 	server.AddReceivingMiddleware(objectsOnlyBefore(anyOutputSince), s.refreshList)
 
-	ids := &waitingIDs{}
-	lines := newLineWriter(out)
-	defer context.AfterFunc(ctx, func() { time.AfterFunc(lastWrites, lines.stop) })()
-	refused, done := make(refusals, maxRefusals), make(chan struct{})
-	defer close(done)
-	go refused.write(done)
-	reader := &lineReader{in: bufio.NewReader(in), ids: ids,
-		refuse: func(refusal []byte, held *answer) {
-			refused <- func() { _, _ = lines.write(refusal, func() { ids.release(held) }) }
-		}}
-	answers := newAnswerWriter(lines, ids)
-	err := server.Run(ctx, drainTransport{&mcp.IOTransport{Reader: io.NopCloser(reader), Writer: answers}, refused, answers})
+	writing, giveUp := context.WithCancel(context.Background())
+	defer giveUp()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(lastWrites, giveUp) })()
+	err := server.Run(ctx, newConn(in, out, writing.Done()))
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}

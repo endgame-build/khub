@@ -878,11 +878,15 @@ func shown(text string) string {
 }
 
 // AnswerTooLarge is `answer_too_large`: an MCP call whose answer passes the
-// server's limit. args are the arguments that make its answer smaller.
-func AnswerTooLarge(tool string, limit int, args []string) *Located {
+// server's limit. narrows are the arguments that make its answer smaller, and
+// widens the ones the call gave that make it larger.
+func AnswerTooLarge(tool string, limit int, narrows, widens []string) *Located {
 	message := fmt.Sprintf("The answer of %s is larger than %d bytes", tool, limit)
-	if len(args) > 0 {
-		message += "; narrow the call with " + strings.Join(args, ", ")
+	if len(narrows) > 0 {
+		message += "; narrow the call with " + strings.Join(narrows, ", ")
+	}
+	if len(widens) > 0 {
+		message += "; leave out " + strings.Join(widens, ", ")
 	}
 	return &Located{Code: "answer_too_large", Message: message, Target: tool}
 }

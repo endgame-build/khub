@@ -1,7 +1,7 @@
 # What a tool call can get wrong. khub's own refusals (exit 2) come back as
 # `isError` with the error envelope, and a usage error with its message alone.
 # A name that is no tool, such as a write command's, is a protocol error, and so
-# is each call of a batch. An argument the tool does not take is refused before
+# is a batch. An argument the tool does not take is refused before
 # khub runs, which is how the options that write stay out of reach; a value that
 # looks like an option stays a value. A `note:` line follows the result as a text
 # block of its own.

@@ -26,7 +26,6 @@ import (
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/introspect"
-	"github.com/endgame-build/khub/internal/mcpserve"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
 )
@@ -115,6 +114,13 @@ func TestMcpArgv(t *testing.T) {
 		{"khub_query", `{"fields":{"a":[1]}}`, `invalid_argument fields.a`},
 		{"khub_get", `{"id":[["a"]]}`, `invalid_argument id`},
 		{"khub_get", `{"id":["a\u0000"]}`, `invalid_argument id`},
+		{"khub_query", `{"limit":"abc"}`, `invalid_argument limit`},
+		{"khub_query", `{"limit":2.5}`, `invalid_argument limit`},
+		{"khub_query", `{"limit":true}`, `invalid_argument limit`},
+		{"khub_query", `{"limit":99999999999999999999}`, `invalid_argument limit`},
+		{"khub_query", `{"limit":"5"}`, `query --format=json --limit=5`},
+		{"khub_query", `{"orphan":"yes"}`, `invalid_argument orphan`},
+		{"khub_query", `{"orphan":false}`, `query --format=json --orphan=false`},
 		{"khub_get", `{"id":["a","b","a"]}`, `get --format=json -- a b a`},
 	} {
 		v, err := canon.DecodeOrderedJSONStrict([]byte(c.args))
@@ -690,7 +696,7 @@ func TestMcpListFitsAnAnswer(t *testing.T) {
 // The arguments a refusal suggests are ones the tool takes.
 func TestMcpNarrowsWithItsOwnArguments(t *testing.T) {
 	for _, tool := range mcpTools(newRoot()) {
-		for _, name := range tool.spec.narrows {
+		for _, name := range slices.Concat(tool.spec.narrows, tool.spec.widens) {
 			if !slices.Contains(tool.argNames(), name) {
 				t.Errorf("%s suggests %q, which it does not take", tool.name, name)
 			}
@@ -711,9 +717,7 @@ func TestMcpRefusesWhatNoCommandLineHolds(t *testing.T) {
 	calls := map[string][2]string{
 		"NUL in a field name": {"khub_query", `{"fields":{"a\u0000b":"c"}}`},
 		"NUL in a value":      {"khub_query", `{"fields":{"a":"b\u0000"}}`},
-	}
-	if runtime.GOOS == "windows" { // elsewhere a command line holds any message
-		calls["100 KB of text"] = [2]string{"khub_search", `{"text":"` + strings.Repeat("word ", 20_000) + `"}`}
+		"3 MB of text":        {"khub_search", `{"text":"` + strings.Repeat("word ", 600_000) + `"}`},
 	}
 	for name, c := range calls {
 		got := callTool(t, self, ws, c[0], c[1])
@@ -726,7 +730,7 @@ func TestMcpRefusesWhatNoCommandLineHolds(t *testing.T) {
 // A refusal repeats the name it refuses, but not a long one whole. A control
 // character takes six bytes in the envelope.
 func TestMcpRefusalIsShort(t *testing.T) {
-	name := strings.Repeat("\x7f", mcpserve.MaxMessage)
+	name := strings.Repeat("\x7f", 100_000)
 	for _, args := range []string{
 		`{"` + name + `":1}`,
 		`{"` + name + `":1,"` + name + `":1}`,

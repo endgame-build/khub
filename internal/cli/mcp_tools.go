@@ -291,10 +291,10 @@ func (t mcpTool) argv(args *omap.Map) ([]string, *errs.Located) {
 				return nil, errs.InvalidArgument(t.name, a.name, "takes an object of field names and values")
 			}
 			for _, field := range filters.Keys() {
-				if strings.ContainsRune(field, 0) {
-					return nil, errs.InvalidArgument(t.name, a.name, "takes field names without a NUL character")
-				}
 				text, ok := mcpText(filters.Value(field))
+				if strings.ContainsRune(field+text, 0) {
+					return nil, errs.InvalidArgument(t.name, a.name, mcpHoldsNUL)
+				}
 				if !ok || field == "" || strings.Contains(field, "=") {
 					return nil, errs.InvalidArgument(t.name, a.name+"."+field, "takes one field name and one value")
 				}
@@ -313,6 +313,10 @@ func (t mcpTool) argv(args *omap.Map) ([]string, *errs.Located) {
 				return nil, errs.InvalidArgument(t.name, a.name, "takes a list of strings")
 			case !ok:
 				return nil, errs.InvalidArgument(t.name, a.name, "takes one value")
+			case strings.ContainsRune(text, 0):
+				return nil, errs.InvalidArgument(t.name, a.name, mcpHoldsNUL)
+			case !a.reads(text):
+				return nil, errs.InvalidArgument(t.name, a.name, "takes "+mcpKinds[a.flag.Value.Type()])
 			case a.kind == mcpFlag:
 				flags = append(flags, "--"+a.flag.Name+"="+text)
 			default:
@@ -326,12 +330,33 @@ func (t mcpTool) argv(args *omap.Map) ([]string, *errs.Located) {
 	return flags, nil
 }
 
+// mcpHoldsNUL refuses text that no command line can carry.
+const mcpHoldsNUL = "holds a NUL character"
+
+// mcpKinds names what an option that is not text takes.
+var mcpKinds = map[string]string{"int": "a whole number", "bool": "true or false"}
+
+// reads reports whether the command would read text as the argument's type.
+func (a mcpArg) reads(text string) bool {
+	if a.flag == nil {
+		return true
+	}
+	var err error
+	switch a.flag.Value.Type() {
+	case "int":
+		_, err = strconv.ParseInt(text, 0, 64)
+	case "bool":
+		_, err = strconv.ParseBool(text)
+	}
+	return err == nil
+}
+
 // mcpText spells a scalar as the command line takes it. A whole number a client
 // sends as 3.0 is 3, since JSON has one number type.
 func mcpText(v any) (string, bool) {
 	switch x := v.(type) {
 	case string:
-		return x, !strings.ContainsRune(x, 0)
+		return x, true
 	case bool:
 		return strconv.FormatBool(x), true
 	case int64:

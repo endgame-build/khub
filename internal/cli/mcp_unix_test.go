@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -127,6 +128,20 @@ func TestMcpStopsAnEndlessAnswer(t *testing.T) {
 	res := calls.run(t.Context(), tool, nil)
 	if !res.Failed || !strings.Contains(res.JSON, `"answer_too_large"`) {
 		t.Errorf("an endless answer: %+v", res.Notes)
+	}
+}
+
+// The refusal says to leave out an option that made the answer larger, when the
+// call gave it.
+func TestMcpSaysWhatToLeaveOut(t *testing.T) {
+	calls, _ := fakeKhub(t, 1, "exec yes\n")
+	tools := mcpTools(newRoot())
+	check := tools[slices.IndexFunc(tools, func(tool mcpTool) bool { return tool.name == "khub_check" })]
+	for args, want := range map[string]bool{`{"mentions":true}`: true, `{"mentions":false}`: false, `{}`: false} {
+		got := calls.run(t.Context(), check, []byte(args)).JSON
+		if !strings.Contains(got, `"answer_too_large"`) || strings.Contains(got, "; leave out mentions") != want {
+			t.Errorf("%s is refused with %s", args, got)
+		}
 	}
 }
 

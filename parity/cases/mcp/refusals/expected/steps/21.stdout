@@ -1,2 +1,1 @@
-{"jsonrpc": "2.0", "id": 1, "error": {"code": -32600, "message": "A batch is not part of this protocol version; send each message on its own line"}}
-{"jsonrpc": "2.0", "id": 2, "error": {"code": -32600, "message": "A batch is not part of this protocol version; send each message on its own line"}}
+{"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "khub takes no batch; send each message on its own line"}}

@@ -85,28 +85,22 @@ stays the surface for an agent that has one, and costs less context.
   listed in that command's `writes`, which keeps it out of the input schema and
   refuses it in a call. Flag values go as `--name=value`
   and positionals after `--`, so no value can become an option.
-- **It is bounded.** `mcpserve.MaxMessage` caps the bytes of one message, and
-  `lineReader` checks it before anything acts on the line, so no argument needs a
-  limit of its own. Of a longer line it reads the ID alone, for the refusal. It hands the SDK whole lines alone, because the SDK reads a
-  value across lines and so past the check. `maxWaiting` caps the requests read
-  and not yet answered. Past it a request is refused and the server reads on,
-  since the next line may be the cancellation that makes room. For the same reason
-  a refusal goes to `refusals`, a queue written apart from the input. Of the
-  notifications, `drainConn` passes on the first to cancel each request that waits and
-  drops the rest. They change nothing, and the SDK would queue them without a limit. `maxBatchCalls`
-  caps the calls whose answers the SDK holds for a batch, `mcpMaxCalls` the calls
-  that run at once and `mcpMaxAnswer` the bytes of one answer. A refusal repeats at
-  most 200 characters of the client's text. `Emit` prints a document as it encodes
-  it, so a command whose answer is too large stops early and never holds it whole.
-  `docs/cli.md` states the limits, and the instructions state the last. A call
-  runs through `runGroup`, so stopping it stops the git it started, and the
-  server waits for that before it exits. A write to a client that does not read
-  never returns, so a stopped server gives up on it after `lastWrites`.
+- **It is bounded.** `mcpMaxCalls` caps the calls that run at once and `mcpMaxAnswer`
+  the bytes of one answer. A refusal repeats at most 200 characters of an argument.
+  `Emit` prints a document as it encodes it, so a command whose answer is too large
+  stops early and never holds it whole. `docs/cli.md` states the limits, and the
+  instructions state the last. A call runs through `runGroup`, so stopping it stops
+  the git it started, and the server waits for that before it exits. A write to a
+  client that does not read never returns, so a stopped server gives up on it after
+  `lastWrites`.
 - **Every request read is answered**, save one the client cancels on 2026-07-28.
-  `lineReader` refuses a batch before the SDK sees it, on each version that has
-  none. It reads each message with the SDK's own decoder and refuses one the SDK would
-  end the session on or leave unanswered, so the two never read a message differently. A request is on 2026-07-28 only when its own `_meta` says so, whatever
-  opened the session.
+  `conn` in `internal/mcpserve/conn.go` is the server's own connection, because the
+  SDK's ends the session on a line it cannot use and cancels calls in flight at the
+  end of input. `conn` refuses such a line and reads on, takes no batch on any
+  version, and holds the end of input back until every call has its answer. A request
+  is on 2026-07-28 only when its own `_meta` says so, whatever opened the session.
+- **It trusts its client.** One local host starts the server over stdio. Do not add a
+  limit or a queue against a client that floods the server or breaks the protocol.
 - **Pinned.** Parity pins its JSON-RPC bytes (`parity/cases/mcp`, one request
   per step, since calls run side by side) and `plugin/budget.json` pins its
   `tools/list` bytes.

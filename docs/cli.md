@@ -724,7 +724,7 @@ the answer is what the command prints.
 | exit 2 | `isError: true`, with the [error envelope](#failures) as text, or a usage error's message on its own |
 
 An argument the tool does not take refuses as `unknown_argument`. One that is
-missing, has the wrong shape, holds a NUL character or is too long for a command
+missing, has the wrong shape or type, holds a NUL character or is too long for a command
 line refuses as `invalid_argument`. khub does not run for either. A name that is
 no tool is JSON-RPC error -32602.
 
@@ -735,33 +735,29 @@ without a restart. A schema with so many fields that the list would pass 1 MiB l
 their names out of it.
 
 **Limits.** An answer larger than 1,048,576 bytes (1 MiB) is refused as
-`answer_too_large`, and the message names the arguments that make it smaller.
-`khub_query`, `khub_recent` and `khub_search` take `limit`, `khub_retrieve` takes
+`answer_too_large`. When the tool has arguments that make the answer smaller, the
+message names them, and it says to leave out `mentions` when a `khub_check` call gave
+it. `khub_query`, `khub_recent` and `khub_search` take `limit`, `khub_retrieve` takes
 `max_bytes`, and `khub_schema_show` is one type where `khub_schema` is all of them.
 As many calls run at once as the machine has CPUs, and at most 8. The rest wait
-their turn. While 64 requests are unanswered, a further one is refused with JSON-RPC
-error -32000, and the client can send it again after an answer.
+their turn.
 
-A message to the server is one line, and holds at most 131,072 bytes (128 KiB), its
-arguments included. A longer request is refused with JSON-RPC error -32600, and the
-session goes on. The error has a null ID for a batch that long, or when the ID itself
-is longer than 1,024 bytes, and a notification that long is dropped. A message past
-16 MiB ends the session.
+**Messages.** A message to the server is one line. The server answers a line it cannot
+use with a JSON-RPC error and reads on.
 
-A request is refused with the same error when it nests more than 500 levels deep, gives
-a key twice outside the tool's arguments, is no JSON-RPC 2.0 message, or has the ID of
-another that waits for its answer. The error has a null ID when the request's own cannot
-be read or is in use.
+| The line | The error |
+|---|---|
+| is not one JSON value, as when a message does not end on its line | -32700 with a null ID |
+| is a batch (several messages in one array) | -32600 with a null ID, and none of its calls run |
+| is no JSON-RPC 2.0 message, or nests more than 1,000 levels deep | -32600 with the ID the line gives, or null |
+| has the ID of a request that waits for its answer | -32600 with a null ID |
 
 **Protocol versions.** 2026-07-28 and the `initialize` versions back to
-2024-11-05. A version before 2026-07-28 carries objects alone, so there a command
-that prints a list answers with text only, and a tool whose result can be a list
-has no `outputSchema`. A request is on 2026-07-28 only when its own `_meta` says so;
-`initialize` opens 2025-11-25 at the latest. A batch (several messages in one
-array) belongs to 2024-11-05 and 2025-03-26. On any other version, or when a
-request in it is on 2026-07-28, each call in it is refused with JSON-RPC error
--32600, and the session goes on. So is a batch that takes the calls in unanswered
-batches past 16.
+2024-11-05, without the batches that 2024-11-05 and 2025-03-26 have. A version before
+2026-07-28 carries objects alone, so there a command that prints a list answers with
+text only, and a tool whose result can be a list has no `outputSchema`. A request is on
+2026-07-28 only when its own `_meta` says so; `initialize` opens 2025-11-25 at the
+latest.
 
 **Lifetime.** The server answers every request it has read, then exits 0 when
 stdin closes. A request on 2026-07-28 that the client cancels gets no answer, as
@@ -769,8 +765,7 @@ that version asks. A cancelled call stops, along with the git it started, and so
 every call when the server gets SIGINT, SIGTERM or SIGHUP. The server then exits, even
 when the client no longer reads. The server opens no socket. It refuses when stdin is
 a terminal, and outside a workspace, with the reason on stderr and exit 2; stdout
-carries protocol messages alone. A line that is not JSON, as when a message does not end
-on its line, ends it the same way.
+carries protocol messages alone.
 
 ## Shell completion
 
