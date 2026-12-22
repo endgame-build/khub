@@ -23,7 +23,7 @@ import (
 type drainTransport struct {
 	mcp.Transport
 	refused refusals
-	ids     *waitingIDs
+	out     *answerWriter
 }
 
 // Connect opens the wrapped transport's connection.
@@ -32,7 +32,7 @@ func (t drainTransport) Connect(ctx context.Context) (mcp.Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &drainConn{Connection: conn, refused: t.refused, ids: t.ids, idle: make(chan struct{}, 1), closed: make(chan struct{}),
+	return &drainConn{Connection: conn, refused: t.refused, out: t.out, idle: make(chan struct{}, 1), closed: make(chan struct{}),
 		pending: map[jsonrpc.ID]*request{}}, nil
 }
 
@@ -46,7 +46,7 @@ const codeBusy = -32000
 type drainConn struct {
 	mcp.Connection
 	refused   refusals
-	ids       *waitingIDs
+	out       *answerWriter
 	closeOnce sync.Once
 	closed    chan struct{}
 
@@ -101,8 +101,7 @@ func (c *drainConn) Read(ctx context.Context) (jsonrpc.Message, error) {
 		}
 		busy := &jsonrpc.Error{Code: codeBusy, Message: fmt.Sprintf("%d requests are unanswered; send this one again after an answer", maxWaiting)}
 		c.refused <- func() {
-			c.ids.remove(req.ID)
-			_ = c.Connection.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: busy})
+			_ = c.send(ctx, &jsonrpc.Response{ID: req.ID, Error: busy})
 		}
 	}
 }
@@ -119,10 +118,7 @@ func (c *drainConn) cancels(note *jsonrpc.Request) bool {
 	if named == nil {
 		return false
 	}
-	of := named.Value("requestId")
-	if n, ok := of.(float64); ok { // as the SDK reads 7.0
-		of = int64(n)
-	}
+	of := idKey(named.Value("requestId"))
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for id, r := range c.pending {
@@ -178,12 +174,16 @@ func (c *drainConn) Write(ctx context.Context, msg jsonrpc.Message) error {
 	delete(c.pending, res.ID)
 	c.writing++
 	c.mu.Unlock()
-	c.ids.remove(res.ID)
 	defer c.written()
 	if r != nil && r.dropped {
+		c.out.drop(res.ID)
 		return nil
 	}
-	return c.Connection.Write(ctx, msg)
+	return c.send(ctx, res)
+}
+
+func (c *drainConn) send(ctx context.Context, res *jsonrpc.Response) error {
+	return c.out.send(ctx, res.ID, func() error { return c.Connection.Write(ctx, res) })
 }
 
 // DropResponse tells the connection that the client cancelled a call. From

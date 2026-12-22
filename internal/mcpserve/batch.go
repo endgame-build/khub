@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"strconv"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -41,7 +43,6 @@ const maxNesting = 500
 type lineReader struct {
 	in     *bufio.Reader
 	refuse func(answer []byte)
-	open   *openBatches
 	ids    *waitingIDs
 
 	opened  bool   // the client sent initialize
@@ -58,7 +59,7 @@ func (r *lineReader) Read(p []byte) (int, error) {
 		r.rest, r.err = r.line()
 		var refusal []byte
 		if len(r.rest) > MaxMessage {
-			refusal, r.rest = refuseLong(r.rest), nil
+			refusal, r.rest = r.refuseLong(r.rest), nil
 		} else if r.rest = bytes.TrimSpace(r.rest); len(r.rest) > 0 {
 			var pass bool
 			var err error
@@ -136,12 +137,8 @@ func (r *lineReader) judge(line []byte) (answer []byte, pass bool, err error) {
 		problem = batchRefusal
 	case batch && len(raws) == 0:
 		problem = "A batch holds at least one message"
-	case problem == "" && !r.ids.add(waits):
-		// The ID would read as the answer to the request that has it.
-		return refuse(nil, "A request has the ID of another that waits for its answer"), false, nil
-	case problem == "" && batch && !r.open.take(len(waits)):
-		r.ids.remove(waits...)
-		problem = fmt.Sprintf("Batches hold at most %d calls until they are answered", maxBatchCalls)
+	case problem == "":
+		problem = r.ids.add(waits, batch)
 	}
 	if problem == "" {
 		if m := messages[0]; !batch && m.request != nil && m.request.Method == "initialize" {
@@ -152,9 +149,13 @@ func (r *lineReader) judge(line []byte) (answer []byte, pass bool, err error) {
 		}
 		return nil, true, nil
 	}
-	unnamed := false // a message is refused whose ID is not known
+	unnamed := false // a message is refused whose ID is not known, or is in use
+	named := map[any]bool{}
 	for _, m := range messages {
-		if m.id != nil {
+		if key := idKey(m.id); key != nil && (named[key] || r.ids.waits(key)) {
+			unnamed = true
+		} else if key != nil {
+			named[key] = true
 			answer = append(answer, refuse(m.id, problem)...)
 		} else if m.problem != "" && (m.request == nil || m.request.ID.IsValid()) {
 			unnamed = true
@@ -233,67 +234,93 @@ func readMessage(raw []byte) message {
 	return m
 }
 
-// waitingIDs holds the ID of each request read and not yet answered. The SDK gives a
-// second one under the same ID no answer, and ends the session when it is in a batch.
+// waitingIDs holds the ID of each request until the bytes of its answer go out. A
+// second one under the same ID gets no answer from the SDK, which ends the session when
+// it is in a batch, and the answer to one would read as the answer to the other.
 type waitingIDs struct {
-	mu  sync.Mutex
-	ids map[jsonrpc.ID]bool
+	mu      sync.Mutex
+	ids     map[any]*answer // by idKey
+	batched int             // of them in batches
 }
 
-// add takes all of ids, or none when one of them waits already.
-func (w *waitingIDs) add(ids []jsonrpc.ID) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.ids == nil {
-		w.ids = map[jsonrpc.ID]bool{}
-	}
-	for i, id := range ids {
-		if w.ids[id] {
-			for _, taken := range ids[:i] {
-				delete(w.ids, taken)
-			}
-			return false
+// answer is what goes out at once, for one request or for a batch.
+type answer struct {
+	ids   []any
+	batch bool
+	left  int // requests without a result
+}
+
+// idKey is the value the SDK compares an ID by. It reads 7.0 as 7.
+func idKey(id any) any {
+	switch n := id.(type) {
+	case float64:
+		return int64(n)
+	case canon.BigInt:
+		if f, err := strconv.ParseFloat(n.Literal, 64); err == nil {
+			return int64(f)
 		}
-		w.ids[id] = true
 	}
-	return true
+	return id
 }
 
-func (w *waitingIDs) remove(ids ...jsonrpc.ID) {
+// add takes the requests of one line, or says why it takes none of them.
+func (w *waitingIDs) add(ids []jsonrpc.ID, batch bool) (problem string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	a := &answer{batch: batch, left: len(ids)}
+	here := map[any]*answer{}
 	for _, id := range ids {
+		key := id.Raw()
+		if w.ids[key] != nil || here[key] != nil {
+			return "A request has the ID of another that waits for its answer"
+		}
+		here[key] = a
+		a.ids = append(a.ids, key)
+	}
+	if batch {
+		if w.batched+len(ids) > maxBatchCalls {
+			return fmt.Sprintf("Batches hold at most %d calls until they are answered", maxBatchCalls)
+		}
+		w.batched += len(ids)
+	}
+	if w.ids == nil {
+		w.ids = here
+	}
+	maps.Copy(w.ids, here)
+	return ""
+}
+
+// waits reports whether a request has the ID with this idKey.
+func (w *waitingIDs) waits(key any) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ids[key] != nil
+}
+
+// result counts the result of one request. It returns the answer that is now whole,
+// or nil while a batch has requests left.
+func (w *waitingIDs) result(id jsonrpc.ID) *answer {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	a := w.ids[id.Raw()]
+	if a == nil {
+		return nil
+	}
+	if a.left--; a.left > 0 {
+		return nil
+	}
+	return a
+}
+
+// release frees the IDs of an answer.
+func (w *waitingIDs) release(a *answer) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, id := range a.ids {
 		delete(w.ids, id)
 	}
-}
-
-// openBatches counts the batches the SDK has and has not answered.
-type openBatches struct {
-	mu             sync.Mutex
-	batches, calls int
-}
-
-// take lets a batch of n calls in, or reports that it is one too many.
-func (o *openBatches) take(n int) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.calls+n > maxBatchCalls {
-		return false
-	}
-	if n > 0 { // the SDK answers no other
-		o.batches++
-		o.calls += n
-	}
-	return true
-}
-
-// answered forgets the calls once no batch is open. Which one was answered is
-// not known here, so until then they all count.
-func (o *openBatches) answered() {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.batches--; o.batches <= 0 {
-		o.batches, o.calls = 0, 0
+	if a.batch {
+		w.batched -= len(a.ids)
 	}
 }
 
@@ -317,8 +344,8 @@ const maxEchoedID = 1 << 10
 // refuseLong answers a message past MaxMessage, of which it reads the ID alone. A
 // notification takes no answer.
 // What cannot be read as one message, a batch included, gets one answer with a
-// null ID, and so does a message whose ID is long itself.
-func refuseLong(line []byte) []byte {
+// null ID, and so does a message whose ID is long itself or in use.
+func (r *lineReader) refuseLong(line []byte) []byte {
 	problem := fmt.Sprintf("A message holds at most %d bytes, and this one has %d", MaxMessage, len(line))
 	if canon.CheckJSON(line) != nil { // which also bounds how deep it nests
 		return refuse(nil, problem)
@@ -332,7 +359,7 @@ func refuseLong(line []byte) []byte {
 		return nil
 	}
 	id := request.ID.Raw()
-	if text, ok := id.(string); ok && len(text) > maxEchoedID {
+	if text, ok := id.(string); ok && len(text) > maxEchoedID || r.ids.waits(id) {
 		id = nil
 	}
 	return refuse(id, problem)
@@ -380,26 +407,24 @@ func (q refusals) flush() {
 // pipe nobody reads never returns, so stop gives up on it.
 type lineWriter struct {
 	out     io.Writer
-	open    *openBatches
 	turn    chan struct{} // holds a token while a line is written
 	stopped chan struct{}
 }
 
-func newLineWriter(out io.Writer, open *openBatches) *lineWriter {
-	return &lineWriter{out: out, open: open, turn: make(chan struct{}, 1), stopped: make(chan struct{})}
+func newLineWriter(out io.Writer) *lineWriter {
+	return &lineWriter{out: out, turn: make(chan struct{}, 1), stopped: make(chan struct{})}
 }
 
-func (w *lineWriter) Write(p []byte) (int, error) {
+func (w *lineWriter) Write(p []byte) (int, error) { return w.write(p, func() {}) }
+
+// write runs first once it is this line's turn.
+func (w *lineWriter) write(p []byte, first func()) (int, error) {
 	select {
 	case w.turn <- struct{}{}:
 	case <-w.stopped:
 		return 0, context.Canceled
 	}
-	// The client may send the next batch once it has the answer to this one, so
-	// the room is made before the answer goes out.
-	if bytes.HasPrefix(p, []byte("[")) {
-		w.open.answered()
-	}
+	first()
 	var n int
 	var err error
 	done := make(chan struct{})
@@ -421,3 +446,44 @@ func (w *lineWriter) stop() { close(w.stopped) }
 
 // Close leaves the stream to its owner.
 func (w *lineWriter) Close() error { return nil }
+
+// answerWriter is where the SDK writes. The client may use an ID again once it has the
+// answer, so the IDs of an answer are free just before its bytes go out.
+type answerWriter struct {
+	*lineWriter
+	ids  *waitingIDs
+	busy chan struct{} // holds a token while the SDK writes
+	next *answer       // the one its next line carries
+}
+
+func newAnswerWriter(lines *lineWriter, ids *waitingIDs) *answerWriter {
+	return &answerWriter{lineWriter: lines, ids: ids, busy: make(chan struct{}, 1)}
+}
+
+func (w *answerWriter) Write(p []byte) (int, error) {
+	return w.write(p, func() {
+		if w.next != nil {
+			w.ids.release(w.next)
+		}
+	})
+}
+
+// send has the SDK write a response. Of a batch the SDK writes the last alone, and then
+// the whole of it.
+func (w *answerWriter) send(ctx context.Context, id jsonrpc.ID, write func() error) error {
+	select {
+	case w.busy <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-w.busy }()
+	w.next = w.ids.result(id)
+	return write()
+}
+
+// drop frees the ID of a request that gets no answer.
+func (w *answerWriter) drop(id jsonrpc.ID) {
+	if a := w.ids.result(id); a != nil {
+		w.ids.release(a)
+	}
+}

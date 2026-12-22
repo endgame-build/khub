@@ -751,7 +751,7 @@ is longer than 1,024 bytes, and a notification that long is dropped. A message p
 A request is refused with the same error when it nests more than 500 levels deep, gives
 a key twice outside the tool's arguments, is no JSON-RPC 2.0 message, or has the ID of
 another that waits for its answer. The error has a null ID when the request's own cannot
-be read or is in use. A line that is not JSON ends the session, and the server exits 2.
+be read or is in use.
 
 **Protocol versions.** 2026-07-28 and the `initialize` versions back to
 2024-11-05. A version before 2026-07-28 carries objects alone, so there a command
@@ -769,7 +769,7 @@ that version asks. A cancelled call stops, along with the git it started, and so
 every call when the server gets SIGINT, SIGTERM or SIGHUP. The server then exits, even
 when the client no longer reads. The server opens no socket. It refuses when stdin is
 a terminal, and outside a workspace, with the reason on stderr and exit 2; stdout
-carries protocol messages alone. Input that is not JSON-RPC, or a message that does not end
+carries protocol messages alone. A line that is not JSON, as when a message does not end
 on its line, ends it the same way.
 
 ## Shell completion
