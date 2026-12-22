@@ -141,6 +141,9 @@ var positionalValues = map[string][]func() ([]string, cobra.ShellCompDirective){
 			return completionShells, cobra.ShellCompDirectiveNoFileComp
 		},
 	},
+	"khub schema conform": {
+		func() ([]string, cobra.ShellCompDirective) { return nil, cobra.ShellCompDirectiveDefault },
+	},
 }
 
 // wireCompletions gives every visible command a positional completer and

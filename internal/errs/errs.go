@@ -393,23 +393,31 @@ func InvalidSlug(source string) *Located {
 // NoSlugSource is a type with neither `name` nor `title` set and no --id: there
 // is nothing to mint from. The type-name fallback went with the ordinal —
 // without one it would mint a single id per type.
-func NoSlugSource(type_ string) *Located {
+func NoSlugSource(type_ string, naming Naming) *Located {
+	advice := "pass --name or --title, or name it with --id <slug>"
+	if naming == Extracted {
+		advice = "give the entry a name or a title"
+	}
 	return &Located{
-		Code: "no_slug_source",
-		Message: fmt.Sprintf("Type '%s' has no name or title to mint an id from; "+
-			"pass --name or --title, or name it with --id <slug>", type_),
-		Type: type_,
+		Code:    "no_slug_source",
+		Message: fmt.Sprintf("Type '%s' has no name or title to mint an id from; %s", type_, advice),
+		Type:    type_,
 	}
 }
 
 // IDPrefixUndecided is a by-value id_prefix whose deciding attribute is unset
 // at mint. Capture is never blocked, but an id has to come from something, and
 // the bare `NNN-slug` that used to stand in for the missing prefix is gone.
-func IDPrefixUndecided(type_, by string, members []string) *Located {
+func IDPrefixUndecided(type_, by string, members []string, naming Naming) *Located {
+	values := strings.Join(members, "|")
+	message := fmt.Sprintf("Type '%s' needs --%s <%s> to mint an id; "+
+		"pass it, or name the entity with --id <slug>", type_, by, values)
+	if naming == Extracted {
+		message = fmt.Sprintf("Type '%s' needs the field '%s' (%s) to mint an id", type_, by, values)
+	}
 	return &Located{
-		Code: "id_prefix_undecided",
-		Message: fmt.Sprintf("Type '%s' needs --%s <%s> to mint an id; "+
-			"pass it, or name the entity with --id <slug>", type_, by, strings.Join(members, "|")),
+		Code:     "id_prefix_undecided",
+		Message:  message,
 		Type:     type_,
 		Relation: by,
 		Field:    by,
@@ -1040,6 +1048,7 @@ const (
 	NamedByID Naming = iota // an explicit --id
 	Minted                  // minted from the name or title
 	Imported                // an imported concept's file stem
+	Extracted               // minted for an entry of an extraction envelope
 )
 
 // advice is the corrective step a slug refusal names.
@@ -1049,6 +1058,8 @@ func (n Naming) advice() string {
 		return "pass --id <slug> to name this one differently"
 	case Imported:
 		return "rename the concept's file in the bundle, or remove the existing entity"
+	case Extracted:
+		return "give the entry another name or title"
 	default:
 		return "choose another --id"
 	}

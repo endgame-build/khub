@@ -176,6 +176,10 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 	isDraft := rtype.IsDraft(meta)
 
 	explicit := opts.ID != ""
+	naming := errs.NamedByID
+	if !explicit {
+		naming = errs.Minted
+	}
 	slug := typeName // a singleton's slug IS its type name
 	if rtype.Storage.Layout == schema.LayoutSingleton {
 		// An --id saying otherwise is a mistake.
@@ -189,13 +193,9 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 		// mints the same slug twice: placeNew's index pre-check names the
 		// refusal cheaply, and the exclusive create is the real gate against a
 		// concurrent add. Neither an explicit nor a minted slug is ever suffixed.
-		if slug, err = chooseSlug(rtype, meta, opts.ID); err != nil {
+		if slug, err = chooseSlug(rtype, meta, opts.ID, naming); err != nil {
 			return nil, err
 		}
-	}
-	naming := errs.NamedByID
-	if !explicit {
-		naming = errs.Minted
 	}
 	path, err := placeNew(root, resolved, idx, rtype, slug, meta, naming)
 	if err != nil {
