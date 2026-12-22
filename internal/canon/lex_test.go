@@ -60,6 +60,29 @@ func TestLexRepairsPlainScalars(t *testing.T) {
 	}
 }
 
+// An escape in a double-quoted scalar keeps its own character, whichever one
+// stands in for `<` while goccy lexes.
+func TestLexKeepsAnEscapedMask(t *testing.T) {
+	for escaped, want := range map[string]string{
+		`\uFFFE<`:                   "\ufffe<",
+		`\uFFFE`:                    "\ufffe",
+		`<\U0000fffe<\uffff<<`:      "<\ufffe<\uffff<<",
+		`\uFFFE\uFFFF\ud800\udc00<`: "\ufffe\uffff\U00010000<",
+		`\uFFFE\\<`:                 "\ufffe\\<",
+		`\u003<`:                    "<", // malformed, read as goccy reads it
+	} {
+		doc := "k<<: x\nv: \"" + escaped + "\"\n"
+		m, _, err := LoadDocMap(doc, Mode12)
+		if err != nil {
+			t.Errorf("%q: %v", doc, err)
+			continue
+		}
+		if v, _ := m.Get("v"); v != want {
+			t.Errorf("%q: v = %+q, want %+q", doc, v, want)
+		}
+	}
+}
+
 // What the emitter writes for a key that ends in `<<` reads back.
 func TestKeyEndingInMergeIndicatorRoundTrips(t *testing.T) {
 	for _, key := range []string{"note<<", "<<", "a <<", "a\t<<"} {

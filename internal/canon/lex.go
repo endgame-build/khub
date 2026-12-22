@@ -9,9 +9,9 @@ import (
 	"github.com/goccy/go-yaml/token"
 )
 
-// maskedLT stands for `<` while goccy lexes. No document holds it: the loader
-// refuses the character.
-const maskedLT = "\ufffe"
+// firstMask is the first rune tried as the stand-in for `<`. A document rarely
+// holds it, because the loader refuses the raw character.
+const firstMask = '\ufffe'
 
 // lexYAML is goccy's lexer with two misreadings of a plain scalar repaired.
 // The origins are the source's own, so reconcat rebuilds the same bytes.
@@ -23,15 +23,17 @@ const maskedLT = "\ufffe"
 //   - Tabs inside a plain scalar are content (YAML 1.2, s-white). goccy
 //     drops some or all of them, and `b<tab>c` reads as `bc`.
 func lexYAML(text string) token.Tokens {
-	masked := strings.Contains(text, "<<") && !strings.Contains(text, maskedLT)
-	if masked {
-		text = strings.ReplaceAll(text, "<", maskedLT)
+	var toks token.Tokens
+	mask := ""
+	if strings.Contains(text, "<<") {
+		toks, mask = lexMasked(text)
+	} else {
+		toks = lexer.Tokenize(text)
 	}
-	toks := lexer.Tokenize(text)
 	for i, tk := range toks {
-		if masked {
-			tk.Origin = strings.ReplaceAll(tk.Origin, maskedLT, "<")
-			tk.Value = strings.ReplaceAll(tk.Value, maskedLT, "<")
+		if mask != "" {
+			tk.Origin = strings.ReplaceAll(tk.Origin, mask, "<")
+			tk.Value = strings.ReplaceAll(tk.Value, mask, "<")
 			if tk.Type == token.StringType && tk.Value == "<<" && isKeyOnItsLine(toks, i) {
 				retype(tk, token.MergeKey(tk.Origin, tk.Position))
 				continue
@@ -49,6 +51,46 @@ func lexYAML(text string) token.Tokens {
 		}
 	}
 	return toks
+}
+
+// lexMasked is goccy's lexer over text with every `<` spelled as mask, a rune
+// the document holds neither as written nor as an escape. goccy's Origin leaves
+// an escape's digits out, so a double-quoted value holding more masks than its
+// Origin spells the rune itself. The first pass decodes every escape there is,
+// so the second one's mask is free.
+func lexMasked(text string) (toks token.Tokens, mask string) {
+	held := map[rune]bool{}
+	hold := func(s string) {
+		for _, r := range s {
+			if r >= firstMask {
+				held[r] = true
+			}
+		}
+	}
+	hold(text)
+	for range 2 {
+		r := firstMask
+		for held[r] {
+			r++
+		}
+		mask = string(r)
+		toks = lexer.Tokenize(strings.ReplaceAll(text, "<", mask))
+		free := true
+		for _, tk := range toks {
+			if tk.Type == token.DoubleQuoteType && strings.Count(tk.Value, mask) > strings.Count(tk.Origin, mask) {
+				free = false
+			}
+		}
+		if free {
+			break
+		}
+		for _, tk := range toks {
+			if tk.Type == token.DoubleQuoteType {
+				hold(tk.Value)
+			}
+		}
+	}
+	return toks, mask
 }
 
 // isKeyOnItsLine reports whether a `:` follows toks[i] on the same line.
