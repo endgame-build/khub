@@ -1,6 +1,10 @@
 package canon
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/endgame-build/khub/internal/omap"
+)
 
 // A plain scalar goccy misreads loads as YAML 1.2 reads it, in both modes, and
 // an edit beside it leaves its bytes alone.
@@ -54,5 +58,52 @@ func TestKeyEndingInMergeIndicatorRoundTrips(t *testing.T) {
 		if err != nil || !equalValue(back, oneKey(key, "x")) {
 			t.Errorf("%q written as %q read back as %v, %v", key, out, back, err)
 		}
+	}
+}
+
+// An edit, a rename, a delete and a token edit of a repaired key touch that
+// key alone, whatever tab or multibyte prefix shifted its position.
+func TestSpliceOpsOnRepairedKeys(t *testing.T) {
+	const head, tail = "# head\nfirst:  'x'   # keep\n", "last: [ 1,2 ]  # tail\n"
+	for _, key := range []string{"a<<", "é <<", "日本 <<", "a\t<<", "é\t日\t<<", "a\tb"} {
+		pair := key + ": one  # note\n"
+		src := head + pair + tail
+		read := func() *omap.Map {
+			m, _, err := LoadDocMap(src, Mode12)
+			if err != nil {
+				t.Fatalf("%q: %v", key, err)
+			}
+			return m
+		}
+		check := func(op, got string, err error, want string) {
+			t.Helper()
+			if err != nil || got != want {
+				t.Errorf("%s %q: err %v\n got %q\nwant %q", op, key, err, got, want)
+			}
+		}
+		edited := read()
+		edited.Set(key, "two")
+		out, err := SpliceMapping([]byte(src), edited, Mode12)
+		check("edit", string(out), err, head+key+": two  # note\n"+tail)
+
+		out, err = SpliceMapping([]byte(src), renamedKey(read(), key, "plain"), Mode12, Rename{Path: []string{key}, To: "plain"})
+		check("rename", string(out), err, head+"plain: one  # note\n"+tail)
+
+		out, err = SpliceMapping([]byte(src), withoutKey(read(), key), Mode12)
+		check("delete", string(out), err, head+tail)
+
+		text, err := EditTokens(src, []TokenEdit{{Path: []string{key}, Old: "one", New: "two", Want: "two"}})
+		check("token edit of the value", text, err, head+key+": two  # note\n"+tail)
+
+		text, err = EditTokens(src, []TokenEdit{{Path: []string{key}, Key: true, Old: key, New: "plain", Want: "plain"}})
+		check("token edit of the key", text, err, head+"plain: one  # note\n"+tail)
+
+		// Nested, where the key's column decides the block it belongs to.
+		src = "row:\n  " + pair + "  k: 1\n" + tail
+		nested := read()
+		row, _ := nested.Get("row")
+		row.(*omap.Map).Set(key, "two")
+		out, err = SpliceMapping([]byte(src), nested, Mode12)
+		check("nested edit", string(out), err, "row:\n  "+key+": two  # note\n  k: 1\n"+tail)
 	}
 }
