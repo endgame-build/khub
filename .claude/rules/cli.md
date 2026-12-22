@@ -86,8 +86,8 @@ stays the surface for an agent that has one, and costs less context.
   refuses it in a call. Flag values go as `--name=value`
   and positionals after `--`, so no value can become an option.
 - **It is bounded.** `mcpserve.MaxMessage` caps the bytes of one message, and
-  `lineReader` checks it before anything parses the line, so no argument needs a
-  limit of its own. It hands the SDK whole lines alone, because the SDK reads a
+  `lineReader` checks it before anything acts on the line, so no argument needs a
+  limit of its own. Of a longer line it reads the ID alone, for the refusal. It hands the SDK whole lines alone, because the SDK reads a
   value across lines and so past the check. `maxWaiting` caps the requests read
   and not yet answered. Past it a request is refused and the server reads on,
   since the next line may be the cancellation that makes room. For the same reason

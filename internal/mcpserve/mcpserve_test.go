@@ -387,13 +387,36 @@ func TestLongMessageIsRefused(t *testing.T) {
 	}
 }
 
-// A message may be longer than one read, and the last may lack its newline.
+// A message may be longer than one read, and the last may lack its newline. The
+// SDK gets each with nothing but a newline after it, and no blank line.
 func TestLineReaderPassesMessagesWhole(t *testing.T) {
-	text := strings.Repeat("x", 100_000)
-	in := `{"a":"` + text + `"}` + "\n\n" + `{"b":1}`
+	long := `{"a":"` + strings.Repeat("x", 100_000) + `"}`
+	in := long + " \t\r\n \n\n" + ` {"b":1}`
 	got, err := io.ReadAll(&lineReader{in: bufio.NewReader(strings.NewReader(in))})
-	if err != nil || string(got) != in {
-		t.Errorf("read %d bytes, want %d: %v", len(got), len(in), err)
+	if want := long + "\n" + `{"b":1}` + "\n"; err != nil || string(got) != want {
+		t.Errorf("read %d bytes, want %d: %v", len(got), len(want), err)
+	}
+}
+
+// White space after a message is part of no message.
+func TestWhiteSpaceAfterAMessageKeepsTheSession(t *testing.T) {
+	answers, err := serve(t, testServer(none), call(7, "ping", modernMeta)+" ", call(8, "ping", modernMeta)+"\t\r", call(9, "ping", modernMeta))
+	if err != nil || len(answers) != 3 {
+		t.Errorf("%d answers: %v", len(answers), err)
+	}
+}
+
+// A long message may nest as deep as it has room to.
+func TestLongNestedMessageIsRefused(t *testing.T) {
+	const levels = 7_000_000
+	deep := strings.Repeat("[", levels) + strings.Repeat("]", levels)
+	for name, line := range map[string]string{
+		"params": `{"jsonrpc":"2.0","id":1,"method":"x","params":` + deep + `}`,
+		"id":     `{"jsonrpc":"2.0","method":"x","id":` + deep + `}`,
+	} {
+		if got := string(refuseLong([]byte(line))); !strings.Contains(got, "-32600") || len(got) > 1000 {
+			t.Errorf("%s: %.200s", name, got)
+		}
 	}
 }
 

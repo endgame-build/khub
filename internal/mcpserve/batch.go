@@ -32,7 +32,7 @@ const maxBatchCalls = 16
 const MaxMessage = 128 << 10
 
 // lineReader hands the SDK one line at a time. It refuses a message past
-// MaxMessage before anything parses it, and a batch the session's version does
+// MaxMessage before anything acts on it, and a batch the session's version does
 // not have. The SDK would end the connection on such a batch, or run it and leave
 // a call unanswered. Each line it hands over is one whole JSON value, since the
 // SDK would read a value across lines and so past both checks.
@@ -61,8 +61,12 @@ func (r *lineReader) Read(p []byte) (int, error) {
 			if refusal, err = r.judge(r.rest); err != nil {
 				r.err = err
 			}
+			// The SDK takes nothing but the end of the line after a value.
+			r.rest = bytes.TrimSpace(r.rest)
 			if refusal != nil || err != nil {
 				r.rest = nil
+			} else if len(r.rest) > 0 {
+				r.rest = append(r.rest, '\n')
 			}
 		}
 		if refusal != nil {
@@ -198,11 +202,15 @@ func versionIn(params any) string {
 // maxEchoedID caps the ID a refusal of a long message repeats.
 const maxEchoedID = 1 << 10
 
-// refuseLong answers a message past MaxMessage. A notification takes no answer.
+// refuseLong answers a message past MaxMessage, of which it reads the ID alone. A
+// notification takes no answer.
 // What cannot be read as one message, a batch included, gets one answer with a
 // null ID, and so does a message whose ID is long itself.
 func refuseLong(line []byte) []byte {
 	problem := fmt.Sprintf("A message holds at most %d bytes, and this one has %d", MaxMessage, len(line))
+	if canon.CheckJSON(line) != nil { // which also bounds how deep it nests
+		return refuse(nil, problem)
+	}
 	msg, err := jsonrpc.DecodeMessage(line)
 	if err != nil {
 		return refuse(nil, problem)
