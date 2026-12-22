@@ -62,7 +62,7 @@ func untagDates(v any) any {
 func decode(data []byte, strict bool) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	v, err := decodeValue(dec, strict)
+	v, err := decodeValue(dec, strict, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -78,17 +78,20 @@ func decode(data []byte, strict bool) (any, error) {
 // the formats.py object_pairs_hook contract.
 func DecodeOrderedJSONStrict(data []byte) (any, error) { return decode(data, true) }
 
-func decodeValue(dec *json.Decoder, strict bool) (any, error) {
+func decodeValue(dec *json.Decoder, strict bool, depth int) (any, error) {
 	tok, err := dec.Token()
 	if err != nil {
 		return nil, err
 	}
-	return decodeFrom(dec, tok, strict)
+	return decodeFrom(dec, tok, strict, depth)
 }
 
-func decodeFrom(dec *json.Decoder, tok json.Token, strict bool) (any, error) {
+func decodeFrom(dec *json.Decoder, tok json.Token, strict bool, depth int) (any, error) {
 	switch t := tok.(type) {
 	case json.Delim:
+		if depth >= MaxJSONDepth {
+			return nil, fmt.Errorf("nested more than %d levels deep", MaxJSONDepth)
+		}
 		switch t {
 		case '{':
 			m := omap.New()
@@ -106,7 +109,7 @@ func decodeFrom(dec *json.Decoder, tok json.Token, strict bool) (any, error) {
 						return nil, fmt.Errorf("duplicate key '%s'", key)
 					}
 				}
-				val, err := decodeValue(dec, strict)
+				val, err := decodeValue(dec, strict, depth+1)
 				if err != nil {
 					return nil, err
 				}
@@ -119,7 +122,7 @@ func decodeFrom(dec *json.Decoder, tok json.Token, strict bool) (any, error) {
 		case '[':
 			items := []any{}
 			for dec.More() {
-				v, err := decodeValue(dec, strict)
+				v, err := decodeValue(dec, strict, depth+1)
 				if err != nil {
 					return nil, err
 				}

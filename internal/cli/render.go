@@ -41,14 +41,9 @@ func WantJSON(fmt_ string) bool { return fmt_ == "json" || !IsTTY() }
 // Emit prints one JSON document (json format or non-TTY) or runs the human view.
 func Emit(data any, fmt_ string, human func()) error {
 	if WantJSON(fmt_) {
-		doc, err := canon.EncodeCLI(data)
-		if err != nil {
-			return err
-		}
 		// The write error matters: EPIPE must reach Guard so `khub schema | head`
 		// stays a non-error, exactly as _render.py re-raises BrokenPipeError.
-		_, werr := fmt.Fprintln(os.Stdout, doc)
-		return werr
+		return canon.WriteCLI(os.Stdout, data)
 	}
 	human()
 	return nil

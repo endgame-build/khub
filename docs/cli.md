@@ -95,7 +95,7 @@ Schema storage paths must be workspace-relative, normalized, outside `.khub`, an
 - `link <id> <pred> <target>` when the edge already exists prints `Edge already present` (exit 0).
 - `unlink <id> <pred> <target>` when there is no such edge prints `No edge <pred> -> <target> on <slug>` (exit 0).
 
-A single malformed entity file (a broken frontmatter fence, unparseable YAML) no longer crashes the read commands. `validate` reports it as an error and `check` reports it as a `malformed` entry (text and JSON), and the rest of the workspace still resolves.
+A single malformed entity file (a broken frontmatter fence, unparseable YAML, JSON nested more than 10,000 levels deep) does not stop the read commands. `validate` reports it as an error and `check` reports it as a `malformed` entry (text and JSON), and the rest of the workspace still resolves.
 
 ### Write warnings (per session)
 
