@@ -534,6 +534,29 @@ func TestMcpNamesItsRequiredArguments(t *testing.T) {
 	}
 }
 
+// Arguments that are no object, or that give one key twice, refuse in the
+// envelope every other bad argument gets.
+func TestMcpRefusesArgumentsThatAreNoObject(t *testing.T) {
+	tool := mcpTools(newRoot())[0]
+	for raw, want := range map[string]string{
+		"": "", "null": "", "{}": "",
+		"[1]":           "Argument 'arguments' of " + tool.name + " takes an object",
+		`{"a":1,"a":2}`: "Argument 'arguments' of " + tool.name + " does not parse: duplicate key 'a'",
+	} {
+		_, refused := tool.arguments([]byte(raw))
+		got := ""
+		if refused != nil {
+			got = refused.Message
+			if refused.Code != "invalid_argument" {
+				t.Errorf("%s refuses as %s", raw, refused.Code)
+			}
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}
+
 // khub_retrieve's description says that it takes either text or id.
 func TestMcpRetrieveTakesTextOrID(t *testing.T) {
 	self, err := os.Executable()

@@ -6,7 +6,6 @@ package mcpserve
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -47,8 +46,8 @@ type Server struct {
 	// change between calls.
 	Tools func() []Tool
 
-	// Call runs one tool. args is nil when the client sent none.
-	Call func(ctx context.Context, tool string, args *omap.Map) Result
+	// Call runs one tool. args is the client's JSON, empty when it sent none.
+	Call func(ctx context.Context, tool string, args []byte) Result
 }
 
 // Serve answers requests from in on out until in ends, then returns nil once
@@ -66,7 +65,7 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			},
 		})
 	for _, t := range s.Tools() {
-		server.AddTool(definition(t), s.handler(t.Name))
+		server.AddTool(definition(t), s.handler(ctx, t.Name))
 	}
 	// The first one is outermost: it trims the list the second refreshed.
 	server.AddReceivingMiddleware(objectsOnlyBefore(anyOutputSince), s.refreshList)
@@ -88,29 +87,15 @@ func definition(t Tool) *mcp.Tool {
 	}
 }
 
-func (s Server) handler(name string) mcp.ToolHandler {
+// handler runs one tool. The SDK ends a request's context when the client
+// cancels it, and until ends it when the server stops.
+func (s Server) handler(until context.Context, name string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args, err := arguments(req.Params.Arguments)
-		if err != nil {
-			return toolResult(Result{Notes: []string{err.Error()}, Failed: true}), nil
-		}
-		return toolResult(s.Call(ctx, name, args)), nil
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(until, cancel)()
+		return toolResult(s.Call(ctx, name, req.Params.Arguments)), nil
 	}
-}
-
-func arguments(raw []byte) (*omap.Map, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	v, err := canon.DecodeOrderedJSONStrict(raw)
-	if err != nil {
-		return nil, fmt.Errorf("The arguments do not parse: %w", err)
-	}
-	args, ok := v.(*omap.Map)
-	if !ok && v != nil {
-		return nil, errors.New("The arguments are not a JSON object")
-	}
-	return args, nil
 }
 
 // toolResult carries the document twice: as structured content, and as text

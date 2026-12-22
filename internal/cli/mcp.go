@@ -22,7 +22,6 @@ import (
 	"github.com/endgame-build/khub/internal/gitlog"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/mcpserve"
-	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/version"
 )
 
@@ -83,7 +82,7 @@ func mcpRun(root *cobra.Command) error {
 			}
 			return described
 		},
-		Call: func(ctx context.Context, name string, args *omap.Map) mcpserve.Result {
+		Call: func(ctx context.Context, name string, args []byte) mcpserve.Result {
 			return byName[name].call(ctx, exe, ws, args)
 		},
 	}.Serve(ctx, os.Stdin, os.Stdout)
@@ -95,7 +94,11 @@ func mcpRun(root *cobra.Command) error {
 
 // call runs the tool's command in the workspace root and maps its exit code:
 // 0 and 1 are answers, since a failed gate is data, and 2 is a refusal.
-func (t mcpTool) call(ctx context.Context, exe, ws string, args *omap.Map) mcpserve.Result {
+func (t mcpTool) call(ctx context.Context, exe, ws string, raw []byte) mcpserve.Result {
+	args, refused := t.arguments(raw)
+	if refused != nil {
+		return mcpRefusal(refused)
+	}
 	argv, refused := t.argv(args)
 	if refused != nil {
 		return mcpRefusal(refused)

@@ -217,6 +217,22 @@ func mcpFieldNames(resolved *schema.ResolvedSchema) []string {
 	return names
 }
 
+// arguments reads the object a client sent, or none.
+func (t mcpTool) arguments(raw []byte) (*omap.Map, *errs.Located) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	v, err := canon.DecodeOrderedJSONStrict(raw)
+	if err != nil {
+		return nil, errs.InvalidArgument(t.name, "arguments", "does not parse: "+err.Error())
+	}
+	args, ok := v.(*omap.Map)
+	if !ok && v != nil {
+		return nil, errs.InvalidArgument(t.name, "arguments", "takes an object")
+	}
+	return args, nil
+}
+
 // argv turns a call's arguments into the command line that answers it. Every
 // flag is written --name=value and every positional and field filter follows a
 // bare `--`, so no value can be read as an option.

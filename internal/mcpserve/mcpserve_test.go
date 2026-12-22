@@ -35,7 +35,7 @@ func testServer(hold func(ctx context.Context)) Server {
 				{Name: "object", Input: schemaOf("object"), Output: schemaOf("object")},
 			}
 		},
-		Call: func(ctx context.Context, tool string, _ *omap.Map) Result {
+		Call: func(ctx context.Context, tool string, _ []byte) Result {
 			if tool == "object" {
 				return Result{JSON: `{"a": 1}`, Notes: []string{"note: cut"}}
 			}
@@ -220,6 +220,32 @@ func TestCancelledCallDoesNotHoldBackItsBatch(t *testing.T) {
 	}
 }
 
+// Stopping the server stops the calls it is running.
+func TestStoppingTheServerStopsItsCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started, stopped := make(chan struct{}), false
+		s := testServer(func(ctx context.Context) {
+			close(started)
+			select {
+			case <-ctx.Done():
+				stopped = true
+			case <-time.After(time.Hour):
+			}
+		})
+		in, client := io.Pipe()
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan error)
+		go func() { done <- s.Serve(ctx, in, io.Discard) }()
+		fmt.Fprintln(client, call(7, "tools/call", `"name":"list",`+modernMeta))
+		<-started
+		stop()
+		if err := <-done; err != nil || !stopped {
+			t.Errorf("the server returned %v, and its call was stopped: %v", err, stopped)
+		}
+		client.Close()
+	})
+}
+
 // A subscription is answered only when the connection ends, so the end of
 // input must not wait for it.
 func TestSubscriptionDoesNotHoldTheServerOpen(t *testing.T) {
@@ -312,19 +338,5 @@ func TestToolsListIsFresh(t *testing.T) {
 	listed := result(answers["1"])["tools"].([]any)
 	if got := listed[0].(map[string]any)["description"]; got != "read 2" {
 		t.Errorf("tools/list answered with the description %v", got)
-	}
-}
-
-func TestArgumentsMustBeAnObject(t *testing.T) {
-	answers, err := serve(t, testServer(none),
-		call(1, "tools/call", `"name":"object","arguments":[1],`+modernMeta),
-		call(2, "tools/call", `"name":"object","arguments":{"a":1,"a":2},`+modernMeta))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for id, msg := range answers {
-		if result(msg)["isError"] != true {
-			t.Errorf("call %s was not refused: %v", id, msg)
-		}
 	}
 }
