@@ -14,4 +14,6 @@ Commands:
   snapshot  Record the current resolved schema as the baseline in .khub/schema.applied.yaml.
   diff  List schema changes since the last `khub schema snapshot`.
   jsonschema  Print the JSON Schema of .khub/policy.yaml and storage.yaml, for editor validation.
+  scaffold  Emit the extraction contract: every type as an extractor fills it, and the envelope to return.
+  conform  Score an extraction envelope against the schema and the workspace; writes nothing.
 

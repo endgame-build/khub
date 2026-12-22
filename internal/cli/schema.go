@@ -95,6 +95,7 @@ func registerSchema(root *cobra.Command) {
 		"text (indented JSON on a TTY) or json (one line).")
 
 	schemaCmd.AddCommand(typesCmd, showCmd, edgesCmd, baseCmd, snapshotCmd, diffCmd, jsonschemaCmd)
+	registerExtract(schemaCmd)
 	root.AddCommand(schemaCmd)
 }
 

@@ -17,7 +17,8 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-WORK=${1:-${TMPDIR:-/tmp}/khub-benchcmp}
+# A run given no workdir takes one of its own, removed at the end.
+WORK=${1:-$(mktemp -d "${TMPDIR:-/tmp}/khub-benchcmp.XXXXXX")}
 SCALE=${BENCHCMP_SCALE:-2000}
 COUNT=${BENCHCMP_COUNT:-6}
 BENCHSTAT=golang.org/x/perf/cmd/benchstat@v0.0.0-20261009192801-be2c69fb417e
@@ -31,7 +32,8 @@ echo "base $base  head $head  scale $SCALE  count $COUNT"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 git -C "$REPO" worktree add -q --detach "$WORK/base" "$base"
-trap 'git -C "$REPO" worktree remove --force "$WORK/base" >/dev/null 2>&1 || true' EXIT
+OWN=$#
+trap 'git -C "$REPO" worktree remove --force "$WORK/base" >/dev/null 2>&1 || true; [ "$OWN" -gt 0 ] || rm -rf "$WORK"' EXIT
 
 (cd "$WORK/base" && go build -o "$WORK/khub-base" ./cmd/khub)
 # The benchmarks are HEAD's on both sides, so only the packages under them

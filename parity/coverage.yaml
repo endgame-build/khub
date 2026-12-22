@@ -249,6 +249,14 @@ commands:
 - name: 'schema jsonschema'
   params:
   - '--format'
+- name: 'schema scaffold'
+  params:
+  - '--type'
+  - '--format'
+- name: 'schema conform'
+  params:
+  - 'arg:file'
+  - '--format'
 - name: 'completion'
   params:
   - 'arg:shell'
@@ -286,6 +294,7 @@ error_codes:
 - import_type_map_invalid
 - inbound_edge_refusal
 - internal_path_error
+- invalid_envelope
 - invalid_query_name
 - invalid_reply
 - invalid_saved_query
