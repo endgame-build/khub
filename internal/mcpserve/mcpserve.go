@@ -4,9 +4,11 @@
 package mcpserve
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"reflect"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -70,7 +72,11 @@ func (s Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	// The first one is outermost: it trims the list the second refreshed.
 	server.AddReceivingMiddleware(objectsOnlyBefore(anyOutputSince), s.refreshList)
 
-	err := server.Run(ctx, drainTransport{&mcp.IOTransport{Reader: io.NopCloser(in), Writer: nopCloser{out}}})
+	lines := &lineWriter{out: out}
+	err := server.Run(ctx, drainTransport{&mcp.IOTransport{
+		Reader: io.NopCloser(&lineReader{in: bufio.NewReader(in), out: lines}),
+		Writer: lines,
+	}})
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}
@@ -140,6 +146,9 @@ func (s Server) refreshList(next mcp.MethodHandler) mcp.MethodHandler {
 // objectsOnlyBefore keeps a client on an older protocol version working: it
 // drops an output schema and a structured result that version cannot carry.
 // The text block holds the same document, so nothing is lost.
+//
+// A request is on the newer version only when it says so itself. A session that
+// `initialize` opened is on an older one, whatever version the client asked for.
 func objectsOnlyBefore(version string) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -149,7 +158,7 @@ func objectsOnlyBefore(version string) mcp.Middleware {
 			}
 			switch r := res.(type) {
 			case *mcp.ListToolsResult:
-				if p, ok := req.(*mcp.ListToolsRequest); ok && p.ProtocolVersion() < version {
+				if statedVersion(req) < version {
 					for i, t := range r.Tools {
 						if raw, ok := t.OutputSchema.(rawJSON); ok && !raw.describesObject() {
 							older := *t
@@ -159,7 +168,7 @@ func objectsOnlyBefore(version string) mcp.Middleware {
 					}
 				}
 			case *mcp.CallToolResult:
-				if p, ok := req.(*mcp.CallToolRequest); ok && p.ProtocolVersion() < version {
+				if statedVersion(req) < version {
 					if raw, ok := r.StructuredContent.(rawJSON); ok && raw[0] != '{' {
 						r.StructuredContent = nil
 					}
@@ -168,6 +177,16 @@ func objectsOnlyBefore(version string) mcp.Middleware {
 			return res, nil
 		}
 	}
+}
+
+// statedVersion is the protocol version a request names for itself, or "".
+func statedVersion(req mcp.Request) string {
+	params := req.GetParams()
+	if params == nil || reflect.ValueOf(params).IsNil() {
+		return ""
+	}
+	version, _ := params.GetMeta()[mcp.MetaKeyProtocolVersion].(string)
+	return version
 }
 
 // rawJSON is a document already encoded by internal/canon, which the SDK's
@@ -194,7 +213,3 @@ func mustEncode(schema *omap.Map) rawJSON {
 	}
 	return rawJSON(doc)
 }
-
-type nopCloser struct{ io.Writer }
-
-func (nopCloser) Close() error { return nil }

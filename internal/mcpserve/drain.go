@@ -42,8 +42,9 @@ type drainConn struct {
 	writing int // answers taken off pending and not yet written
 	dropped map[jsonrpc.ID]bool
 
-	// initialized marks a session on a version before 2026-07-28. Its calls may
-	// come in a batch, which is answered as a whole, so each one is answered.
+	// initialized marks a session on a version before 2026-07-28. On the oldest
+	// its calls may come in a batch, which is answered as a whole, so each one is
+	// answered.
 	initialized bool
 }
 

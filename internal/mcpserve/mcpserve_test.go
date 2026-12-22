@@ -220,6 +220,58 @@ func TestCancelledCallDoesNotHoldBackItsBatch(t *testing.T) {
 	}
 }
 
+// A version without batches refuses one, call by call, and the session goes on.
+func TestBatchIsRefused(t *testing.T) {
+	hello := func(version string) string {
+		return call(1, "initialize", `"protocolVersion":"`+version+`","capabilities":{},"clientInfo":{"name":"t","version":"0"}`)
+	}
+	for name, c := range map[string]struct{ open, meta string }{
+		"2026-07-28":                       {"", "," + modernMeta},
+		"2025-06-18":                       {hello("2025-06-18"), ""},
+		"2025-11-25":                       {hello("2025-11-25"), ""},
+		"2026-07-28 asked by initialize":   {hello("2026-07-28"), ""},
+		"batch before any session is open": {"", ""},
+	} {
+		lines := []string{
+			"[" + call(7, "tools/call", `"name":"list"`+c.meta) + "," + call(8, "tools/call", `"name":"object"`+c.meta) + "," + cancelSeven + "]",
+			cancelSeven,
+			call(9, "tools/call", `"name":"object",`+modernMeta),
+		}
+		if c.open != "" {
+			lines = append([]string{c.open, `{"jsonrpc":"2.0","method":"notifications/initialized"}`}, lines...)
+			lines[len(lines)-1] = call(9, "tools/call", `"name":"object"`)
+		}
+		answers, err := serve(t, testServer(func(context.Context) { t.Errorf("%s: a call of the batch ran", name) }), lines...)
+		if err != nil {
+			t.Errorf("%s: the batch ended the session: %v", name, err)
+		}
+		for _, id := range []string{"7", "8"} {
+			if problem, _ := answers[id]["error"].(map[string]any); problem["code"] != -32600.0 {
+				t.Errorf("%s: call %s of the batch is answered with %v", name, id, answers[id])
+			}
+		}
+		if result(answers["9"]) == nil {
+			t.Errorf("%s: the call after the batch has no answer: %v", name, answers["9"])
+		}
+	}
+	for _, empty := range []string{"[]", " [1]", "[" + cancelSeven + "]"} {
+		answers, err := serve(t, testServer(none), empty)
+		if err != nil || answers["<nil>"]["error"] == nil {
+			t.Errorf("%s: %v, %v", empty, answers, err)
+		}
+	}
+}
+
+// A message may be longer than one read, and the last may lack its newline.
+func TestLineReaderPassesMessagesWhole(t *testing.T) {
+	text := strings.Repeat("x", 100_000)
+	in := `{"a":"` + text + `"}` + "\n\n" + `{"b":1}`
+	got, err := io.ReadAll(&lineReader{in: bufio.NewReader(strings.NewReader(in)), out: io.Discard})
+	if err != nil || string(got) != in {
+		t.Errorf("read %d bytes, want %d: %v", len(got), len(in), err)
+	}
+}
+
 // Stopping the server stops the calls it is running.
 func TestStoppingTheServerStopsItsCalls(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -273,7 +325,11 @@ func TestBadInputEndsTheServerWithAnError(t *testing.T) {
 // Versions before 2026-07-28 carry objects only. The text block still holds
 // the document.
 func TestOlderVersionsGetObjectsOnly(t *testing.T) {
-	for _, version := range []string{"2024-11-05", "2025-06-18", "2025-11-25"} {
+	for asked, version := range map[string]string{
+		"2024-11-05": "2024-11-05", "2025-06-18": "2025-06-18", "2025-11-25": "2025-11-25",
+		// initialize opens none of these, so the session is on an older version.
+		"2026-07-28": "2025-11-25", "2027-01-01": "2025-11-25",
+	} {
 		s := testServer(none)
 		in, client := io.Pipe()
 		out, server := io.Pipe()
@@ -293,9 +349,9 @@ func TestOlderVersionsGetObjectsOnly(t *testing.T) {
 			}
 			return result(msg)
 		}
-		hello := ask(call(1, "initialize", `"protocolVersion":"`+version+`","capabilities":{},"clientInfo":{"name":"t","version":"0"}`))
+		hello := ask(call(1, "initialize", `"protocolVersion":"`+asked+`","capabilities":{},"clientInfo":{"name":"t","version":"0"}`))
 		if hello["protocolVersion"] != version {
-			t.Errorf("%s was negotiated as %v", version, hello["protocolVersion"])
+			t.Errorf("%s was negotiated as %v", asked, hello["protocolVersion"])
 		}
 		fmt.Fprintln(client, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 		described := []string{}
