@@ -4,24 +4,31 @@
 ![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
 ![Go 1.26+](https://img.shields.io/badge/go-1.26%2B-00ADD8.svg)
 
-**Schema-bound, agent-facing context management.**
+**An [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) implementation that adds an ontology, a knowledge graph and an integrity gate to plain files in git.**
 
-khub gives an AI agent typed, validated, queryable context (structured memory it can navigate and write back to) instead of unstructured documents stuffed into a context window.
+khub gives an AI agent typed, validated, queryable context (structured memory it can navigate and write back to) instead of unstructured documents stuffed into a context window. The ontology is a typed schema of entities and the legal relations between them. The knowledge graph is derived from the Markdown, YAML and JSON files on demand, and no database stores it.
+
+OKF stores knowledge as Markdown concepts with YAML frontmatter. The format is minimal by design. It has no schema registry, its links are untyped, and a reader must accept a broken link. khub's Markdown entities are OKF 0.3 concepts, and khub adds:
+
+- **An ontology of typed entities.** A schema declares each type, its attributes and which of them are required.
+- **Legal relations.** A relation is a named field, and the schema says which type it may point to.
+- **A knowledge graph.** The relations are its edges. An agent filters entities by field and relation, and walks the edges in both directions.
+- **Referential integrity on write.** khub rejects a relation whose target does not exist.
+- **The `check` gate.** `khub check` reads the whole published graph and fails on an incomplete entity or a dangling relation, among [other findings](docs/cli.md#reading-check-output).
+- **More storage formats.** Markdown with YAML frontmatter is the default. An entity can also be a `.json`/`.yaml` document or a row of a single-file collection.
+
+Any workspace projects to a conformant OKF bundle. `khub export --okf` writes one, and `khub import --okf` reads one in as drafts.
 
 ![khub: an agent captures into a schema-bound graph that lives on disk as heterogeneous git storage](docs/img/architecture.svg)
 
-One generic engine: entities live in git as Markdown with YAML frontmatter (the default), as `.json`/`.yaml` documents, or as rows of a single-file collection, per-type schema config. The khub schema is the contract: types, attributes, and legal relations, authored as an [Apache Ossie](https://github.com/apache/ossie) ontology and resolved in memory. A Go core provides schema-validated CRUD and graph queries; a generic `khub` CLI and an agent skill are thin, schema-driven surfaces over it. It ships as one static binary — no runtime to install. The graph is a projection rebuilt from workspace files on demand; no database is ever the source of truth.
-
-Built on top of the [Open Knowledge Format (OKF)](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md). khub's Markdown entities are OKF concepts; on top, khub adds a typed schema, a graph, and the serialization formats and collections OKF lacks. Any workspace projects to a conformant OKF bundle.
-
-**The schema is the operational setup.** It configures what a given hub is *for*. Canonical ontology presets, one per domain (building and maintaining a system, consulting, research, operations), are the reusable IP. Each engagement gets its own repo seeded from a preset, where agents and humans co-author entities and extend the schema as the work demands.
+One generic Go engine does the schema-validated CRUD and the graph queries. The `khub` CLI and an agent skill are thin, schema-driven surfaces over it. khub ships as one static binary with no runtime to install. The graph is a projection rebuilt from workspace files on each call; no database is ever the source of truth.
 
 ## What it does today
 
 - **Author** — `add` / `get ID...` / `edit` / `link` / `unlink` / `remove`: schema-validated writes, referential integrity hard-fails, capture never blocked, minimal-diff round-trips. One `get` returns one record; multiple IDs return an all-or-nothing array in argument order. A templated type's `add` seeds the body from its template (`--no-template` opts out).
 - **Find** — `query` (frontmatter + edge filters), `search` (BM25 full-text over titles, bodies, and fields: FTS5, built in-memory per call, never stale), `neighbors` / `impact` / `history` (graph walks), `recent` (what was touched lately, newest first, dated like `stale`).
 - **Gate** — `validate` (per-entity well-formedness, including body structure against the type's template: required section headings as an ordered subsequence; per-section rules report as `gaps`, which never gate) and `check` (graph-wide over the published subgraph — completeness, connectivity, placement, body shape; [every finding and which ones fail the gate](docs/cli.md#reading-check-output)); `stale` reads git at entity altitude, row-accurate even inside collections.
-- **Project** — `reindex` (OKF `index.md`), `export --okf` (an OKF 0.2 bundle another tool can read), `import --okf` (a bundle read in as drafts), `viz` (Cytoscape HTML), `backfill` (git-derived dates and scaffolding).
+- **Project** — `reindex` (OKF `index.md`), `export --okf` (an OKF 0.3 bundle another tool can read), `import --okf` (a bundle read in as drafts), `viz` (Cytoscape HTML), `backfill` (git-derived dates and scaffolding).
 - **Store** — per-type `layout` (file / folder / collection / singleton) × `format` (md / json / yaml; collections take json / jsonl / yaml). A singleton is one fixed file whose slug is the type name (`khub get prd`). Non-md entities carry prose in a reserved `body` field. Declaring storage: [`docs/schema.md`](docs/schema.md#storage-config-storageyaml). Every existing-workspace mutation holds one workspace-wide lock from scan through publication; atomic writes preserve existing permissions and refuse workspace storage symlinks.
 - **Scaffold** — presets are directories (`<name>/{ontology,policy,storage}.yaml` + `templates/*.yaml`); `khub init` copies them into `.khub/` and creates every missing md singleton from its template (creations only — an existing file is never touched); `khub upgrade --dry-run` preflights the complete candidate and tails without workspace artifacts. A real upgrade publishes schema, templates and scaffolds transactionally, preserves edited files as `<name>.bak`, writes the version last, then refreshes wiring and `index.md` as non-fatal tails.
 - **Wire** — `wire`: link the schema into a project's agent files. Bare `wire` updates whichever of `CLAUDE.md` / `AGENTS.md` exist; `--target claude|agents|both` creates one. `CLAUDE.md` gets `@.khub/ontology.yaml` (+ policy/storage) imports, `AGENTS.md` a schema pointer, both with the command surface — so an agent reasons in the ontology with or without the CLI.
@@ -63,15 +70,22 @@ Every read command takes `--format json` for an agent and prints a Rich table fo
 
 **Headless by design.** Every input is a flag; a missing one is a usage error, never a prompt. khub carried an interactive wizard through 0.8.0 behind a gate that switched it off for agents, pipes, and CI — dead weight on exactly the invocation khub is built for. Removed in 0.9.0, along with the `--agent` flag that disabled it.
 
-## Why not a folder of Markdown, a database, or a RAG store?
+## Why not plain OKF, a folder of Markdown, a database, or a RAG store?
 
 | Instead of… | What you give up |
 |---|---|
+| OKF without a schema | Links are untyped and no type registry exists, so a conformant bundle can hold a broken link or a concept with fields missing. khub checks both and still exports a conformant bundle. |
 | A folder of Markdown / Obsidian | No schema, no typed relations, no integrity gate: nothing rejects a broken or dangling reference, and an agent can't walk the graph. |
 | A database | Truth stops being git — no diff, no PR review, no plain-text portability — and the schema lives in migrations instead of one readable file. |
 | A vector / RAG store | Retrieval is fuzzy and lossy: no exact relations to traverse, no completeness gate, and writes don't round-trip. |
 
 khub keeps git as the source of truth, then adds a typed schema and a derived graph on top: exact reads, validated writes, and an integrity gate an agent can rely on.
+
+## Schema
+
+The khub schema is the contract: types, attributes, and legal relations, resolved in memory, with storage configured per type. The domain layer is authored as an [Apache Ossie](https://github.com/apache/ossie) ontology. How to write one: [`docs/schema.md`](docs/schema.md).
+
+**The schema is the operational setup.** It configures what a given hub is *for*. Canonical ontology presets, one per domain (building and maintaining a system, consulting, research, operations), are the reusable IP. Each engagement gets its own repo seeded from a preset, where agents and humans co-author entities and extend the schema as the work demands.
 
 ## Presets
 

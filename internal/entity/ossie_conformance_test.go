@@ -22,7 +22,7 @@ func TestOssieModelStaysValid(t *testing.T) {
 	writeFile(t, model, string(raw))
 	valid := func(step string) {
 		t.Helper()
-		doc, nonMap, err := canon.LoadDocMap(readFile(t, model), canon.Mode12)
+		doc, nonMap, err := canon.LoadDocMap(readFile(t, model))
 		if err != nil || nonMap != nil {
 			t.Fatalf("%s: the model does not load: %v", step, err)
 		}

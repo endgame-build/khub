@@ -17,8 +17,8 @@ import (
 
 // A preset that holds every legacy shape: a type whose `decision` enum holds
 // the retired type-level status values, types inheriting the base status, a
-// type that redeclares status with its own vocabulary, and collections in all
-// three formats.
+// type whose own vocabulary was renamed off status, a type that narrows status
+// to values without draft, and collections in all three formats.
 const ontology = `
 version: "0.1.0"
 ontology:
@@ -30,10 +30,14 @@ ontology:
     svc: {}
     keep:
       attributes:
-        status: { enum: [active, retired] }
+        phase: { enum: [active, retired] }
     old:
       attributes:
-        status: { enum: [proposed, active, deprecated] }
+        status: { enum: [stable, deprecated] }
+    staged:
+      attributes:
+        status: { enum: [stable, deprecated] }
+        stage: { enum: [draft, review] }
     flag:
       attributes:
         draft: { type: bool }
@@ -49,6 +53,7 @@ storage:
   svc:  { layout: file, path: svcs, format: yaml }
   keep: { layout: file, path: keeps }
   old:  { layout: file, path: olds }
+  staged: { layout: file, path: stageds }
   flag: { layout: file, path: flags }
   row:  { layout: collection, format: yaml, path: rows.yaml }
   jrow: { layout: collection, format: json, path: jrows.json }
@@ -164,8 +169,8 @@ func TestStatusMovesToItsFieldOrMapsOntoTheBaseEnum(t *testing.T) {
 	if got, want := read(t, root, "svcs/s.yaml"), "type: svc\nstatus: stable  # live\nbody: prose\n"; got != want {
 		t.Fatalf("svc\n got: %q\nwant: %q", got, want)
 	}
-	// A redeclared status keeps its own vocabulary; only the draft flag goes.
-	if got, want := read(t, root, "keeps/k.md"), "---\ntype: keep\nstatus: active\n---\n"; got != want {
+	// A vocabulary renamed off status takes its values with it.
+	if got, want := read(t, root, "keeps/k.md"), "---\ntype: keep\nphase: active\n---\n"; got != want {
 		t.Fatalf("keep\n got: %q\nwant: %q", got, want)
 	}
 	if e := entity(t, res, "svc/s"); !reflect.DeepEqual(e.Changes,
@@ -273,14 +278,13 @@ func TestDraftWinsOverARetiredStatus(t *testing.T) {
 	}
 }
 
-// A type whose status still holds a retired enum (old layer files kept by
-// --no-schema) cannot take `status: draft`: the entity stays and the conflict
-// names the full upgrade. A false flag still goes.
+// A type whose status enum lacks draft cannot take `status: draft`: the entity
+// stays and the conflict names the full upgrade. A false flag still goes.
 func TestDraftWaitsForAStatusThatAcceptsIt(t *testing.T) {
 	root := newWS(t)
 	src := "---\ntype: old\ndraft: true\n---\n"
 	write(t, root, "olds/o.md", src)
-	write(t, root, "olds/p.md", "---\ntype: old\nstatus: active\ndraft: false\n---\n")
+	write(t, root, "olds/p.md", "---\ntype: old\nstatus: stable\ndraft: false\n---\n")
 	res := run(t, root)
 	if got := read(t, root, "olds/o.md"); got != src {
 		t.Fatalf("rewritten:\n%s", got)
@@ -288,7 +292,7 @@ func TestDraftWaitsForAStatusThatAcceptsIt(t *testing.T) {
 	if len(res.Conflicts) != 1 || !strings.Contains(res.Conflicts[0].Reason, "without --no-schema") {
 		t.Fatalf("conflicts %+v", res.Conflicts)
 	}
-	if got, want := read(t, root, "olds/p.md"), "---\ntype: old\nstatus: active\n---\n"; got != want {
+	if got, want := read(t, root, "olds/p.md"), "---\ntype: old\nstatus: stable\n---\n"; got != want {
 		t.Fatalf("\n got: %q\nwant: %q", got, want)
 	}
 }
@@ -327,31 +331,160 @@ func TestUnreadableFileIsAConflict(t *testing.T) {
 	}
 }
 
-// A date-only `stale_after` (OKF 0.1), unquoted or quoted, becomes midnight
-// UTC that day; a datetime already there is left alone, and a second run
-// changes nothing.
-func TestDateOnlyStaleAfterWidensToADatetime(t *testing.T) {
+// A date-only `stale_after` is an OKF 0.3 timestamp (the start of that day in
+// UTC), so upgrade leaves it as written, unquoted or quoted.
+func TestDateOnlyStaleAfterIsLeftAlone(t *testing.T) {
 	root := newWS(t)
-	write(t, root, "notes/d.md", "---\ntype: note\nstale_after: 2026-12-31  # review by\n---\n")
-	write(t, root, "notes/q.md", "---\ntype: note\nstale_after: '2026-12-31'\n---\n")
-	write(t, root, "notes/k.md", "---\ntype: note\nstale_after: 2026-12-31T09:00:00+02:00\n---\n")
-	res := run(t, root)
-	if got, want := read(t, root, "notes/d.md"),
-		"---\ntype: note\nstale_after: 2026-12-31T00:00:00Z # review by\n---\n"; got != want {
-		t.Fatalf("\n got: %q\nwant: %q", got, want)
-	}
-	if got, want := read(t, root, "notes/q.md"),
-		"---\ntype: note\nstale_after: 2026-12-31T00:00:00Z\n---\n"; got != want {
-		t.Fatalf("\n got: %q\nwant: %q", got, want)
-	}
-	if e := entity(t, res, "note/d"); !reflect.DeepEqual(e.Changes, []migrate.Change{{Op: migrate.OpMapValue,
-		Field: "stale_after", From: canon.Date{ISO: "2026-12-31"}, To: canon.DateTime{ISO: "2026-12-31T00:00:00Z"}}}) {
-		t.Fatalf("changes %+v", e.Changes)
-	}
-	if len(res.Migrated) != 2 {
+	d := "---\ntype: note\nstale_after: 2026-12-31  # review by\n---\n"
+	q := "---\ntype: note\nstale_after: '2026-12-31'\n---\n"
+	write(t, root, "notes/d.md", d)
+	write(t, root, "notes/q.md", q)
+	if res := run(t, root); len(res.Migrated) != 0 {
 		t.Fatalf("migrated %+v", res.Migrated)
 	}
-	if again := run(t, root); len(again.Migrated) != 0 {
-		t.Fatalf("second run %+v", again.Migrated)
+	if read(t, root, "notes/d.md") != d || read(t, root, "notes/q.md") != q {
+		t.Fatal("a date-only stale_after was rewritten")
+	}
+}
+
+// Lens verdicts in `verified` move to the end of `x-khub-lenses` in their
+// order. A `verified` of verdicts alone is renamed, so its comments stay; the
+// reviews stay where they are; a second run changes nothing.
+func TestLensVerdictsMoveToTheExtensionKey(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/only.md", "---\ntype: note\nverified:   # verdicts\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: a, verdict: pass}\n---\nBody.\n")
+	write(t, root, "notes/mixed.md", "---\ntype: note\nverified:\n"+
+		"- {by: human:a, at: 2026-01-01T00:00:00Z}\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: a, verdict: pass}\n"+
+		"x-khub-lenses:\n- {by: agent/x, at: 2026-01-03T00:00:00Z, lens: b, verdict: fail}\n---\n")
+	write(t, root, "rows.yaml", "r1:\n  type: row\n  verified:\n  - {by: agent/x, lens: a}\n")
+	res := run(t, root)
+
+	if got, want := read(t, root, "notes/only.md"), "---\ntype: note\nx-khub-lenses:   # verdicts\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: a, verdict: pass}\n---\nBody.\n"; got != want {
+		t.Fatalf("only\n got: %q\nwant: %q", got, want)
+	}
+	mixed := read(t, root, "notes/mixed.md")
+	v, l := strings.Index(mixed, "verified:"), strings.Index(mixed, "x-khub-lenses:")
+	if v < 0 || l < v || strings.Contains(mixed[v:l], "lens:") || !strings.Contains(mixed[v:l], "human:a") ||
+		strings.Index(mixed, "lens: b") > strings.Index(mixed, "lens: a") {
+		t.Fatalf("mixed: reviews stay, verdicts follow the existing ones:\n%s", mixed)
+	}
+	for _, id := range []string{"note/only", "note/mixed", "row/r1"} {
+		c := entity(t, res, id).Changes
+		if len(c) != 1 || c[0].Op != migrate.OpMoveEntries || c[0].Field != "verified" || c[0].To != "x-khub-lenses" {
+			t.Fatalf("%s changes = %+v", id, c)
+		}
+	}
+	if got := read(t, root, "rows.yaml"); strings.Contains(got, "verified") || !strings.Contains(got, "x-khub-lenses") {
+		t.Fatalf("row:\n%s", got)
+	}
+	if second := run(t, root); len(second.Migrated) != 0 || len(second.Conflicts) != 0 {
+		t.Fatalf("second run: %+v", second)
+	}
+}
+
+// A lifecycle value a narrowed status enum lacks never moves: `status: draft`
+// moved to a field whose enum holds `draft` would read as stable.
+func TestALifecycleStatusNeverMoves(t *testing.T) {
+	root := newWS(t)
+	src := "---\ntype: staged\nstatus: draft\n---\n"
+	write(t, root, "stageds/s.md", src)
+	run(t, root)
+	if got := read(t, root, "stageds/s.md"); got != src {
+		t.Fatalf("rewritten:\n%s", got)
+	}
+}
+
+// A file of several YAML documents whose migration would need its first
+// document re-emitted is a conflict, left as written, and the run goes on.
+func TestSeveralDocumentsAreAConflict(t *testing.T) {
+	root := newWS(t)
+	several := "{type: svc, draft: false, title: S}\n---\nother: document\n"
+	write(t, root, "svcs/s.yaml", several)
+	write(t, root, "notes/n.md", "---\ntype: note\ndraft: true\n---\n")
+	res := run(t, root)
+	if got := read(t, root, "svcs/s.yaml"); got != several {
+		t.Fatalf("rewritten:\n%s", got)
+	}
+	if len(res.Conflicts) != 1 || res.Conflicts[0].ID != "svc/s" || !strings.HasPrefix(res.Conflicts[0].Reason, "unwritable: ") {
+		t.Fatalf("conflicts %+v", res.Conflicts)
+	}
+	entity(t, res, "note/n")
+}
+
+// What khub 0.38.0 read differently is listed and left as written, beside a
+// migration of the same file or without one, in md, yaml and a yaml
+// collection. Quoting it ends the listing.
+func TestRereadValuesAreListedAndKept(t *testing.T) {
+	root := newWS(t)
+	files := map[string]string{
+		"notes/a.md":  "---\ntype: note\narea: no\nmode: 0777\n---\n",
+		"notes/b.md":  "---\ntype: note\nstatus: draft\non: x\n---\n",
+		"notes/c.md":  "---\ntype: note\narea: 'no'\nyear: 2026\n---\n",
+		"notes/d.md":  "---\ntype: note\narea: fin\ttech\nn: 1\t2\n---\n",
+		"notes/e.md":  "---\ntype: note\nbase: &b {title: T}\nsources:\n- <<: *b\n  id: s1\n---\n",
+		"svcs/s.yaml": "type: svc\narea: no\nnote: a\tb\n",
+		"rows.yaml":   "one:\n  area: no\ntwo:\n  note: a\tb\n  under: _1\n",
+	}
+	for rel, text := range files {
+		write(t, root, rel, text)
+	}
+	write(t, root, "notes/b.md", "---\ntype: note\ndraft: yes\non: x\n---\n")
+	type changes = []migrate.Change
+	want := []migrate.Entity{
+		{ID: "note/a", Path: "notes/a.md", Changes: changes{
+			{Op: migrate.OpMapValue, Field: "area", From: false, To: "no"},
+			{Op: migrate.OpMapValue, Field: "mode", From: int64(511), To: int64(777)}}},
+		{ID: "note/b", Path: "notes/b.md", Changes: changes{
+			{Op: migrate.OpRenameKey, Field: "true", From: "true", To: "on"}}},
+		{ID: "note/d", Path: "notes/d.md", Changes: changes{
+			{Op: migrate.OpMapValue, Field: "area", From: "fintech", To: "fin\ttech"},
+			{Op: migrate.OpMapValue, Field: "n", From: int64(12), To: "1\t2"}}},
+		{ID: "note/e", Path: "notes/e.md", Changes: changes{
+			{Op: migrate.OpReorderKeys, Field: "sources[0]", From: []any{"title", "id"}, To: []any{"id", "title"}}}},
+		{ID: "svc/s", Path: "svcs/s.yaml", Changes: changes{
+			{Op: migrate.OpMapValue, Field: "note", From: "ab", To: "a\tb"}}},
+		{ID: "row/two", Path: "rows.yaml", Changes: changes{
+			{Op: migrate.OpMapValue, Field: "note", From: "ab", To: "a\tb"},
+			{Op: migrate.OpMapValue, Field: "under", From: int64(1), To: "_1"}}},
+	}
+	for range 2 { // the list stands until the files change
+		if res := run(t, root); !reflect.DeepEqual(res.Reread, want) {
+			t.Errorf("reread = %+v", res.Reread)
+		}
+	}
+	for rel, text := range files {
+		if got := read(t, root, rel); got != text {
+			t.Errorf("%s was rewritten:\n%s", rel, got)
+		}
+	}
+}
+
+// A field the migration wrote is reported there: what moved out of `sources`,
+// and what the rewrite quoted, is not listed where it was.
+func TestRereadsFollowAMigratedField(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "decisions/m.md", "---\ntype: adr\narea: no\nsources:\n- no\n- 0777\n- {id: s1, title: off}\n---\n")
+	res := run(t, root)
+	if len(entity(t, res, "adr/m").Changes) == 0 {
+		t.Fatal("nothing moved")
+	}
+	want := []migrate.Change{{Op: migrate.OpMapValue, Field: "area", From: false, To: "no"}}
+	if len(res.Reread) != 1 || !reflect.DeepEqual(res.Reread[0].Changes, want) {
+		t.Errorf("reread = %+v\nfile:\n%s", res.Reread, read(t, root, "decisions/m.md"))
+	}
+}
+
+// Two keys that now read as one name make the file unreadable, and upgrade
+// says which.
+func TestAKeyCollisionIsAConflict(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/k.md", "---\ntype: note\nm: {010: a, 10: b}\n---\n")
+	write(t, root, "notes/bad.md", "---\ntype: note\nm: [\n---\n")
+	want := []migrate.Conflict{{Path: "notes/k.md", Field: "10", Reason: "unreadable: keys 010 and 10 both read as '10'"}}
+	if res := run(t, root); !reflect.DeepEqual(res.Conflicts, want) {
+		t.Errorf("conflicts = %+v", res.Conflicts)
 	}
 }

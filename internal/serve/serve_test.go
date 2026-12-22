@@ -137,6 +137,43 @@ func TestPageCarriesCSP(t *testing.T) {
 	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Error("page missing nosniff")
 	}
+	if !strings.Contains(csp, "frame-src 'self'") {
+		t.Errorf("page CSP = %q, want frame-src 'self' for the diagram frame", csp)
+	}
+}
+
+// The diagram frame is the one document that gets a policy of its own: a
+// sandbox with no allow-same-origin (an opaque origin, cut off from the page),
+// scripts from this origin only, and no network.
+func TestDiagramFrameIsSandboxed(t *testing.T) {
+	srv := httptest.NewServer(Handler(t.TempDir(), nil))
+	defer srv.Close()
+	for _, name := range []string{"diagram.html", "diagram.js", "mermaid.min.js"} {
+		resp, err := http.Get(srv.URL + "/static/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET /static/%s = %d", name, resp.StatusCode)
+		}
+	}
+	resp, err := http.Get(srv.URL + "/static/diagram.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	csp := resp.Header.Get("Content-Security-Policy")
+	for _, want := range []string{"sandbox allow-scripts;", "default-src 'none'", "script-src 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("diagram CSP = %q, missing %q", csp, want)
+		}
+	}
+	for _, bad := range []string{"allow-same-origin", "unsafe-eval", "connect-src"} {
+		if strings.Contains(csp, bad) {
+			t.Errorf("diagram CSP = %q, must not carry %q", csp, bad)
+		}
+	}
 }
 
 // `khub serve --aspect` prints the URL with ?aspect=, and the page reads it
@@ -484,17 +521,24 @@ func TestUIScriptsAreExternal(t *testing.T) {
 	// Every <script> must carry a src. An inline script would be blocked by
 	// script-src 'self' at runtime and silently do nothing, which is a much
 	// worse way to find out than a red test.
-	body, err := uiFS.ReadFile("ui/index.html")
-	if err != nil {
-		t.Fatal(err)
+	// The framed diagram document runs under the same script policy.
+	pages, err := fs.Glob(uiFS, "ui/*.html")
+	if err != nil || len(pages) < 2 {
+		t.Fatalf("expected the page and the diagram frame, got %v (%v)", pages, err)
 	}
-	for _, tag := range strings.Split(string(body), "<script")[1:] {
-		open := strings.SplitN(tag, ">", 2)
-		if len(open) < 2 {
-			t.Fatalf("unterminated <script tag: %.40s", tag)
+	for _, page := range pages {
+		body, err := uiFS.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !strings.Contains(open[0], "src=") {
-			t.Errorf("inline <script%s> — the CSP forbids it; move it to a file under ui/", open[0])
+		for _, tag := range strings.Split(string(body), "<script")[1:] {
+			open := strings.SplitN(tag, ">", 2)
+			if len(open) < 2 {
+				t.Fatalf("%s: unterminated <script tag: %.40s", page, tag)
+			}
+			if !strings.Contains(open[0], "src=") {
+				t.Errorf("%s: inline <script%s> — the CSP forbids it; move it to a file under ui/", page, open[0])
+			}
 		}
 	}
 }

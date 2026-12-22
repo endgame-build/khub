@@ -221,7 +221,7 @@ func loadYAMLFS(fsys fs.FS, name string) (*omap.Map, error) {
 	if strings.TrimSpace(string(raw)) == "" {
 		return omap.New(), nil
 	}
-	v, err := canon.LoadDocMode(string(raw), canon.Mode12)
+	v, err := canon.LoadDoc(string(raw))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}

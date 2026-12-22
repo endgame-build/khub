@@ -213,7 +213,7 @@ type splice func(src string, have *omap.Map, key string) (spliced bool, diff str
 // opsGate runs op on every top-level key: "ok" when every splice canon made
 // was surgical, "skip" when it made none, "diff" on the first that was not.
 func opsGate(src string, op splice) (string, string, int) {
-	have, nonMap, err := canon.LoadDocMap(src, canon.Mode12)
+	have, nonMap, err := canon.LoadDocMap(src)
 	if err != nil || nonMap != nil || have == nil || have.Len() == 0 {
 		return "skip", "", 0
 	}
@@ -251,7 +251,7 @@ func copyWithout(m *omap.Map, drop, rename, to string) *omap.Map {
 // deleteCheck drops key: the output must be the input with one contiguous run
 // of whole lines removed, the first of them holding the key.
 func deleteCheck(src string, have *omap.Map, key string) (bool, string) {
-	out, err := canon.SpliceMapping([]byte(src), copyWithout(have, key, "", ""), canon.Mode12)
+	out, err := canon.SpliceMapping([]byte(src), copyWithout(have, key, "", ""))
 	if errors.Is(err, canon.ErrNoSplice) {
 		return false, ""
 	}
@@ -283,7 +283,7 @@ func renameCheck(src string, have *omap.Map, key string) (bool, string) {
 	for _, taken := have.Get(fresh); taken; _, taken = have.Get(fresh) {
 		fresh += "_"
 	}
-	out, err := canon.SpliceMapping([]byte(src), copyWithout(have, "", key, fresh), canon.Mode12,
+	out, err := canon.SpliceMapping([]byte(src), copyWithout(have, "", key, fresh),
 		canon.Rename{Path: []string{key}, To: fresh})
 	if errors.Is(err, canon.ErrNoSplice) {
 		return false, ""
@@ -319,13 +319,13 @@ func renameCheck(src string, have *omap.Map, key string) (bool, string) {
 // appendGate adds a fresh key to every nested mapping in turn: "ok" when every
 // splice canon made inserted exactly that one line, "skip" when it made none.
 func appendGate(src string) (string, string, int) {
-	have, nonMap, err := canon.LoadDocMap(src, canon.Mode12)
+	have, nonMap, err := canon.LoadDocMap(src)
 	if err != nil || nonMap != nil || have == nil {
 		return "skip", "", 0
 	}
 	n := 0
 	for _, path := range nestedMaps(have, nil) {
-		out, err := canon.SpliceMapping([]byte(src), grownAt(have, path), canon.Mode12)
+		out, err := canon.SpliceMapping([]byte(src), grownAt(have, path))
 		if errors.Is(err, canon.ErrNoSplice) {
 			continue
 		}
@@ -355,13 +355,13 @@ func appendGate(src string) (string, string, int) {
 // sequence must gain exactly one `- added_item` line; a flow list is rewritten
 // whole by design and is not counted.
 func listGate(src string) (string, string, int) {
-	have, nonMap, err := canon.LoadDocMap(src, canon.Mode12)
+	have, nonMap, err := canon.LoadDocMap(src)
 	if err != nil || nonMap != nil || have == nil {
 		return "skip", "", 0
 	}
 	n := 0
 	for _, path := range keyedLists(have, nil) {
-		out, err := canon.SpliceMapping([]byte(src), withItem(have, path), canon.Mode12)
+		out, err := canon.SpliceMapping([]byte(src), withItem(have, path))
 		if errors.Is(err, canon.ErrNoSplice) {
 			continue
 		}
@@ -496,7 +496,7 @@ func setAt(root any, path []step, v any) {
 // spliced runs canon's splice of want over src: done=false when canon
 // declines, which is policy, and err for anything else.
 func spliced(src string, want *omap.Map) (string, bool, error) {
-	out, err := canon.SpliceMapping([]byte(src), want, canon.Mode12)
+	out, err := canon.SpliceMapping([]byte(src), want)
 	if errors.Is(err, canon.ErrNoSplice) {
 		return "", false, nil
 	}
@@ -577,7 +577,7 @@ func oneLineChanged(src, got, value string) string {
 // itemEditGate is T8: every edit inside every item of every block list of
 // mappings touches only that key's lines.
 func itemEditGate(src string) (string, string, int) {
-	have, nonMap, err := canon.LoadDocMap(src, canon.Mode12)
+	have, nonMap, err := canon.LoadDocMap(src)
 	if err != nil || nonMap != nil || have == nil {
 		return "skip", "", 0
 	}
@@ -649,7 +649,7 @@ func itemEditGate(src string) (string, string, int) {
 // itemGate is T9: dropping a named item cuts exactly its lines, and a named
 // item appended is exactly one new line.
 func itemGate(src string) (string, string, int) {
-	have, nonMap, err := canon.LoadDocMap(src, canon.Mode12)
+	have, nonMap, err := canon.LoadDocMap(src)
 	if err != nil || nonMap != nil || have == nil {
 		return "skip", "", 0
 	}

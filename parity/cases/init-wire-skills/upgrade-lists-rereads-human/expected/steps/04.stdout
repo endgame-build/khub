@@ -1,0 +1,4 @@
+nothing to do — already up to date
+reads differently client/acme (clients/acme.md): industry false → no, mode 511 → 777
+reads differently client/globex (clients/globex.md): true → on
+  the files stay as written: quote a value to keep it as text, or write the old reading out to get it back

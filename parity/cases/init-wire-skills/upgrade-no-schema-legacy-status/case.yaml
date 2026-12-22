@@ -1,17 +1,26 @@
-# Under --no-schema the old layer files stay, and a 0.6.0 build-hub api still
-# declares its own `status` enum (proposed, active, deprecated), which holds no
-# `draft`. So an api's `draft: true` is not written as `status: draft`
-# (validate would then reject it): the entity stays as written and the
-# conflict names a full upgrade. A false flag is still dropped, bare `sources`
-# still move to `references`, and the api's own status values stay. The sh
-# step gives the 0.7.0 api that 0.6.0 status.
+# A workspace whose api redeclares `status` with a vocabulary of its own
+# (proposed, active, deprecated) is refused by every command with the fix:
+# `upgrade --no-schema`, which renames the attribute to `state`. A dry run
+# reports the rename, the upgrade renames it in the ontology (the original
+# kept as the .bak) and moves each value the base status lacks to `state`; a
+# `draft: true` becomes `status: draft`, a false flag goes, bare `sources`
+# move to `references`, check passes, and a second upgrade does nothing.
+# Renaming the attribute by hand first still works, under the author's name.
 steps:
-- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["init", "build-hub", "ws", "--no-wire"]
 - sh: |
+    cd ws
     perl -0pi -e 's/^ontology:\n/ontology:\n- { concept: ApiStatus, type: ValueType, extends: [String], requires: ["ApiStatus IN (\x27proposed\x27, \x27active\x27, \x27deprecated\x27)"] }\n/m; s/^(- concept: api\n  type: EntityType\n  requires:\n)/$1  - api.status\n/m; s/^(- concept: api\n(?:  .*\n)*?  relationships:\n)/$1  - { name: status, roles: [{ concept: ApiStatus }], multiplicity: ManyToOne, verbalizes: ["{api} has status {ApiStatus}"] }\n/m' .khub/ontology.yaml
     printf -- '---\ntype: api\ntitle: Q\ncreated: 2026-01-15\nkind: rest\nprovider: cmp-x\nstatus: proposed\ndraft: true\n---\n' > knowledge/apis/api-q.md
     printf -- '---\ntype: api\ntitle: R\ncreated: 2026-01-15\nkind: rest\nprovider: cmp-x\ndraft: true\n---\n' > knowledge/apis/api-r.md
     printf -- '---\ntype: api\ntitle: S\ncreated: 2026-01-15\nkind: rest\nprovider: cmp-x\nstatus: active\ndraft: false  # retired\n---\n' > knowledge/apis/api-s.md
     printf -- '---\ntype: component\ntitle: X  # hand comment\ncreated: 2026-01-15\nkind: service\nsources:\n- api-q\n---\n' > knowledge/components/cmp-x.md
-- argv: ["upgrade", "--no-schema", "--no-wire", "--format", "json"]
-- argv: ["validate", "--format", "json"]
+    cd .. && mkdir manual && cp -R ws/.khub ws/knowledge manual/
+    perl -pi -e 's/^  - api\.status$/  - api.lifecycle/; s/\{ name: status, roles: \[\{ concept: ApiStatus \}\]/{ name: lifecycle, roles: [{ concept: ApiStatus }]/; s/\{api\} has status \{ApiStatus\}/{api} has lifecycle {ApiStatus}/' manual/.khub/ontology.yaml
+- argv: ["-C", "ws", "validate", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-schema", "--no-wire", "--dry-run", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-schema", "--no-wire", "--format", "json"]
+- argv: ["-C", "ws", "check", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-schema", "--no-wire", "--format", "json"]
+- argv: ["-C", "manual", "upgrade", "--no-schema", "--no-wire", "--format", "json"]
+- argv: ["-C", "manual", "check", "--format", "json"]

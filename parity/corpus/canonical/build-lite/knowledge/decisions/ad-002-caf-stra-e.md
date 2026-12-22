@@ -10,7 +10,7 @@ resource: café — ß straße
 tags:
 - alpha
 - beta
-status: accepted
+decision: accepted
 x_note: "a: colon and # hash and 'quote'"
 ---
 Body line one.

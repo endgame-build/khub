@@ -51,7 +51,7 @@ func Load(text string, rtype *schema.ResolvedType) (*Doc, error) {
 		if strings.TrimSpace(text) == "" {
 			return d, nil
 		}
-		doc, nonMap, err := canon.LoadDocMap(text, canon.Mode12)
+		doc, nonMap, err := canon.LoadDocMap(text)
 		if err != nil {
 			return nil, err
 		}
@@ -194,7 +194,7 @@ func (d *Doc) renderModel() (string, bool, error) {
 		text, err := canon.DumpRT(out)
 		return text, false, err
 	}
-	text, err := canon.SpliceMapping([]byte(d.text), out, canon.Mode12)
+	text, err := canon.SpliceMapping([]byte(d.text), out)
 	if errors.Is(err, canon.ErrNoSplice) {
 		dumped, derr := canon.DumpRT(out)
 		return dumped, true, derr

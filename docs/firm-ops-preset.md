@@ -8,12 +8,12 @@ The tables between `GENERATED` markers on this page are generated from `khub sch
 
 <!-- BEGIN GENERATED summary -->
 
-Preset version **0.3.0**. 9 entity types, and 13 relation predicates: 10 declared by the preset and 3 from the base block.
+Preset version **0.3.0**. 9 entity types, and 14 relation predicates: 10 declared by the preset and 4 from the base block.
 
 Every type also carries the base block, which is embedded in the binary (`khub schema base` prints it):
 
 - **Base attributes**: `type`, `status`, `author`, `created`, `updated`, `title`, `description`, `resource`, `tags`, `aliases`, `generated`, `verified`, `stale_after`, `sources`, `usage_window`.
-- **Base edges**: `related` → any (many); `references` → any (many); `depends_on` → any (many, acyclic).
+- **Base edges**: `related` → any (many); `references` → any (many); `depends_on` → any (many, acyclic); `supersedes` → any (many, acyclic).
 
 <!-- END GENERATED summary -->
 
@@ -43,6 +43,7 @@ Firm-ops relations are declared on specific types; the base edges are available 
 | `related` | every type | any | yes | no | no |  |
 | `references` | every type | any | yes | no | no |  |
 | `depends_on` | every type | any | yes | no | yes |  |
+| `supersedes` | every type | any | yes | no | yes |  |
 
 <!-- END GENERATED relations -->
 
@@ -276,7 +277,7 @@ Relations: `partner` → partnership.
 Earlier versions of the preset carried three more types that the shipped one drops, each with no entities in practice:
 
 - **`build`** — a product/engineering engagement. After the lifecycle refinement it differed from `project` only by a `tech_stack` field.
-- **`decision`** — an ADR-style durable record. Dropping it also removed firm-ops's self-referential `supersedes` edge and its derived `superseded_by` inverse. The engine still supports derived inverses generically; firm-ops no longer demonstrates them.
+- **`decision`** — an ADR-style durable record. Dropping it also removed firm-ops's self-referential `supersedes` edge and its derived `superseded_by` inverse. The engine still supports derived inverses generically; firm-ops no longer demonstrates them. A base `supersedes` edge, to any type, has since come back on every type with OKF 0.3's `superseded_by`.
 - **`isms-doc`** — a compliance artifact.
 
 Add any of them back with a schema edit when the firm starts writing those entities.

@@ -1,10 +1,10 @@
-# `export --okf` writes the workspace as an OKF 0.2 bundle. The workspace sits
+# `export --okf` writes the workspace as an OKF 0.3 bundle. The workspace sits
 # in hub/ and the bundle in bundle/ beside it, so the tree manifest covers
 # both. An md entity is copied as written, OKF families and comments included,
 # with its declared relations appended as one `# Related` section of
 # bundle-absolute links; the dangling `partner` is listed as plain text. A
 # folder entity keeps its `_index.md` path. Every directory gets an index.md,
-# and only the root one has frontmatter (`okf_version`). A dry run lists the
+# and only the root one has frontmatter (`okf_version`, `x-khub-ontology`). A dry run lists the
 # same files and writes nothing; a second export refuses the non-empty target
 # until --force. Bundle bytes are shown by copying files into fragment bodies
 # and reading them raw (an sh step's output is not recorded).

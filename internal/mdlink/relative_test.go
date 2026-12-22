@@ -72,3 +72,29 @@ func TestRelativeLinksListContinuation(t *testing.T) {
 		t.Errorf("RelativeLinks = %v, want %v", got, want)
 	}
 }
+
+// LinkDest writes a URI reference (OKF 0.3 §6), and RelativeLinks reads every
+// such destination back to the path it encodes.
+func TestLinkDestPercentEncodes(t *testing.T) {
+	for p, want := range map[string]string{
+		"clean/foo-bar_1.0~x.md": "clean/foo-bar_1.0~x.md",
+		"my docs/foo.md":         "my%20docs/foo.md",
+		"a(b)[c].md":             "a%28b%29%5Bc%5D.md",
+		"q?x#y%z.md":             "q%3Fx%23y%25z.md",
+		"a:b.md":                 "a%3Ab.md",
+		"café.md":                "caf%C3%A9.md",
+		"/root/x y.md":           "/root/x%20y.md",
+	} {
+		got := LinkDest(p)
+		if got != want {
+			t.Errorf("LinkDest(%q) = %q, want %q", p, got, want)
+		}
+		if p[0] == '/' {
+			continue // RelativeLinks reads relative destinations only
+		}
+		links := RelativeLinks("[t](" + got + ")\n")
+		if len(links) != 1 || links[0].Path != p {
+			t.Errorf("RelativeLinks(%q) = %+v, want path %q", got, links, p)
+		}
+	}
+}

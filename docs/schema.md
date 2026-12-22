@@ -19,16 +19,16 @@ The split keeps `ontology.yaml` purely the domain: no paths, no gates, no khub p
 Every entity inherits these base attributes:
 
 - `type` (text, required): the discriminator each kind pins its value on.
-- `status` (`draft | stable | deprecated`, default `stable`): the OKF lifecycle. `status: draft` is the manual publish flag. An absent status reads as `stable` and is never written.
+- `status` (`draft | stable | deprecated`, default `stable`): the OKF lifecycle. `status: draft` is the manual publish flag. An absent status reads as `stable` and is never written; any other value reads as unpublished (see [the CLI reference](cli.md#global-options)). A type may narrow `status` to some of these values or make it required, but a type that adds a value of its own, gives `status` another type, or sets a default outside these values is refused when the schema loads (`schema_error`): the fix is [`khub upgrade --no-schema`](cli.md#workspace).
 - `author` (text): the creator, set once. `created` (date, required) and `updated` (date).
 - The OKF fields `title`, `description` and `resource` (text; `resource` is the canonical URI, khub's link-out), plus `tags` (list) and `aliases` (list: other names an ID lookup resolves to, after every slug lookup misses; see [Lookup](cli.md#lookup)).
 - The OKF provenance and trust families, all objects or lists of objects: `generated` (`{by, at}`, the last writer), `verified` (a list of `{by, at, rev}` review events; a single mapping counts as a one-item list), `stale_after` (a datetime), `sources` (a list of `{resource, id, title, author, usage_count, last_modified, usage_window}`, what the concept was derived from) and `usage_window` (`{from, to}`). khub writes `generated` on every content change it makes (see [Write semantics](cli.md#write-semantics)), `khub verify` appends to `verified` (see [Trust](cli.md#trust)), and a passed `stale_after` makes the entity stale whatever its age. A `sources[].id` and a body footnote `[^id]` cite each other, and `validate` reports either one alone as a gap.
 
-An OKF datetime (`generated.at`, `verified[].at`, `stale_after`, a source's `last_modified`, either window bound) is ISO 8601 with a `T` and an explicit offset, `Z` or `+hh:mm`; `add` and `edit` store it as written. A plain `datetime` field a preset declares keeps accepting a value without an offset, and a write still normalizes it. Three universal relations complete the base: `related`, `references` and `depends_on`, each `to: any` and `many: true`, with `depends_on` acyclic by contract. An OKF source entry is metadata, never an edge; a reference the graph should walk belongs in `references`.
+An OKF timestamp (`generated.at`, `verified[].at`, `stale_after`, a source's `last_modified`, either window bound) is an RFC 3339 date-time with a `T` and an explicit offset, `Z` or `+hh:mm`, or a date alone, which means the start of that day in UTC (OKF 0.3 §5); `add` and `edit` store it as written. khub itself stamps `generated.at` and `verified[].at` as date-times, since a read compares the two (see [Trust](cli.md#trust)). A plain `datetime` field a preset declares keeps accepting a value without an offset, and a write still normalizes it. Four universal relations complete the base: `related`, `references`, `depends_on` and `supersedes`, each `to: any` and `many: true`, with `depends_on` and `supersedes` acyclic by contract. `supersedes` is OKF's `superseded_by` (§5.4) stored the other way round, on the replacement, so the graph keeps one forward edge; export writes `superseded_by` on the entity it replaces and import reads it back (see [`khub export` and `khub import`](cli.md#projection-and-output)). An OKF source entry is metadata, never an edge; a reference the graph should walk belongs in `references`.
 
 The base is khub's own plumbing, not domain modelling, so it ships **embedded in the binary** (`presets/core/ontology.yaml`) and is supplied to every resolve — it is never written into a workspace, which keeps `ontology.yaml` purely the domain. Read the effective base with `khub schema base`. An authored `ontology.base` is **rejected** with a located error: the base is not an authoring surface (redefining it whole would silently change what `check`, `stale`, and the graph walks read), and the override mechanism is per-type, below.
 
-A type overrides a base attribute by redeclaring it as a relationship of its own, or with a rule that names it: make `updated` required, make `title` required, relax `created` to optional. An override facet-merges (an unstated facet is inherited; an explicit `required: false` beats an inherited true); a redeclared `fields` or `items` replaces the base's whole, and so does a redeclared relation. One name cannot be both an attribute and a relation on a type; the schema refuses to load.
+A type overrides a base attribute by redeclaring it as a relationship of its own, or with a rule that names it: make `updated` required, make `title` required, relax `created` to optional. `status` keeps its lifecycle values (above). An override facet-merges (an unstated facet is inherited; an explicit `required: false` beats an inherited true); a redeclared `fields` or `items` replaces the base's whole, and so does a redeclared relation. One name cannot be both an attribute and a relation on a type; the schema refuses to load.
 
 ## Authoring a type
 
@@ -102,6 +102,31 @@ What khub refuses:
 - A concept declared twice, or named like a built-in, is `duplicate_type`.
 - A document that states another specification version, or none, is `schema_version_unsupported`.
 - A value type that extends no value type, a relationship declared twice on a concept, a base attribute redeclared as a relation (or the reverse), and a pattern RE2 cannot compile are `invalid_schema`.
+
+## How a value is read
+
+khub types an unquoted value by the YAML 1.2 core schema, plus the additions the table marks, in every file and on every command. Quotes always make it text.
+
+| Written | Read as |
+|---|---|
+| `true`, `false` | a boolean |
+| `yes`, `no`, `on`, `off` | text |
+| `0777` | the number 777. An octal is written `0o777` |
+| `1e5`, `.5`, `.5e3` | a number |
+| `1:30`, `_1` | text |
+| `1_000` | the number 1000. The core schema reads text |
+| `0b11` | the number 3. The core schema reads text |
+| `-0x1F`, `-0o17` | the numbers -31 and -15. The core schema takes no sign there and reads text |
+| `-.5e3`, `+.5e3` | text. The core schema reads a number; write `-0.5e3` for one |
+| `2026-01-15`, `2026-01-15T10:00:00Z` | a date, a datetime. The core schema reads text |
+
+A key follows the same rules, except that a decimal key such as `12e4` or `1.50` keeps the name it is written with. A whole number is named by its value, so `010:` and `10:` are one key, and a mapping that holds both does not parse.
+
+A `date` or `datetime` attribute takes the quoted spelling too. A `bool` attribute takes `yes`, `no`, `on`, `off`, `1` and `0`, and `query --published true` and a lens `when` read `published: yes` as true, while `get` shows the word as written.
+
+**A number, a boolean or a date in a `text` attribute is valid.** `title: 2026` is a title, and neither `validate` nor `check` reports it. A filter compares its printed form, so `query --title 2026` matches it. Quote the value to have `get --format json` answer a string.
+
+When khub writes a string that YAML 1.2 or the older YAML 1.1 would read as another type, it quotes the string, so every YAML reader gets the text back. khub 0.38.0 and older read some values, keys and merges otherwise, most of them in Markdown frontmatter, and [`khub upgrade --dry-run`](cli.md#workspace) lists each one.
 
 ## khub's own vocabulary
 
@@ -395,7 +420,7 @@ A required heading added to a shipped template turns every existing body of that
 
 ### Lenses
 
-A template may carry `lenses:` — review questions for whoever is reading the document. khub resolves which apply, orders them and prints them beneath the per-section word counts of `khub validate <type>/<slug>` (as `lenses` and `body` under `--format json`, computed only for a single named entity); it never answers one and never turns one into a finding. The judgement is the reader's, and the point of a lens is that the reader can disagree with it.
+A template may carry `lenses:` — review questions for whoever is reading the document. khub resolves which apply, orders them and prints them beneath the per-section word counts of `khub validate <type>/<slug>` (as `lenses` and `body` under `--format json`, computed only for a single named entity); it never answers one. [`khub review`](cli.md#review) asks the open ones as one prompt and records the answers, and only `check --require-lenses` turns an open lens into a finding. The judgement is the reader's, and the point of a lens is that the reader can disagree with it.
 
 ```yaml
 lenses:

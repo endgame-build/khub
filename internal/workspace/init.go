@@ -518,7 +518,7 @@ func existingPreset(target string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	v, err := canon.LoadDocMode(string(raw), canon.Mode12)
+	v, err := canon.LoadDoc(string(raw))
 	if err != nil {
 		return "", false
 	}

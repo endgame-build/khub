@@ -4,11 +4,11 @@ package canon
 // Parse's scan altitude.
 //
 // The distinction is byte-visible. Parse mirrors python-frontmatter, which
-// strips the body and resolves scalars under YAML 1.1; read_doc fence-splits
-// and loads under ruamel's 1.2, preserving the body exactly — including its
-// trailing newline. Any caller that READS A DOCUMENT IN ORDER TO REWRITE IT
-// must use this one, or it will silently reformat the parts it did not intend
-// to touch.
+// strips the body and reads a fenceless file as all body; read_doc
+// fence-splits strictly and preserves the body exactly — including its
+// trailing newline. Both resolve scalars by the same YAML 1.2 rules. Any
+// caller that READS A DOCUMENT IN ORDER TO REWRITE IT must use this one, or it
+// will silently reformat the parts it did not intend to touch.
 
 import (
 	"github.com/endgame-build/khub/internal/errs"
@@ -25,7 +25,7 @@ func ReadDoc(text, fmt_ string) (*omap.Map, string, error) {
 	if splitErr != nil {
 		return nil, "", errs.New("malformed_entity", splitErr.Error())
 	}
-	meta, nonMap, loadErr := LoadDocMap(yamlText, Mode12)
+	meta, nonMap, loadErr := LoadDocMap(yamlText)
 	if loadErr != nil {
 		return nil, "", errs.New("malformed_entity", loadErr.Error())
 	}

@@ -20,6 +20,7 @@
 │ supersedes    │ adr         │ adr        │ one  │          │ inverse         │
 │               │             │            │      │          │ superseded;     │
 │               │             │            │      │          │ acyclic         │
+│ supersedes    │ any         │ any        │ many │          │ acyclic         │
 │ system        │ component   │ system     │ one  │          │                 │
 │ to            │ join        │ dataset    │ one  │ ✓        │                 │
 │ use_cases     │ requirement │ use-case   │ many │          │                 │

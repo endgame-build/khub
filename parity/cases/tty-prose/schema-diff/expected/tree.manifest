@@ -2,7 +2,7 @@ ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - .gitignore
 29f7dd105c90013c573936afe1c54fbd8089f95dcca0cac3b483b547b8bef114 - .khub/config.yaml
 f8da44a0fd6e081c8397f2f9b1155c6f8310df082d2371c93ec364d8200f11b7 - .khub/ontology.yaml
 dc2cbe974f781cc855418e5dd94a76d0c35ea61f1d46795d5f002629c9bc8381 - .khub/policy.yaml
-fd37c18393067fc6a60cc365bd8cee931700c6bb6ec959cd7e151017729b24a3 - .khub/schema.applied.yaml
+9dc6f73bff38fc5fe9e7bd0d4e7d441c08920ab6d30077d10bb32a5146aa13da - .khub/schema.applied.yaml
 ea10fd3686c968a0fbc56306bd432ca94965072ed649cbb4e7fb58a54e7e6f0f - .khub/storage.yaml
 13302f518dd54c2b269538bc49d9a3ac7f73c88d51b5f6b765d8d86aee55222f - .khub/templates/actor.yaml
 316d963c3555e542199bcc90c369aa7589fbb18b27ceccf9b0709e941d4e9508 - .khub/templates/adr.yaml
@@ -15,6 +15,6 @@ f39215929ad512e3a09ba46b9c1e6f15a8724e41e6141149a30417c4fa99889a - .khub/templat
 667bbf37016fafe178f933d77933e9ce8faceb6dff3b152aad46ef6963460e87 - .khub/templates/requirement.yaml
 c60c8074374c44720397bcfcec717005c492fbdd794357027e7212a21df46ca9 - .khub/templates/system.yaml
 7de7c7d270e148f1b17e86d012191fc63062804528cb15ba228e1d30c80c87e1 - .khub/templates/use-case.yaml
-e24145bbf6d762099c3a0f31a13d8fa123b6cd90c3e061a1156fc0766fd66978 - index.md
+62c14a0e18f183fef5fd32f7b753af13519467b16adb7e1fa1ab60d2869902ac - index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - knowledge/arc42.md
 c7a9217fc83642fa69382c15da7f4fa976f511b33b90e6c2bab49ff2a9aea547 - knowledge/prd.md

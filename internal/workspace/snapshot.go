@@ -78,7 +78,7 @@ func DiffSnapshot(root string) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cur, err := canon.LoadDocMode(text, canon.Mode12)
+	cur, err := canon.LoadDoc(text)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func DiffSnapshot(root string) ([]any, error) {
 }
 
 func loadSnapshot(text string) (*omap.Map, error) {
-	v, err := canon.LoadDocMode(text, canon.Mode12)
+	v, err := canon.LoadDoc(text)
 	m, ok := v.(*omap.Map)
 	if ok {
 		types, _ := m.Get("types")

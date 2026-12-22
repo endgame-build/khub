@@ -1,7 +1,7 @@
                                                                                 
  Usage: khub [OPTIONS] COMMAND [ARGS]...                                        
                                                                                 
- khub — schema-bound context management.                                        
+ khub — OKF plus an ontology, a knowledge graph and an integrity gate, in git.  
                                                                                 
 ╭─ Options ────────────────────────────────────────────────────────────────────╮
 │ --workspace  -C      <path>  Operate on this workspace instead of the        │
@@ -30,6 +30,8 @@
 │             old-fragment [--force].                                          │
 │ verify      Record a review: khub verify ad-2026-01-15-use-jwt --by          │
 │             human:ilya.                                                      │
+│ review      Prompt for the open review lenses, or record the answers: khub   │
+│             review --changed <path>...                                       │
 │ query       Filter entities: khub query --type opportunity --stage prospect  │
 │             --format json.                                                   │
 │ run         Run a saved query: khub run open-prospects --format json.        │
@@ -52,7 +54,7 @@
 │             recent [--days N].                                               │
 │ reindex     Regenerate the OKF index.md from the graph: khub reindex         │
 │             [--dry-run | --check].                                           │
-│ export      Write the workspace as an OKF 0.2 bundle: khub export --okf DIR. │
+│ export      Write the workspace as an OKF 0.3 bundle: khub export --okf DIR. │
 │ import      Read an OKF bundle or an Ossie semantic model: khub import --okf │
 │             DIR | --ossie FILE.                                              │
 │ viz         Render the typed graph to a self-contained Cytoscape HTML: khub  │

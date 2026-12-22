@@ -4,6 +4,7 @@
 package errs
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -153,6 +154,70 @@ func AttributeIsRelation(type_, name string) *Located {
 		Message: fmt.Sprintf("Invalid schema at ontology.entities.%s: '%s' is declared as both an attribute "+
 			"and a relation; rename one", type_, name),
 		Type: type_,
+	}
+}
+
+// statusFix is the way out of a `status` redeclaration. `--no-schema` keeps
+// the workspace's ontology, where the rename lands; a plain upgrade replaces
+// it with the preset's.
+const statusFix = "Run `khub upgrade --no-schema`, which renames the type's attribute to `state` and moves " +
+	"each value there, or rename it in the ontology yourself first to choose the name"
+
+// IsStatusRedeclared reports whether err is the refusal of a type's own
+// `status` (StatusVocabulary or StatusShape), which upgrade fixes by renaming.
+func IsStatusRedeclared(err error) bool {
+	var l *Located
+	return errors.As(err, &l) && l.Code == "schema_error" && l.Field == "status" && l.Type != ""
+}
+
+// StatusRenameRefused is `schema_error`: upgrade cannot rename a type's own
+// `status` to `state` in file without guessing, as when a lens `when` mixes
+// lifecycle values with the type's own, or the edit cannot be placed in the
+// file's tokens.
+func StatusRenameRefused(type_, file string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Upgrade cannot rename the own status of type '%s' to state in %s without guessing. "+
+			"Rename the type's own status attribute in the ontology and everywhere %s names it by hand, then run "+
+			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_, file, file),
+		Type: type_,
+	}
+}
+
+// StatusStateTaken is `schema_error`: upgrade would rename a type's own
+// `status` to `state`, and the type already declares `state`.
+func StatusStateTaken(type_ string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status and already declares state, so upgrade cannot "+
+			"rename status to state. Rename the type's own status attribute in the ontology by hand, then run "+
+			"`khub upgrade --no-schema`, which moves each value to the field whose enum holds it", type_),
+		Type: type_,
+	}
+}
+
+// StatusVocabulary is `schema_error`: a type redeclares `status` with values
+// outside the OKF lifecycle, the only vocabulary `status` takes.
+func StatusVocabulary(type_ string, foreign, lifecycle []string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status with %s, outside the lifecycle values %s. %s",
+			type_, strings.Join(quoteAll(foreign), ", "), strings.Join(lifecycle, ", "), statusFix),
+		Type:  type_,
+		Field: "status",
+	}
+}
+
+// StatusShape is `schema_error`: a type redeclares `status` as another type,
+// a list or an object, or with a default outside the OKF lifecycle. A type
+// may only narrow the enum or make `status` required.
+func StatusShape(type_, change string, lifecycle []string) *Located {
+	return &Located{
+		Code: "schema_error",
+		Message: fmt.Sprintf("Type '%s' redeclares status %s, but status holds one of the lifecycle values %s. %s",
+			type_, change, strings.Join(lifecycle, ", "), statusFix),
+		Type:  type_,
+		Field: "status",
 	}
 }
 
@@ -479,13 +544,51 @@ func NoReviewList(type_ string) *Located {
 	}
 }
 
+// NoLensRecord is `invalid_schema`: `review --record` on a collection type.
+// Lens verdicts live in an md entity's frontmatter, and a collection type
+// reads no lens template.
+func NoLensRecord(type_ string) *Located {
+	return &Located{
+		Code: "invalid_schema",
+		Message: fmt.Sprintf("Type '%s' is stored as a collection, so it records no lens verdict: "+
+			"verdicts are recorded on md entities, and a collection type reads no lens template", type_),
+		Type: type_,
+	}
+}
+
+// MultipleDocuments is `malformed_entity`: a write would have to re-emit a
+// YAML file that holds more than one document. khub reads the first document
+// only, and a re-emit would drop the others.
+func MultipleDocuments() *Located {
+	return New("malformed_entity", "The file holds more than one YAML document; khub reads the first one only, "+
+		"and this change would rewrite it without the rest, so nothing was written. Keep one document per file")
+}
+
+// IsMultipleDocuments reports whether err is the MultipleDocuments refusal.
+func IsMultipleDocuments(err error) bool {
+	var l *Located
+	return errors.As(err, &l) && l.Code == "malformed_entity" && l.Message == MultipleDocuments().Message
+}
+
+// IndexFrontmatterMalformed is `malformed_index`: the root index.md has
+// frontmatter reindex cannot read. OKF keeps that frontmatter (bundle metadata,
+// §8.1) across a regeneration, so reindex refuses rather than drop it.
+func IndexFrontmatterMalformed(reason string) *Located {
+	return &Located{
+		Code: "malformed_index",
+		Message: fmt.Sprintf("The frontmatter of index.md does not parse: %s. Fix it, or delete the block, "+
+			"and run `khub reindex` again: reindex keeps that frontmatter, as OKF asks", reason),
+		Target: "index.md",
+	}
+}
+
 // InvalidActor is `invalid_actor`: a reviewer that follows no actor convention,
 // so the review would never count toward trust.
 func InvalidActor(value string) *Located {
 	return &Located{
 		Code: "invalid_actor",
-		Message: fmt.Sprintf("'%s' names no reviewer trust counts. Use human:<name> or process:<name>, with no space in the name, "+
-			"or <producer>[/<version>]", value),
+		Message: fmt.Sprintf("'%s' names no reviewer trust counts. Use <scheme>:<id>, such as human:<name> or process:<name>, "+
+			"with no space in the id, or <producer>[/<version>]", value),
 		Target: value,
 		Field:  "verified.by",
 	}
@@ -1107,4 +1210,117 @@ func typoDistance(a, b string) int {
 		}
 	}
 	return d[len(ar)][len(br)]
+}
+
+// --- lens review (`khub review --record`) ---------------------------------------
+
+// InvalidReply is `invalid_reply`: a `review --record` reply that is not the
+// documented shape, {"verdicts": [{id, lens, rev, q, verdict, note?}]}. reason
+// says what is wrong and where.
+func InvalidReply(reason string) *Located {
+	return &Located{
+		Code: "invalid_reply",
+		Message: "The reply is not {\"verdicts\": [{\"id\", \"lens\", \"rev\", \"q\", \"verdict\", \"note\"}]}: " +
+			reason + "; nothing was recorded",
+	}
+}
+
+// InvalidVerdict is `invalid_verdict`: a verdict that is neither pass nor fail.
+func InvalidVerdict(i int, value string) *Located {
+	return &Located{
+		Code:     "invalid_verdict",
+		Message:  fmt.Sprintf("In verdicts[%d], the verdict is '%s'; use pass or fail. Nothing was recorded", i, value),
+		Field:    "verdict",
+		Target:   value,
+		Expected: []string{"pass", "fail"},
+	}
+}
+
+// NoteRequired is `note_required`: a fail verdict with no note, which would
+// tell the author nothing about what to change.
+func NoteRequired(i int, id, lens string) *Located {
+	return &Located{
+		Code: "note_required",
+		Message: fmt.Sprintf("In verdicts[%d], the fail of lens '%s' on %s has no note; a fail must say what to change. "+
+			"Nothing was recorded", i, lens, id),
+		Field:  "note",
+		Target: id,
+	}
+}
+
+// LensNotApplicable is `lens_not_applicable`: a verdict for a lens the entity's
+// template does not declare, or whose `when` does not hold for it now.
+// applicable lists the codes that do apply, in template order.
+func LensNotApplicable(i int, lens, id string, applicable []string) *Located {
+	which := "none"
+	if len(applicable) > 0 {
+		which = strings.Join(applicable, ", ")
+	}
+	return &Located{
+		Code: "lens_not_applicable",
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' does not apply to %s (applicable: %s); "+
+			"run khub review for the current lenses. Nothing was recorded", i, lens, id, which),
+		Field:    "lens",
+		Target:   lens,
+		Expected: applicable,
+	}
+}
+
+// StaleReply is `stale_reply` on `rev`: the reviewer saw a revision of the
+// content that is no longer current, so the verdict would answer a body that
+// has changed.
+func StaleReply(i int, id, saw, now string) *Located {
+	return &Located{
+		Code: "stale_reply",
+		Message: fmt.Sprintf("In verdicts[%d], %s was read at rev %s, and its content is now rev %s; "+
+			"run khub review again and answer the current body. Nothing was recorded", i, id, saw, now),
+		Field:  "rev",
+		Target: id,
+	}
+}
+
+// StaleQuestion is `stale_reply` on `q`: the lens question changed after the
+// reviewer read it, so the verdict would answer a question nobody asked.
+func StaleQuestion(i int, id, lens, saw, now string) *Located {
+	return &Located{
+		Code: "stale_reply",
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' on %s answers question %s, and the question is now %s; "+
+			"run khub review again and answer the current question. Nothing was recorded", i, lens, id, saw, now),
+		Field:  "q",
+		Target: id,
+	}
+}
+
+// DuplicateVerdict is `duplicate_verdict`: a reply that answers one lens of
+// one entity twice, so which verdict holds would depend on list order.
+func DuplicateVerdict(i, first int, id, lens string) *Located {
+	return &Located{
+		Code: "duplicate_verdict",
+		Message: fmt.Sprintf("In verdicts[%d], lens '%s' on %s is answered again (first in verdicts[%d]); "+
+			"send one verdict per lens. Nothing was recorded", i, lens, id, first),
+		Field:  "lens",
+		Target: id,
+	}
+}
+
+// InVerdict places a refusal of a verdict's id (`lookup_error`, an ambiguous
+// slug or alias) at its position in the reply. The code and fields are kept.
+func InVerdict(i int, l *Located) *Located {
+	out := *l
+	out.Message = fmt.Sprintf("In verdicts[%d]: %s. Nothing was recorded", i, l.Message)
+	return &out
+}
+
+// ReviewWriteFailed is `review_write_failed`: a write of `review --record`
+// failed, and restoring the files the batch already wrote failed too. left
+// lists the files still holding the new verdicts. A batch that restored
+// everything reports the write's own OS error instead.
+func ReviewWriteFailed(path, cause string, left []string) *Located {
+	path = filepath.ToSlash(path)
+	return &Located{
+		Code: "review_write_failed",
+		Message: fmt.Sprintf("Recording stopped: writing %s failed (%s), and these files could not be restored, "+
+			"so inspect them before retrying: %s", path, cause, strings.Join(left, ", ")),
+		Target: path,
+	}
 }

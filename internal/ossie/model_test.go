@@ -15,7 +15,7 @@ import (
 
 func loadModel(tb testing.TB, text string) *omap.Map {
 	tb.Helper()
-	doc, nonMap, err := canon.LoadDocMap(text, canon.Mode12)
+	doc, nonMap, err := canon.LoadDocMap(text)
 	if err != nil || nonMap != nil {
 		tb.Fatalf("load: %v", err)
 	}
@@ -70,7 +70,7 @@ func FuzzProjectRoundTrip(f *testing.F) {
 		f.Add(string(raw))
 	}
 	f.Fuzz(func(t *testing.T, text string) {
-		doc, nonMap, err := canon.LoadDocMap(text, canon.Mode12)
+		doc, nonMap, err := canon.LoadDocMap(text)
 		if err != nil || nonMap != nil || doc == nil || CheckModel(doc) != nil {
 			return
 		}

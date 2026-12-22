@@ -57,7 +57,7 @@ func ReadModel(file string) (*omap.Map, error) {
 }
 
 func loadModel(file, text string) (*omap.Map, error) {
-	doc, nonMap, err := canon.LoadDocMap(text, canon.Mode12)
+	doc, nonMap, err := canon.LoadDocMap(text)
 	switch {
 	case err != nil:
 		return nil, errs.ImportModelUnreadable(file, "is not valid YAML: "+strings.SplitN(reason(err), "\n", 2)[0])

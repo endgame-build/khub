@@ -1,0 +1,16 @@
+--- index.md
++++ index.md
+@@ -1,9 +1,11 @@
+ ---
+ # bundle metadata
+-okf_version: "0.2"   # the version this bundle targets
++okf_version: '0.3'   # the version this bundle targets
+ title: Acme engagement
+ description: Everything about the Acme engagement.
+ license: CC-BY-4.0
+ x-acme-owner: ana
+ ---
+-# stale body
++# client
++
++* [Acme Corp](clients/acme-corp.md)

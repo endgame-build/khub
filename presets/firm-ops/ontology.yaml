@@ -1,8 +1,8 @@
 # firm-ops/ontology.yaml — the domain model of the khub firm-ops preset: the
 # operating graph of a consulting and delivery firm.
 #
-# 9 entity types; 10 firm-ops relation predicates (+ the 3 universal edges
-# inherited from core: related / references / depends_on) = 13 total.
+# 9 entity types; 10 firm-ops relation predicates (+ the 4 universal edges
+# inherited from core: related / references / depends_on / supersedes) = 14 total.
 # Described in docs/firm-ops-preset.md. The base block (type, status, author,
 # created, updated, title, description, resource, tags, aliases, the OKF
 # provenance and trust fields + the universal edges) is embedded in the binary
@@ -24,7 +24,7 @@
 #    the fragment; `author` stays the free-text base field.
 #  - meeting.engagement is an explicit union edge (opportunity | project |
 #    partnership); meetings, transcripts and fragments are flat, not nested.
-#  - Universal edges (related/references/depends_on) are NOT redeclared
+#  - Universal edges (related/references/depends_on/supersedes) are NOT redeclared
 #    here — they come from core and are available on every type.
 #  - `created`: core makes it required, but imported meetings and transcripts
 #    often carry no `created` field, so those two types override it to optional

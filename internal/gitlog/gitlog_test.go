@@ -157,7 +157,7 @@ func TestStaleUsesCreatedLikeStatus(t *testing.T) {
 func TestCollectionRowsSkipGitDates(t *testing.T) {
 	root := collectionWS(t)
 	writeRaw(t, root, "knowledge/architecture/repos.yaml",
-		"svc-a:\n  type: repo\n  repo: acme/a\n  status: active\n")
+		"svc-a:\n  type: repo\n  repo: acme/a\n  state: active\n")
 	gitInit(t, root)
 	commit(t, root, "seed", "2020-01-01T12:00:00")
 

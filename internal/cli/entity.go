@@ -239,7 +239,7 @@ func registerEdit(root *cobra.Command) {
 
 // actorHelp is the one --by help line the four write verbs share.
 const actorHelp = "Who the write is stamped as in generated.by. Default: KHUB_ACTOR, " +
-	"then agent/claude-code under Claude Code, then khub."
+	"then agent/claude-code under Claude Code, then khub/<version>."
 
 func registerLink(root *cobra.Command) {
 	var format, actor string

@@ -62,8 +62,9 @@ func layerDocument(target, khubDir, file string) (*omap.Map, error) {
 // keeps the original as a .bak. It is the whole of what `--no-schema` does to
 // the schema, where the workspace keeps its own types. The schema is read
 // before and after, and a difference refuses the upgrade, which then publishes
-// nothing.
-func convertOntology(target, khubDir, preset, version string) (ConfigChange, bool, error) {
+// nothing. backedUp says an earlier step already kept the original as the
+// .bak, which this write must not replace.
+func convertOntology(target, khubDir, preset, version string, backedUp bool) (ConfigChange, bool, error) {
 	doc, inKhubVocabulary, err := workspaceAsOssie(target, khubDir, preset)
 	if err != nil || !inKhubVocabulary {
 		return ConfigChange{}, false, err
@@ -92,7 +93,7 @@ func convertOntology(target, khubDir, preset, version string) (ConfigChange, boo
 	if err != nil {
 		return ConfigChange{}, false, err
 	}
-	change, _, err := replaceFile(target, pyJoin(khubDir, presets.OntologyFile), incoming, true, false)
+	change, _, err := replaceFile(target, pyJoin(khubDir, presets.OntologyFile), incoming, true, backedUp)
 	if err != nil {
 		return ConfigChange{}, false, err
 	}

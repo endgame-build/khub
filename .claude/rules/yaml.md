@@ -17,11 +17,25 @@ plain scalar after a run of two or more spaces (the read folds them to one)
 and never wraps a simple key (ruamel's two-line key does not parse),
 `writeDouble` keeps the `\` escape on a fold that does not replace a space
 (ruamel drops it after an escape such as `\\`, and the value gains a space),
-and `chooseStyle` never single-quotes a value holding NEL, LS or PS (written
+`chooseStyle` never single-quotes a value holding NEL, LS or PS (written
 raw, no reader gets it back), so the T3 gate excludes the 58 rows ruamel
-writes that way and counts the rest.
+writes that way and counts the rest, and `chooseStyle` quotes a string that
+YAML 1.1 reads as something else (`yes`, `no`, `on`, `off`, `1:30`, `017`):
+ruamel quotes by its 1.2 resolvers alone and writes it plain, and a YAML 1.1
+reader such as PyYAML would read it back as a bool or a number. OKF 0.3 §4 asks the
+same of a producer. `gen_emit_cases.py` gives ruamel a representer that
+requests those quotes, so T3 stays an exact ruamel differential.
 
-The reader departs from goccy once. `foldPlain` in `yamlload.go` folds a
+The reader departs from goccy in two places. `lexYAML` in `lex.go` is the one
+way into goccy's lexer and `parseYAML` the one way into its parser, and they
+repair two misread plain scalars. A key that ends in `<<` (`a<<: 1`) is an
+ordinary key, where goccy reads a merge key, drops `a` and measures the value's
+indentation from the `<<`; goccy therefore lexes with each `<` masked, and a
+plain key that is `<<` alone becomes the merge key afterwards. Tabs inside a
+plain scalar are content, where goccy drops some or all of them; the token's
+source puts them back. `TestLexMatchesAPlainTwin` holds both over generated
+documents.
+`foldPlain` in `yamlload.go` folds a
 multi-line plain scalar from its source as the spec does: white space around
 each break is dropped and a trailing `# comment` ends the value. goccy keeps
 the white space before each break once a continuation line starts with `-`,
@@ -60,25 +74,47 @@ written as a flow mapping is rewritten whole. When that cannot express a
 change, the splice falls back to rewriting the list's pair. The rule is written out in
 `splice.go`'s fallback policy; change it there and in T4–T9 together.
 
-## Two resolvers, deliberately
+## One resolver
 
-khub resolves scalars under **YAML 1.1** at the scan altitude (markdown
-frontmatter, matching python-frontmatter) and **YAML 1.2** at the edit altitude.
-`yes`/`no`/`on`/`off`, octals and sexagesimals resolve differently between them,
-and the split is load-bearing: it decides what `fts_body` indexes. See
-`canon.Mode11` / `canon.Mode12`.
+`canon.ResolvePlainScalar` types every plain scalar, on the scan and on the
+edit, by YAML 1.2 rules as ruamel applies them: the core schema plus
+timestamps, `0b` integers and `_` between digits. It departs from ruamel twice,
+where the core schema does: `_1` is text and `.5e3` a number. The emitter
+quotes a string of either form by ruamel's own table (`resolveRuamel`), so the
+departures move no written byte. `-.5e3` stays text, because the emitter writes
+that string plain. `load-cases.jsonl` pins the rest against ruamel. A second
+resolver on a read path would make `query` and `edit`
+disagree about one file.
+
+The unexported `resolve11` holds the YAML 1.1 rules and types nothing khub
+reads. The emitter asks it which strings a 1.1 reader would misread, and
+quotes them. `canon.Rereads` asks it how khub 0.38.0 typed a Markdown file, and
+adds what else that version read differently: tabs dropped from plain scalars, a
+nested merge's keys ahead of the mapping's own, and in YAML files `_1` and
+`.5e3`. `khub upgrade` lists the result, so a change to what a read returns
+belongs there too.
+
+A decimal key keeps its spelling as its name (`12e4`, `1.50`), and the resolver
+finds that spelling through a `?`, an anchor, a tag and an alias.
+
+## Several documents in one file
+
+The loader reads a file's first YAML document only. A splice edits that one
+and keeps every later document byte for byte (`firstDocument` in
+`splice.go`); a change that would need the first document re-emitted refuses
+as `malformed_entity` (`errs.MultipleDocuments`), because every fallback
+re-emits the first document alone and would drop the rest.
+`canon.EditTokens` addresses the first document the same way.
 
 ## Merge keys
 
 A plain `<<` key merges a mapping, or a list of them, into its own mapping,
-and an explicit key wins wherever it sits. The key order follows the loader
-each altitude mirrors: ruamel at 1.2 keeps explicit keys first, then each
-merged mapping's new keys; PyYAML at 1.1 puts merged pairs first (a list from
-its last mapping), then explicit ones. A quoted `"<<"` is an ordinary key.
+and an explicit key wins wherever it sits. The key order is ruamel's: explicit
+keys first, then each merged mapping's new keys. A quoted `"<<"` is an ordinary key.
 One `<<` per mapping: goccy refuses a second, so a list merges several. An
 edit leaves the `<<` line and its anchor as written. An edit of a key the
 merge supplies lands as explicit keys in a block mapping (`mergedEdits` in
-`splice.go`): the edited key, plus, under ruamel's order, every merged key
+`splice.go`): the edited key, plus every merged key
 between the last written key and it, at their current values, so the loaded
 order holds. A flow mapping takes no inserted key, so there the edit re-emits
 the whole document, merge expanded.
@@ -116,6 +152,6 @@ the corpora (they need `ruamel.yaml`; see `parity/tools/README.md`).
 
 ## Reference implementations
 
-- `internal/canon/yamlload.go` — the dual-mode loader.
+- `internal/canon/yamlload.go` — the loader and its one scalar resolver.
 - `internal/canon/splice.go` — the token-splice writer.
 - `internal/canon/ryaml.go` — the ruamel-shaped emitter, both profiles.

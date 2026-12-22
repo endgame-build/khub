@@ -7,8 +7,9 @@
 // drives it with a fake one.
 //
 // h is { el(tag, attrs, text) → node, text(s) → node, append(parent, child),
-//        entityHref(id) → string, link(a, id), shift } where link, when given,
-// is handed each link to an entity, and shift is how many levels a
+//        entityHref(id) → string, link(a, id), diagram(frame, text, figure),
+//        shift } where link, when given, is handed each link to an entity,
+// diagram, when given, is handed each diagram's frame and source to draw, and shift is how many levels a
 // heading moves down: one by default, since the entity's title is the h1.
 
 var TAGS = {
@@ -41,6 +42,27 @@ function renderBlock(b, h) {
       var pre = h.el('pre');
       h.append(pre, h.el('code', null, b.text || ''));
       return pre;
+    }
+    case 'mermaid': {
+      // The source is always in the page, under the picture; the frame draws
+      // the picture and nothing in it can reach the page.
+      var fig = h.el('figure', { class: 'diagram' });
+      // The picture takes no pointer and no Tab stop: a frame with focus keeps
+      // every key from the page's shortcuts, and leaving it raises the
+      // window's focus event, which reads the workspace again. Under the
+      // strict level a diagram has nothing to click, and the source is below.
+      var frame = h.el('iframe', { class: 'diagram-frame', src: '/static/diagram.html', sandbox: 'allow-scripts', title: 'Diagram', loading: 'lazy', tabindex: '-1' });
+      var why = h.el('p', { class: 'diagram-error hint', hidden: true });
+      var src = h.el('details', { class: 'diagram-src' });
+      h.append(src, h.el('summary', null, 'Diagram source'));
+      var pre2 = h.el('pre');
+      h.append(pre2, h.el('code', null, b.text || ''));
+      h.append(src, pre2);
+      h.append(fig, frame);
+      h.append(fig, why);
+      h.append(fig, src);
+      if (h.diagram) h.diagram(frame, b.text || '', fig);
+      return fig;
     }
     case 'comment': return h.el('p', { class: 'comment', title: 'A comment in the file, which a rendered page would hide' }, b.text || '');
     case 'h': {

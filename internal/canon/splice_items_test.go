@@ -35,7 +35,7 @@ metrics:
 
 func loadModel(t *testing.T) *omap.Map {
 	t.Helper()
-	m, nonMap, err := LoadDocMap(model, Mode12)
+	m, nonMap, err := LoadDocMap(model)
 	if err != nil || nonMap != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -50,7 +50,7 @@ func item(t *testing.T, m *omap.Map, list string, i int) *omap.Map {
 
 func spliceModel(t *testing.T, want *omap.Map) string {
 	t.Helper()
-	out, err := SpliceMapping([]byte(model), want, Mode12)
+	out, err := SpliceMapping([]byte(model), want)
 	if err != nil {
 		t.Fatalf("splice: %v", err)
 	}
@@ -179,12 +179,12 @@ func TestSpliceItemAppendBesideItemEdits(t *testing.T) {
 // it, at the key's column.
 func TestSpliceItemKeyAddAfterDashLine(t *testing.T) {
 	const src = "datasets:\n  - name: orders   # main\n  # next\n  - name: customers\n"
-	want, _, err := LoadDocMap(src, Mode12)
+	want, _, err := LoadDocMap(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	item(t, want, "datasets", 0).Set("source", "sales.public.orders")
-	out, err := SpliceMapping([]byte(src), want, Mode12)
+	out, err := SpliceMapping([]byte(src), want)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,12 +198,12 @@ func TestSpliceItemKeyAddAfterDashLine(t *testing.T) {
 // in block style; the items around it keep their bytes, comments included.
 func TestSpliceFlowItemRewrittenAlone(t *testing.T) {
 	const src = "datasets:\n  - {name: a, source: s.a}   # first\n  # between\n  - name: b   # second\n    source: s.b\n"
-	want, _, err := LoadDocMap(src, Mode12)
+	want, _, err := LoadDocMap(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	item(t, want, "datasets", 0).Set("description", "A.")
-	out, err := SpliceMapping([]byte(src), want, Mode12)
+	out, err := SpliceMapping([]byte(src), want)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,12 +217,12 @@ func TestSpliceFlowItemRewrittenAlone(t *testing.T) {
 // untouched bytes survive and the new line ends as the others do.
 func TestSpliceCRLF(t *testing.T) {
 	const src = "datasets:\r\n  - name: a\r\n    source: s.a\r\n"
-	want, _, err := LoadDocMap(src, Mode12)
+	want, _, err := LoadDocMap(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	item(t, want, "datasets", 0).Set("description", "First.")
-	out, err := SpliceMapping([]byte(src), want, Mode12)
+	out, err := SpliceMapping([]byte(src), want)
 	if err != nil {
 		t.Fatal(err)
 	}

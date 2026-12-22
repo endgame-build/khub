@@ -4,9 +4,9 @@
     "seed": 1,
     "today": "2026-01-15",
     "preset": "build-hub",
-    "khub_version": "0.37.0",
+    "khub_version": "0.38.1",
     "total": 300,
-    "tree_sha256": "72d34b1748038eb36bba47c4df92255b6f655100ef622baaaa3099fb06d604ef"
+    "tree_sha256": "2753511bf879e8a87bdbd2be2f2ad5fe0260e52bbdd06287397ad42251bb8586"
   },
   "env": [
     "KHUB_PARITY_NOW=2026-01-15",
@@ -33,10 +33,10 @@
         "schema"
       ],
       "exit": 0,
-      "stdout_bytes": 74435,
+      "stdout_bytes": 76643,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "b6a5b05f5a0950a56e13aef6a3bad798c60543ee04bdcbe7cd39a8f676549130"
+      "sha256": "10124d8a394076814b1a6c5f8bbe0e6f51e587fd5ccde93a2dfc4a6c388939bc"
     },
     {
       "label": "check",
@@ -44,10 +44,10 @@
         "check"
       ],
       "exit": 0,
-      "stdout_bytes": 3884,
+      "stdout_bytes": 4105,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "823f2ce44fe97050b1e2372dbbe64d9810a03d6af19bf3c4f51460a98cb1fd07"
+      "sha256": "e27e5ab5dac4dcc7342eec374c5d78f48b52b73fe6ff2edfd7c1d0ec913a2873"
     },
     {
       "label": "check --strict",
@@ -56,10 +56,10 @@
         "--strict"
       ],
       "exit": 1,
-      "stdout_bytes": 3884,
+      "stdout_bytes": 4105,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "46b06771a11492790765491efa8f217b8d8ff60a557631d1d9f02be9e6000d98"
+      "sha256": "37d6f9d338b4da889766682205d4fc3a96984650d887a51088d44301be7ce2e5"
     },
     {
       "label": "check --stale",
@@ -68,10 +68,10 @@
         "--stale"
       ],
       "exit": 1,
-      "stdout_bytes": 5437,
+      "stdout_bytes": 5658,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "70eca02ba6d07c935edc7db81509eb1546209fbf89defb47c290146997e8df1c"
+      "sha256": "650228a849d9f6ff6aac3223c5f1ee88f447de062b4768e3f096fa3cc42ac5bb"
     },
     {
       "label": "check --require-verified",
@@ -80,10 +80,10 @@
         "--require-verified"
       ],
       "exit": 1,
-      "stdout_bytes": 35411,
+      "stdout_bytes": 35632,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "fbf716140186c272d6d02beb863d2df7a409e15d48011b67d526041dd149fed2"
+      "sha256": "a69413df60262df1021e057ccce3297947582897b518aadf423d1abc80ba7441"
     },
     {
       "label": "validate (whole corpus)",
@@ -91,10 +91,10 @@
         "validate"
       ],
       "exit": 0,
-      "stdout_bytes": 69,
+      "stdout_bytes": 9981,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "c1e41b2f0be83c3b701e26a6337cb5c2e5668f5efba8818e8fcef2d1fc5236a1"
+      "sha256": "69aabd3b1b7a3055a250d31a11d4ee2af66316cbcfe9ce8a26f74e831ca30f9c"
     },
     {
       "label": "validate \u003cone entity\u003e",
@@ -340,10 +340,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 292,
+      "stdout_bytes": 306,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "22e9e74d32b44163f7e6f36ae59fbf34172ee1da29c99561216e559882d8e320"
+      "sha256": "2b2aa2c88e0ced70cc2dbd613d07f2ae843404f3a40f33c6e28b587ff1fbdfb9"
     },
     {
       "label": "upgrade",
@@ -352,10 +352,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 293,
+      "stdout_bytes": 307,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "6f063f0e8a96edd9c4c534f6ebeaa08f614807124eadbc23d70816546634c68e"
+      "sha256": "cbbd22b2571f50029ef381151ea7b0a70793dcf427e0631bf3862c6826321870"
     },
     {
       "label": "schema show \u003ctype\u003e",
@@ -365,10 +365,10 @@
         "requirement"
       ],
       "exit": 0,
-      "stdout_bytes": 5744,
+      "stdout_bytes": 5912,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "d4b1eecee2802410c152b9ae4c6b3b39491b16e82089479fba91cf966904ea93"
+      "sha256": "74c2b6cfa3103e199149c7b7fe1c23759a58ac673c2d78d235abf69ca524076c"
     }
   ]
 }

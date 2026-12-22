@@ -18,8 +18,8 @@ func TestAliasBombIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadDocMode(string(raw), Mode12); err == nil || !strings.Contains(err.Error(), "aliases expand past") {
-		t.Fatalf("LoadDocMode = %v", err)
+	if _, err := LoadDoc(string(raw)); err == nil || !strings.Contains(err.Error(), "aliases expand past") {
+		t.Fatalf("LoadDoc = %v", err)
 	}
 	for _, doc := range []struct{ text, fmt string }{
 		{"---\ntype: note\n" + string(raw) + "---\n", "md"},
@@ -35,7 +35,7 @@ func TestAliasBombIsRefused(t *testing.T) {
 // Ordinary aliasing loads: a few repeated values stay far under the budget.
 func TestModestAliasesLoad(t *testing.T) {
 	doc := "base: &b {owner: noor, tier: gold}\ny: *b\nz: [*b, *b]\n"
-	if _, err := LoadDocMode(doc, Mode12); err != nil {
+	if _, err := LoadDoc(doc); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -44,10 +44,10 @@ func TestModestAliasesLoad(t *testing.T) {
 // anchor's size, and a flat document of any size never trips it.
 func TestAliasBudgetCountsExpansion(t *testing.T) {
 	big := "a: &a [" + strings.Repeat("x, ", MaxAliasNodes/2) + "x]\n"
-	if _, err := LoadDocMode(big+"b: *a\n", Mode12); err != nil {
+	if _, err := LoadDoc(big + "b: *a\n"); err != nil {
 		t.Fatalf("one alias under the budget: %v", err)
 	}
-	if _, err := LoadDocMode(big+"b: *a\nc: *a\nd: *a\n", Mode12); err == nil {
+	if _, err := LoadDoc(big + "b: *a\nc: *a\nd: *a\n"); err == nil {
 		t.Fatal("three aliases past the budget loaded")
 	}
 }
@@ -98,7 +98,7 @@ func TestPlainScalarKeepsASpaceRun(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		back, _, err := LoadDocMap(text, Mode12)
+		back, _, err := LoadDocMap(text)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func TestExoticBreaksRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			back, _, err := LoadDocMap(first, Mode12)
+			back, _, err := LoadDocMap(first)
 			if err != nil {
 				t.Fatal(err)
 			}

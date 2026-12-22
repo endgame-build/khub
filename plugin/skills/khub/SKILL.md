@@ -50,7 +50,7 @@ Never hardcode a type or a field: the first four rows read the live schema.
 | connect or disconnect two entities | `khub link` / `khub unlink <id> <predicate> <target> --format json` | `changed: false` was a no-op |
 | delete an entity | `khub remove <id> --format json` | refused while something points at it: `neighbors <id> --in` |
 | read in an external OKF bundle | `khub import --okf <bundle> [--type-map <file>] --format json` | read `skipped` and `unresolved` |
-| merge another tool's Apache Ossie semantic model | `khub import --ossie <model.yaml> --format json` (khub 0.37.0 and later) | read `skipped`; new items land as drafts, existing ones keep their khub fields |
+| merge another tool's Apache Ossie semantic model | `khub import --ossie <model.yaml> --format json` (where `import --help` lists `--ossie`) | read `skipped`; new items land as drafts, existing ones keep their khub fields |
 | record that someone reviewed an entity | `khub verify <id> --by <actor> --format json` | see **Write** for who may be named |
 | check one entity you wrote | `khub validate <type>/<slug> --format json` | fix what `errors` names, then `validate` again |
 | check the whole graph before you finish | `khub check --format json` | fix the findings your change caused |
@@ -143,9 +143,10 @@ lists in `inbound` the edges a `--force` would leave dangling. `import` brings a
   conflict. Mint a separate draft only when your evidence is a different kind of record.
 - **Verify only a review that happened.** `verify --by` names who reviewed:
   `human:<name>` for a person who confirmed the content, `process:<name>` for a check that
-  ran. Never verify as `human:` on your own say-so. A later content or status edit
-  supersedes the review; reads show it in `trust`, and `khub check --require-verified
-  [--tier human]` fails on active entities below the tier.
+  ran; any other `<scheme>:<id>` reads as machine. Never verify as `human:` on your own
+  say-so. A later content or status edit supersedes the review; reads show it in
+  `trust`, and `khub check --require-verified [--tier human]` fails on active entities
+  below the tier.
 - **Exit 0 or it did not happen.** Claim a write only on exit 0 with an `id` in the JSON.
   Exit 2 is a refusal: read `error.code` and correct the call. Nothing was written, with
   three exceptions: `write_durability_uncertain` means the write published, so do not run
@@ -217,9 +218,10 @@ it left, with the reason.
   own directory and case-exact; a link that leaves the workspace is not checked. Legal,
   and it fails no gate. Fix the ones your change caused; leave the ones that were already
   there.
-- **`body` and `lenses`** — no finding at all. Word counts per section, and the review
-  questions the type declares, filtered to this entity's frontmatter (a lens may apply only
-  to one `kind` or `status`). khub computes and asks; the judgement is yours.
+- **`body` and `lenses`** — no finding in `validate`. Word counts per section, and the
+  review questions the type declares, filtered to this entity's frontmatter (a lens may
+  apply only to one `kind` or `status`). khub computes and asks; the judgement is yours.
+  Only `check --require-lenses` turns an unanswered lens into a failing finding.
 
 **Answer the lenses out loud** when you have just written or substantially changed a
 document. One line each, naming what you actually looked at:
@@ -227,6 +229,11 @@ document. One line each, naming what you actually looked at:
 > `single`: one statement — "the API returns 401 on an expired token". No "and".
 > `measurable`: **fails.** Body says "responds quickly". No number, no measurement point.
 > Rewriting as "p99 under 200 ms at the API edge".
+
+**Record the verdicts** when the workspace gates on them. `khub review --changed <path>...
+--format text` prints a prompt with each open lens, its `q`, the body and the reply shape;
+answer it, then `khub review --record <reply.json> --by <actor>`. A verdict goes stale when
+the body or the question changes. Record only what you judged, never a pass to clear a gate.
 
 **Evidence discipline.** Never assert what you did not verify. If a lens asks something you
 cannot check from what is in front of you — whether a component really depends on a

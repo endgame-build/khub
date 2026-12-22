@@ -56,8 +56,9 @@ type UpgradeOptions struct {
 // ConfigChange is one workspace-owned file upgrade touched. Name and Backup
 // are workspace-relative (.khub/storage.yaml, .khub/storage.yaml.bak); Action
 // is "created" (the workspace had none — nothing to lose, no backup),
-// "replaced", or "converted" for an ontology whose language moved to Ossie
-// and whose schema did not. An unchanged file is not reported at all. Backup
+// "replaced", "converted" for an ontology whose language moved to Ossie
+// and whose schema did not, or "renamed" for one whose types' own `status`
+// upgrade renamed (Types). An unchanged file is not reported at all. Backup
 // is "" when nothing was at risk: a replaced file whose only difference was
 // the provenance header collects no .bak, and neither does an ontology that
 // already declared what the preset ships.
@@ -65,6 +66,9 @@ type ConfigChange struct {
 	Name   string
 	Action string
 	Backup string
+	// Types names the types whose `status` an ActionRenamed change renamed to
+	// StatusRename, in the order the resolver refused them.
+	Types []string
 }
 
 // UpgradeResult is the outcome of one upgrade. Field order is the order the
@@ -99,6 +103,9 @@ type UpgradeResult struct {
 	// MigrationConflicts the ones left unchanged because their fields disagree.
 	Migrated           []migrate.Entity
 	MigrationConflicts []migrate.Conflict
+	// Reread lists the entities khub 0.38.0 read differently. They are left as
+	// written.
+	Reread []migrate.Entity
 }
 
 // lockedRemovals lists what the current schema locks and the candidate drops,
@@ -277,8 +284,18 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 		}
 		versionTo = merged.Version
 	} else {
-		// The workspace keeps its own types, and their language still moves.
-		change, reported, err := convertOntology(target, khubDir, preset, versionFrom)
+		// The workspace keeps its own types. A `status` of a type's own is
+		// renamed first, so the ontology resolves, and its language still moves.
+		renames, err := renameStatus(target, khubDir)
+		if err != nil {
+			return nil, err
+		}
+		config = append(config, renames...)
+		renamedOntology := false
+		for _, r := range renames {
+			renamedOntology = renamedOntology || r.Name == relTo(target, pyJoin(khubDir, presets.OntologyFile))
+		}
+		change, reported, err := convertOntology(target, khubDir, preset, versionFrom, renamedOntology)
 		if err != nil {
 			return nil, err
 		}
@@ -469,7 +486,7 @@ func restampConfig(configPath, key, value string) error {
 	if err != nil {
 		return err
 	}
-	v, err := canon.LoadDocMode(string(raw), canon.Mode12)
+	v, err := canon.LoadDoc(string(raw))
 	if err != nil {
 		return err
 	}
@@ -481,7 +498,7 @@ func restampConfig(configPath, key, value string) error {
 		return nil
 	}
 	cfg.Set(key, value)
-	out, err := canon.SpliceMapping(raw, cfg, canon.Mode12)
+	out, err := canon.SpliceMapping(raw, cfg)
 	if errors.Is(err, canon.ErrNoSplice) {
 		text, derr := canon.DumpWide(cfg)
 		if derr != nil {

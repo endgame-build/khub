@@ -16,7 +16,7 @@ f39215929ad512e3a09ba46b9c1e6f15a8724e41e6141149a30417c4fa99889a - bh/.khub/temp
 667bbf37016fafe178f933d77933e9ce8faceb6dff3b152aad46ef6963460e87 - bh/.khub/templates/requirement.yaml
 c60c8074374c44720397bcfcec717005c492fbdd794357027e7212a21df46ca9 - bh/.khub/templates/system.yaml
 7de7c7d270e148f1b17e86d012191fc63062804528cb15ba228e1d30c80c87e1 - bh/.khub/templates/use-case.yaml
-e24145bbf6d762099c3a0f31a13d8fa123b6cd90c3e061a1156fc0766fd66978 - bh/index.md
+62c14a0e18f183fef5fd32f7b753af13519467b16adb7e1fa1ab60d2869902ac - bh/index.md
 a6ce08186eb3ef7fa18cec43c5e73cfb409a4131c9ee137127af3ecf2409d31e - bh/knowledge/arc42.md
 bfd13bbde943a8fb0f9ea7370e9591b50fd65ff0b8980a0ed6bc874d8c97335d - bh/knowledge/components/cmp-queue.md
 5f50f5e2220bbb35824ce7e53e1a435741bb773061b1ae92974f905426a2b241 - bh/knowledge/components/cmp-search.md
@@ -37,5 +37,5 @@ ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - hub/.gitignor
 a2c31cd93628c7fbf444ce7882249a36be92119dd6c5ff009ec1e2ac45cc41ae - hub/clients/acme.md
 0a7ee752bea1dd6e9c52d6da14e006f1072e010837179f7a2cb88485bfb930d8 - hub/clients/globex.md
 f45956dd7f09252168c8d38a17170c3212b402bbf56b4b0dba3a7cd8634ac478 - hub/identity/team/noor.md
-518e855654bea5413bcb16f2dda56fa7a815f163eea40a741e01c440be86d781 - hub/index.md
+f8cc5689983f7081e9e9c091bb9920503989a44ffa7cac417fb2851676ef3228 - hub/index.md
 5455e3e89a68cc2e3279914a363fd04a8a414a364de550ff42d902d1b07d37ce - hub/projects/build/_index.md

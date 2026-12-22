@@ -95,7 +95,8 @@ does not. From khub 0.36.0 an upgrade also rewrites an ontology written in
 khub's own vocabulary as an Apache Ossie ontology, and until it runs every
 other command refuses with `schema_needs_upgrade`. A workspace that declares
 types of its own runs `khub upgrade --no-schema`, which keeps them and leaves
-the original in `.khub/ontology.yaml.bak`. That step is one-way: an
+the original in `.khub/ontology.yaml.bak`; from 0.38.0 it also renames a
+type's own `status` to `state` (`renamed` in `config`). That step is one-way: an
 older khub cannot read the converted file, so everyone working in the
 repository moves to the new version together. An `upgrade_recovery_failed` error names a retained journal under
 `.khub/generated/`; inspect it manually because khub does not auto-recover after a crash. A

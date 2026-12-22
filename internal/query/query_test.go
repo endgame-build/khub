@@ -210,6 +210,35 @@ func TestQueryMatchesListAndBoolFields(t *testing.T) {
 	}
 }
 
+// A plain `no` is text and matches as written. In a `bool` attribute a word
+// YAML 1.2 loads as text still filters as the boolean it stands for.
+func TestQueryReadsPlainWordsByYAML12(t *testing.T) {
+	ws := qws(t)
+	for rel, text := range map[string]string{
+		"clients/plain.md":         "---\ntype: client\nname: Plain\nindustry: no\n---\n",
+		"clients/octal.md":         "---\ntype: client\nname: Octal\nindustry: 0777\n---\n",
+		"projects/off/_index.md":   "---\ntype: project\nactive: off\n---\n",
+		"projects/quote/_index.md": "---\ntype: project\nactive: 'no'\n---\n",
+	} {
+		seedRaw(t, ws, rel, text)
+	}
+	for _, c := range []struct {
+		typ, field, wanted string
+		want               []string
+	}{
+		{"client", "industry", "no", []string{"plain"}},
+		{"client", "industry", "false", []string{}},
+		{"client", "industry", "777", []string{"octal"}},
+		{"project", "active", "false", []string{"off", "quote"}},
+		{"project", "active", "off", []string{"off"}},
+	} {
+		got := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr(c.typ), Fields: fields(c.field, c.wanted)}))
+		if !eq(got, c.want) {
+			t.Errorf("%s %s=%s: got %v, want %v", c.typ, c.field, c.wanted, got, c.want)
+		}
+	}
+}
+
 // TS-QRY-001-U05 (QRY-009): every match carries orphan/stale; the flags filter.
 func TestQueryCarriesAndFiltersFlags(t *testing.T) {
 	ws := qws(t)
@@ -335,7 +364,7 @@ ontology:
   entities:
     adr:
       attributes:
-        status: { enum: [proposed, accepted, rejected] }
+        decision: { enum: [proposed, accepted, rejected] }
       relations:
         supersedes: { to: adr, inverse: superseded, acyclic: true }
     repo: {}
@@ -347,10 +376,10 @@ storage:
 func inverseWS(t *testing.T) string {
 	t.Helper()
 	ws := wsFromSchema(t, inversePreset)
-	seed(t, ws, "adrs/first.md", kv{"type", "adr"}, kv{"title", "First"}, kv{"status", "rejected"})
+	seed(t, ws, "adrs/first.md", kv{"type", "adr"}, kv{"title", "First"}, kv{"decision", "rejected"})
 	seed(t, ws, "adrs/second.md",
-		kv{"type", "adr"}, kv{"title", "Second"}, kv{"status", "accepted"}, kv{"supersedes", "first"})
-	seed(t, ws, "adrs/live.md", kv{"type", "adr"}, kv{"title", "Live"}, kv{"status", "accepted"})
+		kv{"type", "adr"}, kv{"title", "Second"}, kv{"decision", "accepted"}, kv{"supersedes", "first"})
+	seed(t, ws, "adrs/live.md", kv{"type", "adr"}, kv{"title", "Live"}, kv{"decision", "accepted"})
 	return ws
 }
 
@@ -428,13 +457,13 @@ func TestMissingSkipsTypesThatCannotCarryTheName(t *testing.T) {
 // absent, null, or empty counts as a gap.
 func TestHasAndMissingOverAnAttribute(t *testing.T) {
 	ws := inverseWS(t)
-	seed(t, ws, "adrs/blank.md", kv{"type", "adr"}, kv{"title", "Blank"}, kv{"status", ""})
-	seed(t, ws, "adrs/nullish.md", kv{"type", "adr"}, kv{"title", "Nullish"}, kv{"status", nil})
-	has := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("adr"), Has: ptr("status")}))
+	seed(t, ws, "adrs/blank.md", kv{"type", "adr"}, kv{"title", "Blank"}, kv{"decision", ""})
+	seed(t, ws, "adrs/nullish.md", kv{"type", "adr"}, kv{"title", "Nullish"}, kv{"decision", nil})
+	has := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("adr"), Has: ptr("decision")}))
 	if !eq(has, []string{"first", "live", "second"}) {
 		t.Fatalf("got %v", has)
 	}
-	missing := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("adr"), Missing: ptr("status")}))
+	missing := sortedSlugs(mustQuery(t, ws, Filters{Type: ptr("adr"), Missing: ptr("decision")}))
 	if !eq(missing, []string{"blank", "nullish"}) {
 		t.Fatalf("got %v", missing)
 	}

@@ -472,7 +472,7 @@ func TestMalformedCollectionSuppressesDerivativeDangles(t *testing.T) {
 	}
 	collection := "knowledge/architecture/repos.yaml"
 	writeRaw(t, root, collection,
-		readRaw(t, root, collection)+"svc-a:\n  repo: acme/dup\n  status: active\n")
+		readRaw(t, root, collection)+"svc-a:\n  repo: acme/dup\n  state: active\n")
 
 	report := mustCheck(t, root, false)
 	if report.Passed() {
@@ -698,8 +698,8 @@ func TestRetentionSweepsCollectionRows(t *testing.T) {
 	root := collectionWS(t)
 	writeRaw(t, root, ".khub/policy.yaml", "policy:\n  repo: { retention: { days: 30 } }\n")
 	writeRaw(t, root, "knowledge/architecture/repos.yaml",
-		"old-row:\n  repo: acme/old\n  status: archived\n  created: 2025-11-01\n"+
-			"new-row:\n  repo: acme/new\n  status: active\n  created: 2026-01-10\n")
+		"old-row:\n  repo: acme/old\n  state: archived\n  created: 2025-11-01\n"+
+			"new-row:\n  repo: acme/new\n  state: active\n  created: 2026-01-10\n")
 
 	got := retentionIDs(mustCheckAt(t, root, false, testNow))
 	if !reflect.DeepEqual(got, []string{"repo/old-row"}) {

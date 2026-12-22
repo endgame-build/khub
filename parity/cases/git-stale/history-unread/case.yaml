@@ -1,0 +1,11 @@
+# A repository that lacks part of its history, as a partial clone does: the
+# entities dated from git are left out, and stderr says so.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["add", "requirement", "--title", "Old", "--kind", "functional"]
+- sh: "perl -pi -e \"s/^(updated|created):.*\\n//\" knowledge/requirements/req-old.md"
+- sh: "git init -q . && git add -A && git commit -qm seed && git commit -q --allow-empty -m two"
+- sh: "t=$(git rev-parse 'HEAD^{tree}') && rm -f .git/objects/$(echo $t | cut -c1-2)/$(echo $t | cut -c3-)"
+- argv: ["recent"]
+- argv: ["stale", "--days", "0"]
+- argv: ["backfill", "--dry-run"]
