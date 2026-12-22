@@ -10,7 +10,7 @@ tags:
 - alpha
 - beta
 kind: api
-status: proposed
+stage: proposed
 facet_id: Acme Corp
 x_note: café — ß straße
 body: "Body line one.\n\nSecond — paragraph 0.\n"

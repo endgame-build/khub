@@ -2,35 +2,142 @@
 
 **How a khub workspace is configured: author it once, extend it as the work demands.**
 
-A schema is authored in khub's own YAML vocabulary, split across three layer files under `.khub/`:
+A schema is three layer files under `.khub/`. The domain layer is an [Apache Ossie](https://github.com/apache/ossie) ontology, a vendor-neutral format other tools read too. The other two are khub's own:
 
 | File | Layer | Carries |
 |---|---|---|
-| `ontology.yaml` | the domain | per-type `attributes`, `relations`, `when` |
+| `ontology.yaml` | the domain | the types, their fields, relations and rules, as an Ossie ontology |
 | `policy.yaml` | this workspace's gates | `required`, `orphan`, `path_refs`, `retention`, `waive`, `locked`, `locked_relations` |
 | `storage.yaml` | where bytes land | `layout`, `path`, `format`, `id_prefix`, `id_date`, `id_ordinal`, `template` |
 
-`khub init` copies a preset's three files into `.khub/`; you edit them directly, and they carry no runtime tie to the hub. The three reunite at load time into one resolved contract every command reads — the layers merge on their **top-level keys** (`ontology:` / `policy:` / `storage:`), never on filenames, so one file carrying all three blocks resolves identically (useful for fixtures; three files is the canonical layout). Ontology declares which types exist; policy and storage only annotate them, and an entry for a type ontology never declared is a resolve error. See [`concepts.md`](concepts.md) for why the schema is the contract.
+`khub init` copies a preset's three files into `.khub/`; you edit them directly, and they carry no runtime tie to the hub. The three reunite at load time into one resolved contract every command reads. `policy:` and `storage:` merge on their **top-level keys**, never on filenames, so one file may carry both. The Ossie ontology is a document of its own: an Ossie object accepts no key the specification does not define, so it holds no policy or storage block. Ontology declares which types exist; policy and storage only annotate them, and an entry for a type ontology never declared is a resolve error. See [`concepts.md`](concepts.md) for why the schema is the contract.
 
-The split is what makes the ontology a clean projection surface: `ontology.yaml` is purely the domain — no paths, no gates, no khub plumbing — which is what an RDF/SHACL export or any external modeling tool wants to see.
+The split keeps `ontology.yaml` purely the domain: no paths, no gates, no khub plumbing. That is what lets it be a standard file. What khub knows and Ossie has no word for sits under `annotations.khub`, which the specification leaves open and asks other tools to keep as written.
 
 ## The base block is embedded, not copied
 
 Every entity inherits these base attributes:
 
 - `type` (text, required): the discriminator each kind pins its value on.
-- `status` (`draft | stable | deprecated`, default `stable`): the OKF lifecycle. `status: draft` is the manual publish flag. An absent status reads as `stable` and is never written.
+- `status` (`draft | stable | deprecated`, default `stable`): the OKF lifecycle. `status: draft` is the manual publish flag. An absent status reads as `stable` and is never written; any other value reads as unpublished (see [the CLI reference](cli.md#global-options)). A type may narrow `status` to some of these values or make it required, but a type that adds a value of its own, gives `status` another type, or sets a default outside these values is refused when the schema loads (`schema_error`): the fix is [`khub upgrade --no-schema`](cli.md#workspace).
 - `author` (text): the creator, set once. `created` (date, required) and `updated` (date).
 - The OKF fields `title`, `description` and `resource` (text; `resource` is the canonical URI, khub's link-out), plus `tags` (list) and `aliases` (list: other names an ID lookup resolves to, after every slug lookup misses; see [Lookup](cli.md#lookup)).
 - The OKF provenance and trust families, all objects or lists of objects: `generated` (`{by, at}`, the last writer), `verified` (a list of `{by, at, rev}` review events; a single mapping counts as a one-item list), `stale_after` (a datetime), `sources` (a list of `{resource, id, title, author, usage_count, last_modified, usage_window}`, what the concept was derived from) and `usage_window` (`{from, to}`). khub writes `generated` on every content change it makes (see [Write semantics](cli.md#write-semantics)), `khub verify` appends to `verified` (see [Trust](cli.md#trust)), and a passed `stale_after` makes the entity stale whatever its age. A `sources[].id` and a body footnote `[^id]` cite each other, and `validate` reports either one alone as a gap.
 
-An OKF datetime (`generated.at`, `verified[].at`, `stale_after`, a source's `last_modified`, either window bound) is ISO 8601 with a `T` and an explicit offset, `Z` or `+hh:mm`; `add` and `edit` store it as written. A plain `datetime` field a preset declares keeps accepting a value without an offset, and a write still normalizes it. Three universal relations complete the base: `related`, `references` and `depends_on`, each `to: any` and `many: true`, with `depends_on` acyclic by contract. An OKF source entry is metadata, never an edge; a reference the graph should walk belongs in `references`.
+An OKF timestamp (`generated.at`, `verified[].at`, `stale_after`, a source's `last_modified`, either window bound) is an RFC 3339 date-time with a `T` and an explicit offset, `Z` or `+hh:mm`, or a date alone, which means the start of that day in UTC (OKF 0.3 §5); `add` and `edit` store it as written. khub itself stamps `generated.at` and `verified[].at` as date-times, since a read compares the two (see [Trust](cli.md#trust)). A plain `datetime` field a preset declares keeps accepting a value without an offset, and a write still normalizes it. Four universal relations complete the base: `related`, `references`, `depends_on` and `supersedes`, each `to: any` and `many: true`, with `depends_on` and `supersedes` acyclic by contract. `supersedes` is OKF's `superseded_by` (§5.4) stored the other way round, on the replacement, so the graph keeps one forward edge; export writes `superseded_by` on the entity it replaces and import reads it back (see [`khub export` and `khub import`](cli.md#projection-and-output)). An OKF source entry is metadata, never an edge; a reference the graph should walk belongs in `references`.
 
 The base is khub's own plumbing, not domain modelling, so it ships **embedded in the binary** (`presets/core/ontology.yaml`) and is supplied to every resolve — it is never written into a workspace, which keeps `ontology.yaml` purely the domain. Read the effective base with `khub schema base`. An authored `ontology.base` is **rejected** with a located error: the base is not an authoring surface (redefining it whole would silently change what `check`, `stale`, and the graph walks read), and the override mechanism is per-type, below.
 
-A type overrides a base attribute by redeclaring it in its own `attributes`: make `updated` required, make `title` required, relax `created` to optional. An override facet-merges (an unstated facet is inherited; an explicit `required: false` beats an inherited true); a redeclared `fields` or `items` replaces the base's whole, and so does a redeclared relation. One name cannot be both an attribute and a relation on a type; the schema refuses to load.
+A type overrides a base attribute by redeclaring it as a relationship of its own, or with a rule that names it: make `updated` required, make `title` required, relax `created` to optional. `status` keeps its lifecycle values (above). An override facet-merges (an unstated facet is inherited; an explicit `required: false` beats an inherited true); a redeclared `fields` or `items` replaces the base's whole, and so does a redeclared relation. One name cannot be both an attribute and a relation on a type; the schema refuses to load.
 
 ## Authoring a type
+
+`ontology.yaml` is an Ossie ontology document, version `0.3.0.dev0`. A type is a concept of type `EntityType`. Each field and each relation is a relationship of that concept, and a rule says what is required.
+
+```yaml
+version: 0.3.0.dev0
+name: demo
+ontology:
+  - concept: Trigger
+    type: ValueType
+    extends: [String]
+    requires:
+      - Trigger IN ('human', 'scheduled')
+  - concept: use-case
+    type: EntityType
+    requires:
+      - '"use-case".trigger'
+    relationships:
+      - name: trigger
+        roles: [{ concept: Trigger }]
+        multiplicity: ManyToOne
+        verbalizes: ['{use-case} is triggered by {Trigger}']
+      - name: served_by
+        roles: [{ concept: component }]
+        verbalizes: ['{use-case} is served by {component}']
+        annotations:
+          khub: { inverse: serves }
+    annotations:
+      khub: { when: someone describes what a user does end to end }
+```
+
+khub reads a profile of Ossie:
+
+| Ossie | khub reads it as |
+|---|---|
+| `concept` with `type: EntityType` | a type |
+| `concept` with `type: ValueType` | a named value type. It gives an attribute its scalar type through `extends` (`String` is `text`, `Integer`, `Decimal` and `Float` are `number`, `Date`, `DateTime` and `Boolean` are `date`, `datetime` and `bool`), an `enum` through `requires: X IN ('a', 'b')` and a `pattern` through `requires: REGEXP_LIKE(X, '…')` |
+| relationship with one role played by a value type | an attribute. `multiplicity: ManyToOne` or `OneToOne` makes it a scalar. Without a multiplicity it is a `list`, with `items` unless the role is `String` |
+| relationship with one role played by an entity type | a relation to that type. Without a multiplicity it is `many` |
+| relationship with one role played by `Any` | a relation `to: any` |
+| `requires: 'concept.name'` on the concept | `required` on that attribute or relation. It may name a base attribute the type does not redeclare. A name that matches nothing on the concept is refused (`invalid_schema`), and so is a base relation, which the type redeclares to require |
+
+khub's own facets sit under `annotations.khub`, which Ossie leaves open:
+
+| Where | Key | Meaning |
+|---|---|---|
+| concept | `when` | the capture cue |
+| concept | `optional: [name, …]` | `required: false` over a base attribute |
+| relationship | `attribute: { type, fields, items, … }` | the relationship is an attribute with this declaration, in the [attribute grammar](#khubs-own-vocabulary) of khub's own vocabulary. It is how an `object`, or a `list` with declared `items`, is written |
+| relationship | `default` | an attribute's default |
+| relationship | `to: [a, b]` | the types an `Any` role accepts, a union edge |
+| relationship | `inverse`, `acyclic` | as on a [relation](#khubs-own-vocabulary) in khub's own vocabulary |
+| document | `version` | a preset's own version. The top-level `version` is the Ossie specification's |
+
+A regular identifier in a rule matches without regard to case, and a double-quoted one matches exactly, so a name with a hyphen is written `"use-case"`. A pattern keeps khub's semantics, so the whole value must match.
+
+A type may be spelled like a built-in except for case, such as `string` or `date`. khub quotes the name in every rule, so it reads back as the type. Another Ossie tool may still take it for the built-in, so rename such a type if other tools read the file.
+
+Any other construct stays in the file as written and is not acted on, and [`khub schema`](cli.md#workspace) lists each one with the reason:
+
+- a rule in another form, and a rule declared on the document or on a relationship
+- `derived_by` anywhere, and `extends` and `identify_by` on an entity type
+- a value type's supertypes after the first
+- a relationship on a value type, and a relationship with no further role or with more than one
+- a presence rule that names one of those relationships, or any relationship of a concept that has a supertype
+
+What khub refuses:
+
+- A key the Ossie specification does not define, and an unknown key under any `annotations.khub`, are `raw_linkml_smuggled`. Other annotation keys belong to other tools and are left alone.
+- A concept declared twice, or named like a built-in, is `duplicate_type`.
+- A document that states another specification version, or none, is `schema_version_unsupported`.
+- A value type that extends no value type, a relationship declared twice on a concept, a base attribute redeclared as a relation (or the reverse), and a pattern RE2 cannot compile are `invalid_schema`.
+
+## How a value is read
+
+khub types an unquoted value by the YAML 1.2 core schema, plus the additions the table marks, in every file and on every command. Quotes always make it text.
+
+| Written | Read as |
+|---|---|
+| `true`, `false` | a boolean |
+| `yes`, `no`, `on`, `off` | text |
+| `0777` | the number 777. An octal is written `0o777` |
+| `1e5`, `.5`, `.5e3` | a number |
+| `1:30`, `_1` | text |
+| `1_000` | the number 1000. The core schema reads text |
+| `0b11` | the number 3. The core schema reads text |
+| `-0x1F`, `-0o17` | the numbers -31 and -15. The core schema takes no sign there and reads text |
+| `-.5e3`, `+.5e3` | text. The core schema reads a number; write `-0.5e3` for one |
+| `2026-01-15`, `2026-01-15T10:00:00Z` | a date, a datetime. The core schema reads text |
+
+A key follows the same rules, except that a decimal key such as `12e4` or `1.50` keeps the name it is written with. A whole number is named by its value, so `010:` and `10:` are one key, and a mapping that holds both does not parse.
+
+A `date` or `datetime` attribute takes the quoted spelling too. A `bool` attribute takes `yes`, `no`, `on`, `off`, `1` and `0`, and `query --published true` and a lens `when` read `published: yes` as true, while `get` shows the word as written.
+
+**A number, a boolean or a date in a `text` attribute is valid.** `title: 2026` is a title, and neither `validate` nor `check` reports it. A filter compares its printed form, so `query --title 2026` matches it. Quote the value to have `get --format json` answer a string.
+
+When khub writes a string that YAML 1.2 or the older YAML 1.1 would read as another type, it quotes the string, so every YAML reader gets the text back. khub 0.38.0 and older read some values, keys and merges otherwise, most of them in Markdown frontmatter, and [`khub upgrade --dry-run`](cli.md#workspace) lists each one.
+
+## khub's own vocabulary
+
+khub also reads a domain layer written in its own vocabulary. Four places use it:
+
+- **A workspace made by a khub older than 0.36.0.** Other commands [refuse it](cli.md#failures) until [`khub upgrade`](cli.md#workspace) converts it to Ossie. A workspace that declares types of its own converts with `khub upgrade --no-schema`, which keeps them; plain `khub upgrade` puts the shipped ontology in place, as it does for any workspace.
+- **A preset given with `--preset-source`.** `khub init` translates it, so the workspace always gets an Ossie ontology.
+- **`annotations.khub.attribute`** in an Ossie ontology, which declares an object or a list's items in the attribute grammar below.
+- **The embedded base block.**
+
+khub tells the two forms apart by the `ontology` key. A list of concepts is Ossie, and a mapping with `entities` is khub's vocabulary. A workspace declares its types in one form, in one document.
 
 A type is declared under `ontology.entities`, keyed by its name, carrying only domain semantics:
 
@@ -46,7 +153,7 @@ attributes:
 
 `relations:` is a map keyed by predicate → `{ to, many?, required?, inverse?, acyclic? }`. The field name *is* the predicate. `to` names a single type, a list of type names (a union edge), or `any` (polymorphic). A relation is single-valued by default; `many: true` makes it multi-valued. `required: true` makes it a completeness requirement, enforced by `khub check` over the active graph. `acyclic` lives here, on the predicate, because it is a property of the domain — a hierarchy edge is acyclic by meaning, not by workspace preference.
 
-A real snippet from the firm-ops preset shows the shape:
+The firm-ops preset, as it was written in this vocabulary, shows the shape:
 
 ```yaml
 # ontology.yaml
@@ -109,7 +216,7 @@ storage:
 
 `.khub/ignore` lists paths no scan reads, so an example corpus or test fixtures that declare a known `type` stay out of the graph: never an entity, a stray, or a misplaced finding. One pattern per line, a subset of gitignore:
 
-```
+```gitignore
 # a directory, anchored at the workspace root
 docs/examples/
 # a file at the root
@@ -141,6 +248,7 @@ Per type, keyed by the type's name — what `check` demands of it in *this* work
   policy:
     meeting: { retention: { days: 90, no_outbound: true } }   # a meeting that recorded nothing, after a quarter
   ```
+
 - `waive` — per-entity exemptions from `check`, each with the reason it is accepted. Keyed by the entity's slug, then by the `check` bucket it waives: `incomplete`, `orphans`, `dangling`, `body_shape` or `thin` — the findings that belong to one entity. A reason is required and may not be blank; any other bucket, a reason that is not a string, an entity naming no bucket (`x: {}` or `x:`), or an empty key (a plain `null:` or `~:`) is an `invalid_schema` refusal. Quote a slug YAML would read as something else — `'2024':`, `'0x10':`, `'true':` — or it is read as a number or boolean and turned back into text (`0x10:` is the slug `16`), and the waiver comes back stale.
 
   ```yaml
@@ -158,7 +266,7 @@ Per type, keyed by the type's name — what `check` demands of it in *this* work
 
 ## Capture cues (`when`)
 
-A type may declare `when` in its ontology entry — one line of domain language naming the moment to capture it ("a choice is made, rejected, or revisited between real alternatives"). `khub wire` renders every one of them into the managed block in `CLAUDE.md` / `AGENTS.md`, so an agent knows *when* to record without running the CLI; `khub schema show <type>` prints it too.
+A type may declare `when` under `annotations.khub` of its concept — one line of domain language naming the moment to capture it ("a choice is made, rejected, or revisited between real alternatives"). `khub wire` renders every one of them into the managed block in `CLAUDE.md` / `AGENTS.md`, so an agent knows *when* to record without running the CLI; `khub schema show <type>` prints it too.
 
 A cue is **pure domain language — never a file path**. For a singleton (edited, never added to), `wire` derives the edit target from the type's storage path at render time and appends it to the rendered cue (`— edit [knowledge/prd.md](knowledge/prd.md), never add a second`), so a moved file can never strand a stale link in the ontology. A test holds every shipped cue to embedding no markdown link.
 
@@ -166,7 +274,7 @@ A cue is **pure domain language — never a file path**. For a singleton (edited
 
 A minted id is `<prefix>-<YYYY-MM-DD>-<slug>`, with the prefix and the date each declared per type and each optional:
 
-```
+```text
 <prefix>-<slug>                when the type declares id_prefix
 <prefix>-<YYYY-MM-DD>-<slug>   … and id_date: true
 <slug>                         when it declares neither
@@ -311,7 +419,7 @@ A required heading added to a shipped template turns every existing body of that
 
 ### Lenses
 
-A template may carry `lenses:` — review questions for whoever is reading the document. khub resolves which apply, orders them and prints them beneath the per-section word counts of `khub validate <type>/<slug>` (as `lenses` and `body` under `--format json`, computed only for a single named entity); it never answers one and never turns one into a finding. The judgement is the reader's, and the point of a lens is that the reader can disagree with it.
+A template may carry `lenses:` — review questions for whoever is reading the document. khub resolves which apply, orders them and prints them beneath the per-section word counts of `khub validate <type>/<slug>` (as `lenses` and `body` under `--format json`, computed only for a single named entity); it never answers one. [`khub review`](cli.md#review) asks the open ones as one prompt and records the answers, and only `check --require-lenses` turns an open lens into a finding. The judgement is the reader's, and the point of a lens is that the reader can disagree with it.
 
 ```yaml
 lenses:
@@ -333,28 +441,44 @@ This page shows how to author a template. The template keys, how bodies are judg
 
 ## Extend
 
-Editing the `.khub/` layer files takes effect on the next command, with no build step, because every command resolves and introspects the schema at runtime. Adding a type (ontology), changing an enum (ontology), or moving a type's inventory (storage) is the entire override mechanism, and no surface code changes.
+Editing the `.khub/` layer files takes effect on the next command, with no build step, because every command resolves and introspects the schema at runtime. Adding a type (a concept in the ontology), changing an enum (the `IN` rule of its value type), or moving a type's inventory (storage) is the entire override mechanism, and no surface code changes.
 
 Inspect the effective schema with `khub schema` (full), `khub schema types`, `khub schema show <type>`, `khub schema edges`, and `khub schema base` (the embedded base block). For a complete worked schema, read the [firm-ops preset](firm-ops-preset.md).
 
 ## Editor validation (JSON Schema)
 
-khub publishes a JSON Schema (draft-07) of the layer-file vocabulary, so an editor can complete keys, show what each one means, and flag a typo'd key or a bad value as you type. One schema covers all three files, since any of them may carry any layer block. Get it in either of two ways:
+With a JSON Schema an editor completes keys, shows what each one means, and flags a typo'd key or a bad value as you type. The layer files need two:
 
-- `khub schema jsonschema` prints the schema for the khub you run, so it never describes keys your binary does not have. Its output is set out in [the command reference](cli.md#workspace). Save it with `TTY_COMPATIBLE=1 khub schema jsonschema > .khub/layers.schema.json` and run it again after you upgrade khub.
-- [`schemas/layers.schema.json`](../schemas/layers.schema.json) in this repository holds the same bytes, from `https://raw.githubusercontent.com/endgame-build/khub/v<version>/schemas/layers.schema.json` for any release that ships the command. A Go test fails when the file and the binary disagree.
+- **`policy.yaml` and `storage.yaml`** use khub's own. One schema (draft-07) covers both files, since either may carry either block.
+- **`ontology.yaml`** uses the one Apache Ossie publishes, at the commit khub is tested against. Ossie has since renamed `ontology` to `concepts` under the same version string, so a link to its main branch would reject the file.
 
-Point the editor at it. With the YAML language server (VS Code's YAML extension, and editors built on it), map the files in settings, so the layer files stay as `khub init` wrote them. khub reads the layer files as YAML 1.2, which is the language server's default: leave `yaml.yamlVersion` unset. In 1.1 mode the server reads unquoted `yes`, `no`, `on`, `off`, `y` and `n` as booleans, so it flags values khub reads as strings, such as `enum: [yes, no]`.
+Get khub's schema in either of two ways:
+
+- `khub schema jsonschema` prints the schema for the khub you run, so it never describes keys your binary does not have. Its output is set out in [the command reference](cli.md#workspace). Save it with `TTY_COMPATIBLE=1 khub schema jsonschema > .khub/policy-storage.schema.json` and run it again after you upgrade khub.
+- [`schemas/policy-storage.schema.json`](../schemas/policy-storage.schema.json) in this repository holds the same bytes, from `https://raw.githubusercontent.com/endgame-build/khub/v<version>/schemas/policy-storage.schema.json` for any release that ships the command. A Go test fails when the file and the binary disagree.
+
+Point the editor at both. With the YAML language server (VS Code's YAML extension, and editors built on it), map the files in settings:
 
 ```json
 "yaml.schemas": {
-  ".khub/layers.schema.json": [".khub/ontology.yaml", ".khub/policy.yaml", ".khub/storage.yaml"]
+  ".khub/policy-storage.schema.json": [".khub/policy.yaml", ".khub/storage.yaml"],
+  "https://raw.githubusercontent.com/apache/ossie/4d70c2a1e8ad6675fa8d0819a7c8bf061997e3d1/ontology/ontology.json": ".khub/ontology.yaml"
 }
 ```
 
-Or put a modeline at the top of each file: `# yaml-language-server: $schema=layers.schema.json`. The path is relative to the file. `khub upgrade` replaces an edited layer file with the preset's and keeps your copy as `<name>.bak`, so a modeline does not survive an upgrade and the settings mapping does.
+Or put a modeline at the top of a file, with a path relative to it: `# yaml-language-server: $schema=policy-storage.schema.json`. `khub upgrade` replaces an edited layer file with the preset's and keeps your copy as `<name>.bak`, so a modeline does not survive an upgrade and the settings mapping does.
 
-The JSON Schema checks one value at a time: the keys each mapping allows, the value sets (`layout`, `format`, attribute `type`, the findings a waiver names), the `id_prefix` and `template` patterns, a retention `days` of at least 1, a non-blank waiver reason, and that a storage entry states its `layout`, a relation its `to` and a retention rule its `days`. It accepts every boolean form khub reads (`yes`, `on`, `1`). It cannot check a rule that spans fields or files: the layout and format matrix, `fields` on a type other than `object` or `items` on one other than `list`, a policy or storage entry for a type ontology does not declare, a relation to an unknown type, a `locked_relations` name the type does not declare. Nor can it say some rules on one value that the loader checks: a storage path that leaves the workspace or names a reserved file, the placeholders of a path template, an attribute `pattern` that is not valid RE2, a retention `days` written as `30.0`. khub reports those when it loads the schema, so the next khub command names them. An empty or comment-only file passes, as khub reads it as empty. The JSON Schema is stricter than khub in one place: khub also reads a layer block or a whole file written as `false`, `0`, `''` or an empty list as empty, and the JSON Schema asks for a mapping or nothing.
+khub reads the layer files as YAML 1.2, which is the language server's default, so leave `yaml.yamlVersion` unset. In 1.1 mode the server reads an unquoted `yes`, `no`, `on`, `off`, `y` or `n` as a boolean, and flags one khub reads as a string, such as `id_prefix: no`.
+
+khub's schema checks one value at a time: the keys each mapping allows, the value sets (`layout`, `format`, the findings a waiver names), the `id_prefix` and `template` patterns, a retention `days` of at least 1, a non-blank waiver reason, and that a storage entry states its `layout` and a retention rule its `days`. It accepts every boolean form khub reads (`yes`, `on`, `1`). An empty or comment-only file passes, as khub reads it as empty.
+
+Some mistakes pass in the editor, and the next khub command names them when it loads the schema:
+
+- A rule that spans fields or files: the layout and format matrix, an entry for a type the ontology does not declare, a `locked_relations` name the type does not declare.
+- A rule on one value that JSON Schema cannot say: a storage path that leaves the workspace or names a reserved file, the placeholders of a path template, a retention `days` written as `30.0`.
+- A key khub does not know under `annotations.khub` in `ontology.yaml`. Ossie leaves annotations open, so its schema accepts `wehn` for `when`.
+
+khub's schema is stricter than khub in two places. It refuses an `ontology` block, which belongs in `ontology.yaml`. It also asks for a mapping or nothing where khub reads a block or a whole file written as `false`, `0`, `''` or an empty list as empty.
 
 ## Open schema and `--strict`
 

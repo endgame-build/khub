@@ -206,12 +206,16 @@ func TestRowsShowARedeclaredBaseAttribute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const anchor = "        decision:\n          enum:\n"
-	if !strings.Contains(string(raw), anchor) {
-		t.Fatalf("ontology.yaml no longer holds %q", anchor)
+	// The adr concept gains `status`, redeclared over the base and narrowed
+	// to two lifecycle values.
+	const types, anchor = "ontology:\n", "  - name: decision\n"
+	if strings.Count(string(raw), anchor) != 1 || !strings.Contains(string(raw), types) {
+		t.Fatalf("ontology.yaml no longer holds %q once", anchor)
 	}
-	writeFile(t, ontology, strings.Replace(string(raw), anchor,
-		"        status:\n          enum: [proposed, accepted, rejected]\n"+anchor, 1))
+	text := strings.Replace(string(raw), types, types+
+		"- { concept: AdrStatus, type: ValueType, extends: [String], requires: [\"AdrStatus IN ('draft', 'stable')\"] }\n", 1)
+	writeFile(t, ontology, strings.Replace(text, anchor,
+		"  - { name: status, roles: [{ concept: AdrStatus }], multiplicity: ManyToOne, verbalizes: ['{adr} has status {AdrStatus}'] }\n"+anchor, 1))
 	for typ, want := range map[string]bool{"adr": true, "component": false} {
 		set, err := Rows(root, typ, now)
 		if err != nil {
@@ -224,12 +228,32 @@ func TestRowsShowARedeclaredBaseAttribute(t *testing.T) {
 				continue
 			}
 			found = true
-			if enum := get(t, m, "enum").([]any); len(enum) != 3 || enum[0] != "proposed" {
+			if enum := get(t, m, "enum").([]any); len(enum) != 2 || enum[0] != "draft" {
 				t.Errorf("%s status enum = %v", typ, enum)
 			}
 		}
 		if found != want {
 			t.Errorf("%s shows a status column = %v, want %v", typ, found, want)
+		}
+	}
+}
+
+// Every spelling of a boolean is one value in a `bool` column, so the page
+// groups and filters it as `query --published true` does.
+func TestRowsReadABoolAsQueryDoes(t *testing.T) {
+	root := initWS(t, "firm-ops")
+	for slug, spelling := range map[string]string{"a": "yes", "b": "true", "c": `"on"`, "d": "no", "e": "false"} {
+		writeFile(t, filepath.Join(root, "case-studies", slug+".md"),
+			"---\ntype: case-study\ntitle: "+slug+"\npublished: "+spelling+"\n---\n")
+	}
+	set, err := Rows(root, "case-study", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for slug, want := range map[string]string{"a": "True", "b": "True", "c": "True", "d": "False", "e": "False"} {
+		attrs := get(t, rowByID(t, set, "case-study/"+slug), "attrs").(*omap.Map)
+		if got := get(t, attrs, "published"); got != want {
+			t.Errorf("%s published = %v, want %s", slug, got, want)
 		}
 	}
 }

@@ -132,8 +132,9 @@ func TestExportWritesOneConceptPerEntity(t *testing.T) {
 	}
 }
 
-// Every directory gets an index; only the root one has frontmatter, and it
-// holds okf_version alone. Entries carry the concept's description on one line.
+// Every directory gets an index; only the root one has frontmatter: with no
+// workspace index.md, okf_version and the pointer to the ontology. Entries
+// carry the concept's description on one line.
 func TestExportWritesSection8Indexes(t *testing.T) {
 	root := newWS(t)
 	seedCells(t, root)
@@ -143,7 +144,7 @@ func TestExportWritesSection8Indexes(t *testing.T) {
 		"notes/index.md", "sheets/index.md"}; !slices.Equal(res.Indexes, want) {
 		t.Fatalf("indexes %v", res.Indexes)
 	}
-	if got, want := read(t, out, "index.md"), "---\nokf_version: '0.2'\n---\n# Subdirectories\n\n"+
+	if got, want := read(t, out, "index.md"), "---\nokf_version: '0.3'\nx-khub-ontology: /ontology.yaml\n---\n# Subdirectories\n\n"+
 		"* [cards](cards/index.md)\n* [data](data/index.md)\n* [notes](notes/index.md)\n"+
 		"* [sheets](sheets/index.md)\n"; got != want {
 		t.Fatalf("root index\n got: %q\nwant: %q", got, want)
@@ -178,7 +179,7 @@ func TestExportHoldsEntitiesOnly(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{".khub-export", "index.md", "notes/a.md", "notes/index.md"}; !slices.Equal(got, want) {
+	if want := []string{".khub-export", "index.md", "notes/a.md", "notes/index.md", "ontology.yaml"}; !slices.Equal(got, want) {
 		t.Fatalf("bundle holds %v", got)
 	}
 }
@@ -334,5 +335,110 @@ func TestExportReportsAnOldBundleItCouldNotRemove(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(out, "cards")); err != nil || info.Mode().Perm() == 0o555 {
 		t.Fatalf("the target still holds the old bundle: %v", err)
+	}
+}
+
+// Lens verdicts leave `verified` for `x-khub-lenses`, through the splice, so
+// a comment and the reviews stay; a `verified` holding only verdicts is
+// dropped; verdicts left in `verified` beside `x-khub-lenses` follow the ones
+// there; an entity without verdicts is copied byte for byte.
+func TestExportMovesLensVerdicts(t *testing.T) {
+	root := newWS(t)
+	mixed := "---\ntype: note\ntitle: Mixed  # kept\nverified:\n" +
+		"- {by: human:a, at: 2026-01-01T00:00:00Z}\n" +
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: rule, verdict: holds}\n---\nBody.\n"
+	write(t, root, "notes/mixed.md", mixed)
+	write(t, root, "notes/lens.md", "---\ntype: note\ntitle: Lens\nverified:\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: rule, verdict: holds}\n---\n")
+	write(t, root, "notes/half.md", "---\ntype: note\ntitle: Half\nverified:\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: old, verdict: holds}\n"+
+		"x-khub-lenses:\n- {by: agent/x, at: 2026-01-03T00:00:00Z, lens: new, verdict: holds}\n---\n")
+	plain := "---\ntype: note\ntitle: Plain   # spacing kept\nverified:\n- {by: human:a, at: 2026-01-01T00:00:00Z}\n---\n"
+	write(t, root, "notes/plain.md", plain)
+	out := filepath.Join(t.TempDir(), "bundle")
+	run(t, root, out, export.Options{})
+	got := read(t, out, "notes/mixed.md")
+	for _, want := range []string{"title: Mixed  # kept\n", "by: human:a", "x-khub-lenses:", "lens: rule"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("mixed lacks %q:\n%s", want, got)
+		}
+	}
+	if v, l := strings.Index(got, "verified:"), strings.Index(got, "x-khub-lenses:"); v < 0 || l < v ||
+		strings.Contains(got[v:l], "lens:") {
+		t.Fatalf("a verdict stayed in verified:\n%s", got)
+	}
+	lens := read(t, out, "notes/lens.md")
+	if strings.Contains(lens, "verified:") || !strings.Contains(lens, "x-khub-lenses:") {
+		t.Fatalf("lens-only verified should be dropped:\n%s", lens)
+	}
+	half := read(t, out, "notes/half.md")
+	if strings.Contains(half, "verified:") || strings.Index(half, "lens: new") > strings.Index(half, "lens: old") {
+		t.Fatalf("a legacy verdict should follow the moved ones:\n%s", half)
+	}
+	if got := read(t, out, "notes/plain.md"); got != plain {
+		t.Fatalf("plain changed\n got: %q\nwant: %q", got, plain)
+	}
+}
+
+// The root index.md carries the workspace's bundle metadata as reindex keeps
+// it, plus the ontology pointer; the ontology is copied byte for byte and
+// listed in the marker, so --force replaces the bundle again.
+func TestExportCarriesBundleMetadataAndOntology(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/a.md", "---\ntype: note\n---\n")
+	write(t, root, "index.md", "---\n# the bundle\ntitle: Cells   # spaced\nlicense: CC-BY-4.0\nokf_version: '0.2'\n---\n# old body\n")
+	out := filepath.Join(t.TempDir(), "bundle")
+	res := run(t, root, out, export.Options{})
+	if !slices.Equal(res.Assets, []string{"ontology.yaml"}) {
+		t.Fatalf("assets %v", res.Assets)
+	}
+	want := "---\n# the bundle\ntitle: Cells   # spaced\nlicense: CC-BY-4.0\nokf_version: '0.3'\n" +
+		"x-khub-ontology: /ontology.yaml\n---\n"
+	if got := read(t, out, "index.md"); !strings.HasPrefix(got, want) || strings.Contains(got, "old body") {
+		t.Fatalf("root index\n got: %q\nwant prefix: %q", got, want)
+	}
+	if got, want := read(t, out, "ontology.yaml"), read(t, root, ".khub/ontology.yaml"); got != want {
+		t.Fatalf("ontology copy differs")
+	}
+	if !strings.Contains(read(t, out, ".khub-export"), "- ontology.yaml\n") {
+		t.Fatalf("marker does not list the ontology:\n%s", read(t, out, ".khub-export"))
+	}
+	run(t, root, out, export.Options{Force: true})
+
+	write(t, root, "index.md", "---\ntitle: [unclosed\n---\n")
+	if _, err := export.Export(root, filepath.Join(t.TempDir(), "b2"), export.Options{}); code(t, err) != "malformed_index" {
+		t.Fatalf("malformed root frontmatter: %v", err)
+	}
+}
+
+// The replaced concept's superseded_by is the derived one: it replaces a value
+// the entity holds, and two spellings of one replacement count it once.
+func TestExportWritesTheDerivedSupersededBy(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/old.md", "---\ntype: note\ntitle: Old\nstatus: deprecated\n"+
+		"superseded_by: /notes/gone.md\n---\n")
+	write(t, root, "notes/new.md", "---\ntype: note\ntitle: New\nsupersedes: [old]\n---\n")
+	write(t, root, "notes/prior.md", "---\ntype: note\ntitle: Prior\nstatus: deprecated\n---\n")
+	write(t, root, "notes/next.md", "---\ntype: note\ntitle: Next\nsupersedes:\n- prior\n- note/prior\n---\n")
+	out := filepath.Join(t.TempDir(), "bundle")
+	run(t, root, out, export.Options{})
+	if got := read(t, out, "notes/old.md"); !strings.Contains(got, "superseded_by: /notes/new.md\n") ||
+		strings.Contains(got, "gone") {
+		t.Fatalf("want the derived superseded_by over the held one:\n%s", got)
+	}
+	if got := read(t, out, "notes/prior.md"); !strings.Contains(got, "superseded_by: /notes/next.md\n") {
+		t.Fatalf("two spellings of one replacement should count once:\n%s", got)
+	}
+}
+
+// Frontmatter only the scan's looser split reads refuses the export rather
+// than being copied unconverted.
+func TestExportRefusesFrontmatterOnlyTheScanReads(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/loose.md", "----\ntype: note\ntitle: Loose\nverified:\n"+
+		"- {by: agent/x, at: 2026-01-02T00:00:00Z, lens: rule, verdict: holds}\n----\n")
+	_, err := export.Export(root, filepath.Join(t.TempDir(), "bundle"), export.Options{})
+	if code(t, err) != "malformed_entity" || !strings.Contains(err.Error(), "notes/loose.md") {
+		t.Fatalf("want malformed_entity naming the file, got %v", err)
 	}
 }

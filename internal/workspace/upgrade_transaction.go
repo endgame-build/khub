@@ -54,7 +54,14 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	}
 	// Replacement upgrades can repair invalid current schemas. --no-schema
 	// still validates the preserved schema when preparing the candidate below.
-	old, _ := introspect.LoadSchema(root)
+	old, oldErr := introspect.LoadSchemaAnyVocabulary(root)
+	// An ontology in an Ossie version this khub does not read was written by
+	// another khub. Replacing it would undo that binary's work, so the upgrade
+	// refuses and names the version.
+	var unread *errs.Located
+	if errors.As(oldErr, &unread) && unread.Code == "schema_version_unsupported" {
+		return nil, unread
+	}
 	// A current schema that does not resolve still holds its locks: read them
 	// from the raw layer files, so one error cannot switch every lock off.
 	locks := old
@@ -120,6 +127,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	}
 	result.Migrated = migrated.Migrated
 	result.MigrationConflicts = migrated.Conflicts
+	result.Reread = migrated.Reread
 	writes, newDirs, err := upgradeDiff(candidate, before, dirs)
 	if err != nil {
 		return nil, err

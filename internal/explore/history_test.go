@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/values"
 )
 
 func gitIn(t *testing.T, root string, args ...string) {
@@ -193,6 +195,72 @@ func TestHistoryOfAShallowClone(t *testing.T) {
 	}
 	if got := commitsOf(t, out); !eq(got, []string{"edit: unknown"}) || get(t, out, "more") != true {
 		t.Errorf("commits %q, more %v", got, get(t, out, "more"))
+	}
+}
+
+// A partial clone without the trees cannot say which commits touched the file,
+// and that is not the same as none.
+func TestHistoryOfATreelessClone(t *testing.T) {
+	root, _ := historyWS(t)
+	gitIn(t, root, "config", "uploadpack.allowFilter", "true")
+	clone := filepath.Join(t.TempDir(), "clone")
+	from := filepath.ToSlash(root)
+	if !strings.HasPrefix(from, "/") {
+		from = "/" + from // a Windows drive
+	}
+	gitIn(t, root, "clone", "-q", "--filter=tree:0", "file://"+from, clone)
+	out, err := History(clone, "cap-pay", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if note := values.Str(get(t, out, "note")); get(t, out, "more") != true || !strings.Contains(note, "could not read") {
+		t.Errorf("more %v, note %q", get(t, out, "more"), note)
+	}
+	// Only git can date an entity without `updated`.
+	for ws, unread := range map[string]bool{root: false, clone: true} {
+		s, err := load(ws, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, node := range s.idx.Order {
+			path := filepath.Join(ws, filepath.FromSlash(s.idx.Paths[node]))
+			text, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text = regexp.MustCompile(`(?m)^updated:.*\n`).ReplaceAll(text, nil)
+			if err := os.WriteFile(path, text, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		recent, err := Recent(ws, 7, RecentLimit, now)
+		if err != nil || get(t, recent, "unread") != unread {
+			t.Errorf("recent: unread %v, want %v: %v", get(t, recent, "unread"), unread, err)
+		}
+	}
+}
+
+// A partial clone without old file contents lists the commits, says that it
+// cannot show them all, and blames that for a review it cannot place.
+func TestHistoryOfABloblessClone(t *testing.T) {
+	root, _ := historyWS(t)
+	gitIn(t, root, "config", "uploadpack.allowFilter", "true")
+	clone := filepath.Join(t.TempDir(), "clone")
+	from := filepath.ToSlash(root)
+	if !strings.HasPrefix(from, "/") {
+		from = "/" + from // a Windows drive
+	}
+	gitIn(t, root, "clone", "-q", "--filter=blob:none", "file://"+from, clone)
+	out, err := History(clone, "cap-pay", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := values.Str(get(t, out, "note"))
+	if len(commitsOf(t, out)) < 2 || !strings.Contains(note, "could not read") {
+		t.Errorf("commits %q, note %q", commitsOf(t, out), note)
+	}
+	if since, ok := get(t, out, "since_review").(*omap.Map); !ok || since.Value("found") == false && since.Value("reason") != note {
+		t.Errorf("since_review = %v", get(t, out, "since_review"))
 	}
 }
 

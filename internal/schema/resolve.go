@@ -17,12 +17,15 @@ import (
 	"github.com/endgame-build/khub/internal/fsio"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
 
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/ossie"
+	"github.com/endgame-build/khub/internal/values"
 )
 
 // schemaDoc is one authored document plus the file it came from. The name
@@ -38,6 +41,12 @@ type authoredLayers struct {
 	entities *omap.Map
 	policy   *omap.Map
 	storage  *omap.Map
+	// ossie is the Ossie ontology document, when one declares the types. Ossie
+	// has no include, so a workspace holds at most one.
+	ossie     *omap.Map
+	ossieFile string
+	// khubVocabulary reports an `ontology.entities` block.
+	khubVocabulary bool
 }
 
 // mergeLayers folds every authored document into the three layer accumulators.
@@ -73,7 +82,33 @@ func mergeLayers(docs []schemaDoc) (*authoredLayers, error) {
 
 	pre := &vocabCollector{}
 	for _, d := range docs {
-		addExtras(d.m, nil, pre, layerDocKeys...)
+		// An `ontology` that is a list is an Ossie ontology document. It is
+		// read whole by buildOssieDecls. An Ossie object accepts no key the
+		// specification does not define, so it carries no policy or storage
+		// block.
+		if IsOssieOntology(d.m) {
+			if out.ossie != nil {
+				return nil, errs.New("invalid_schema", fmt.Sprintf(
+					"Invalid schema at %s: a workspace holds one Ossie ontology document, and %s already declares the types",
+					d.name, out.ossieFile))
+			}
+			if got, has := d.m.Get("version"); got != ossie.Version {
+				stated := ""
+				if has && got != nil {
+					stated = fmt.Sprint(got)
+				}
+				return nil, errs.SchemaVersionUnsupported(d.name, stated, ossie.Version)
+			}
+			out.ossie, out.ossieFile = d.m, d.name
+			continue
+		}
+		for _, k := range d.m.Keys() {
+			switch k {
+			case "ontology", "policy", "storage", "version":
+			default:
+				pre.add("extra_forbidden", []string{k}, msgExtra)
+			}
+		}
 		// ontology (entities) / policy / storage — the one authored shape.
 		if v, ok := d.m.Get("ontology"); ok && v != nil && !pyFalsy(v) {
 			om, isMap := v.(*omap.Map)
@@ -89,11 +124,16 @@ func mergeLayers(docs []schemaDoc) (*authoredLayers, error) {
 						"override a base attribute by redeclaring it on the type "+
 						"(see `khub schema base`)")
 			}
-			addExtras(om, []string{"ontology"}, pre, authoredOntologyKeys...)
+			for _, k := range om.Keys() {
+				if k != "entities" {
+					pre.add("extra_forbidden", []string{"ontology", k}, msgExtra)
+				}
+			}
 			if ev, has := om.Get("entities"); has && ev != nil && !pyFalsy(ev) {
 				if err := mergeInto(out.entities, ev, d.name, "ontology.entities"); err != nil {
 					return nil, err
 				}
+				out.khubVocabulary = true
 			}
 		}
 		for _, layer := range []struct {
@@ -109,6 +149,11 @@ func mergeLayers(docs []schemaDoc) (*authoredLayers, error) {
 	}
 	if len(pre.list) > 0 {
 		return nil, smuggledError(pre.list)
+	}
+	if out.ossie != nil && out.khubVocabulary {
+		return nil, errs.New("invalid_schema", fmt.Sprintf(
+			"Invalid schema at ontology.entities: %s already declares the types as an Ossie ontology; "+
+				"a workspace declares its types in one form", out.ossieFile))
 	}
 	return out, nil
 }
@@ -160,6 +205,57 @@ func resolveIn(root string, baseDoc *omap.Map, schemaFiles []string) (*ResolvedS
 		return nil, err
 	}
 
+	schema, err := walkLayers(baseDoc, layers)
+	if err != nil {
+		return nil, err
+	}
+	if err := finishLayered(schema); err != nil {
+		return nil, err
+	}
+
+	declared := map[string]bool{}
+	for _, name := range schema.Entities.Keys() {
+		declared[name] = true
+	}
+	base := schema.Base.orEmpty()
+
+	types := NewOrdered[*ResolvedType]()
+	for _, name := range schema.Entities.Keys() {
+		decl, _ := schema.Entities.Get(name)
+		rt, err := resolveType(name, decl, base, declared)
+		if err != nil {
+			return nil, err
+		}
+		types.Set(name, rt)
+	}
+
+	baseAttributes := NewOrdered[*ResolvedAttribute]()
+	for _, an := range base.Attributes.Keys() {
+		ad, _ := base.Attributes.Get(an)
+		baseAttributes.Set(an, resolveAttr(an, ad, false))
+	}
+	baseRelations := NewOrdered[*ResolvedRelation]()
+	for _, rn := range base.Relations.Keys() {
+		rd, _ := base.Relations.Get(rn)
+		rr, err := resolveRelation("(base)", rn, rd, declared)
+		if err != nil {
+			return nil, err
+		}
+		baseRelations.Set(rn, rr)
+	}
+	resolved := &ResolvedSchema{
+		Types: types, BaseAttributes: baseAttributes, BaseRelations: baseRelations,
+		Unevaluated: schema.Unevaluated, KhubVocabulary: layers.khubVocabulary, ossie: layers.ossie != nil,
+	}
+	if err := validateResolved(resolved); err != nil {
+		return nil, err
+	}
+	return resolved, nil
+}
+
+// walkLayers runs the vocabulary walk over the merged layers and the base
+// document, and returns one declaration per type.
+func walkLayers(baseDoc *omap.Map, layers *authoredLayers) (*SchemaFile, error) {
 	var baseRaw any
 
 	// The base, from the one legal source. A supplied document that yields no
@@ -193,52 +289,14 @@ func resolveIn(root string, baseDoc *omap.Map, schemaFiles []string) (*ResolvedS
 	raw.Set("policy", layers.policy)
 	raw.Set("storage", layers.storage)
 
-	schema, verrs := validateSchemaFile(raw)
+	schema, verrs, located := validateSchemaFile(raw, layers.ossie)
+	if located != nil {
+		return nil, located
+	}
 	if len(verrs) > 0 {
 		return nil, smuggledError(verrs)
 	}
-	if err := finishLayered(schema); err != nil {
-		return nil, err
-	}
-
-	declared := map[string]bool{}
-	for _, name := range schema.Entities.Keys() {
-		declared[name] = true
-	}
-	base := schema.Base
-	if base == nil {
-		base = &BaseBlock{Attributes: NewOrdered[*AttrDecl](), Relations: NewOrdered[*RelationDecl]()}
-	}
-
-	types := NewOrdered[*ResolvedType]()
-	for _, name := range schema.Entities.Keys() {
-		decl, _ := schema.Entities.Get(name)
-		rt, err := resolveType(name, decl, base, declared)
-		if err != nil {
-			return nil, err
-		}
-		types.Set(name, rt)
-	}
-
-	baseAttributes := NewOrdered[*ResolvedAttribute]()
-	for _, an := range base.Attributes.Keys() {
-		ad, _ := base.Attributes.Get(an)
-		baseAttributes.Set(an, resolveAttr(an, ad, false))
-	}
-	baseRelations := NewOrdered[*ResolvedRelation]()
-	for _, rn := range base.Relations.Keys() {
-		rd, _ := base.Relations.Get(rn)
-		rr, err := resolveRelation("(base)", rn, rd, declared)
-		if err != nil {
-			return nil, err
-		}
-		baseRelations.Set(rn, rr)
-	}
-	resolved := &ResolvedSchema{Types: types, BaseAttributes: baseAttributes, BaseRelations: baseRelations}
-	if err := validateResolved(resolved); err != nil {
-		return nil, err
-	}
-	return resolved, nil
+	return schema, nil
 }
 
 // finishLayered completes the layered merge: the cross-layer checks that can
@@ -293,7 +351,11 @@ func validateResolved(resolved *ResolvedSchema) error {
 		t, _ := resolved.Types.Get(name)
 		for _, attrName := range t.Attributes.Keys() {
 			attr, _ := t.Attributes.Get(attrName)
-			if err := checkAttr("ontology.entities."+name+".attributes."+attrName, attr); err != nil {
+			loc := "ontology.entities." + name + ".attributes." + attrName
+			if resolved.ossie {
+				loc = "ontology." + name + ".relationships." + attrName
+			}
+			if err := checkAttr(loc, attr); err != nil {
 				return err
 			}
 		}
@@ -478,7 +540,7 @@ func ParseDoc(name, text string) (*omap.Map, error) {
 	if len(strings.TrimSpace(text)) == 0 {
 		return omap.New(), nil
 	}
-	v, err := canon.LoadDocMode(text, canon.Mode12)
+	v, err := canon.LoadDoc(text)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
@@ -554,6 +616,9 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 	for _, an := range decl.Attributes.Keys() {
 		ad, _ := decl.Attributes.Get(an)
 		if existing, ok := attributes.Get(an); ok {
+			if err := checkStatusOverride(name, an, existing, ad); err != nil {
+				return nil, err
+			}
 			attributes.Set(an, overrideAttr(an, existing, ad))
 		} else {
 			attributes.Set(an, resolveAttr(an, ad, false))
@@ -577,6 +642,7 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 		if err != nil {
 			return nil, err
 		}
+		rr.Declared = true
 		relations.Set(rn, rr)
 	}
 
@@ -721,6 +787,39 @@ func resolveItems(name string, decl *AttrDecl) *ResolvedAttribute {
 	return resolveAttr(name, decl, false)
 }
 
+// checkStatusOverride refuses a type whose `status` changes what status
+// holds (OKF §5.4): another type, a list or an object, a default outside the
+// lifecycle values, or an enum value the base enum lacks. Narrowing to a
+// subset and a required-only override stay allowed.
+func checkStatusOverride(typeName, attrName string, baseAttr *ResolvedAttribute, ad *AttrDecl) error {
+	if attrName != "status" {
+		return nil
+	}
+	switch {
+	case ad.Type != nil && *ad.Type != baseAttr.BaseType:
+		return errs.StatusShape(typeName, fmt.Sprintf("as type '%s'", *ad.Type), baseAttr.Enum)
+	case ad.Items != nil:
+		return errs.StatusShape(typeName, "as a list", baseAttr.Enum)
+	case ad.Fields != nil:
+		return errs.StatusShape(typeName, "as an object", baseAttr.Enum)
+	}
+	if ad.Default != nil {
+		if s, ok := ad.Default.(string); !ok || !values.IsLifecycle(s) {
+			return errs.StatusShape(typeName, fmt.Sprintf("with default '%s'", values.Str(ad.Default)), baseAttr.Enum)
+		}
+	}
+	var foreign []string
+	for _, v := range ad.Enum {
+		if !slices.Contains(baseAttr.Enum, v) {
+			foreign = append(foreign, v)
+		}
+	}
+	if len(foreign) == 0 {
+		return nil
+	}
+	return errs.StatusVocabulary(typeName, foreign, baseAttr.Enum)
+}
+
 // overrideAttr: the type-level declaration wins, but an override that only
 // tightens one facet (e.g. `updated: { required: true }`) must not silently
 // drop the base's required/pattern/enum/default — inherit each facet the
@@ -814,6 +913,12 @@ func smuggledError(list []vocabErr) *errs.Located {
 				typeName = e.loc[2]
 			case len(e.loc) > 1 && (e.loc[0] == "policy" || e.loc[0] == "storage"):
 				typeName = e.loc[1]
+			// An Ossie document locates a concept as ontology.<concept>.…
+			case len(e.loc) > 2 && e.loc[0] == "ontology" && e.loc[1] != "base":
+				typeName = e.loc[1]
+			}
+			if e.ossie {
+				return errs.UnknownOssieConstruct(typeName, construct, ossie.Version, strings.Join(e.loc, "."))
 			}
 			return errs.RawLinkMLSmuggled(typeName, construct, strings.Join(e.loc, "."))
 		}

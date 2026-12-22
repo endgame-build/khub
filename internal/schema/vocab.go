@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -60,32 +61,14 @@ const TemplateNamePattern = `^[a-z][a-z0-9-]*$`
 
 var templateNameRE = regexp.MustCompile(TemplateNamePattern)
 
-// The authored vocabulary: every key each mapping of a layer file accepts, in
-// declaration order. addExtras rejects any other key (extra="forbid") and is
-// the only place an extra key is reported; LayerJSONSchema builds the editor
-// schema from these same lists, so a key added here reaches both or the
-// schema build panics. TestExtraKeyChecksUseTheKeyLists holds every
-// addExtras call to one of these package-level lists.
+// The keys each mapping of policy.yaml and storage.yaml accepts, in declaration
+// order. The walk rejects any other key, and LayerJSONSchema builds the editor
+// schema from the same lists.
 var (
-	// layerDocKeys are the top-level keys of a layer document. `version` is
-	// the one non-layer key (presets stamp it).
-	layerDocKeys = []string{"ontology", "policy", "storage", "version"}
-	// walkLayerKeys are the keys of the document the walk sees: Resolve
-	// re-nests the merged layers under these three alone.
-	walkLayerKeys = []string{"ontology", "policy", "storage"}
-	// authoredOntologyKeys is what an authored `ontology:` block may carry.
-	// The walk takes ontologyKeys, `base` included, but a base comes only from
-	// the embedded core document: mergeLayers rejects an authored one.
-	authoredOntologyKeys = []string{"entities"}
-	ontologyKeys         = []string{"base", "entities"}
-	baseKeys             = []string{"attributes", "relations"}
-	ontologyTypeKeys     = []string{"when", "attributes", "relations"}
-	policyTypeKeys       = []string{"required", "orphan", "path_refs", "retention", "waive", "locked", "locked_relations"}
-	retentionKeys        = []string{"days", "no_outbound"}
-	storageTypeKeys      = []string{"layout", "path", "format", "id_prefix", "id_date", "id_ordinal", "template"}
-	attributeKeys        = []string{"type", "required", "default", "enum", "pattern", "fields", "items"}
-	relationKeys         = []string{"to", "many", "required", "inverse", "acyclic"}
-	idPrefixDeclKeys     = []string{"by", "map"}
+	policyTypeKeys   = []string{"required", "orphan", "path_refs", "retention", "waive", "locked", "locked_relations"}
+	retentionKeys    = []string{"days", "no_outbound"}
+	storageTypeKeys  = []string{"layout", "path", "format", "id_prefix", "id_date", "id_ordinal", "template"}
+	idPrefixDeclKeys = []string{"by", "map"}
 )
 
 // The strings boolLax reads as true and false, compared case-insensitively.
@@ -221,6 +204,14 @@ type BaseBlock struct {
 	Relations  *Ordered[*RelationDecl]
 }
 
+// orEmpty returns the block, or an empty one when no base was supplied.
+func (b *BaseBlock) orEmpty() *BaseBlock {
+	if b != nil {
+		return b
+	}
+	return &BaseBlock{Attributes: NewOrdered[*AttrDecl](), Relations: NewOrdered[*RelationDecl]()}
+}
+
 // SchemaFile is a whole authored schema input, post-merge: the base block plus
 // one merged TypeDecl per type — each type's ontology delta annotated with its
 // policy gates and storage config, joined by type name.
@@ -234,6 +225,9 @@ type SchemaFile struct {
 	// document is walked first, as the vocabulary walk does everywhere else.
 	UnknownPolicy  []string
 	UnknownStorage []string
+	// Unevaluated lists what an Ossie document carries that khub keeps and
+	// does not act on.
+	Unevaluated []Unevaluated
 }
 
 // --- the storage matrix (schema_model.TypeDecl._storage_matrix) --------------
@@ -401,6 +395,9 @@ type vocabErr struct {
 	kind string // pydantic error type: "extra_forbidden", "value_error", …
 	loc  []string
 	msg  string
+	// ossie marks an unknown key of an Ossie document, as opposed to one of
+	// khub's own vocabulary.
+	ossie bool
 }
 
 type vocabCollector struct{ list []vocabErr }
@@ -469,7 +466,11 @@ func msgPattern(pattern string) string {
 // (Required from policy, Layout/Path/Format from storage, Attributes/Relations
 // from ontology), so it can only run once the merge is complete — Resolve does
 // it, beside checkCollectionPaths.
-func validateSchemaFile(raw *omap.Map) (*SchemaFile, []vocabErr) {
+//
+// ossieDoc, when given, is the Ossie ontology document that declares the
+// types in place of `ontology.entities`. It is read after the base block,
+// because a rule may tighten a base attribute the type does not redeclare.
+func validateSchemaFile(raw, ossieDoc *omap.Map) (*SchemaFile, []vocabErr, *errs.Located) {
 	c := &vocabCollector{}
 	sf := &SchemaFile{Entities: NewOrdered[*TypeDecl]()}
 
@@ -491,17 +492,28 @@ func validateSchemaFile(raw *omap.Map) (*SchemaFile, []vocabErr) {
 					c.add("dict_type", []string{"ontology", "entities"}, msgDict)
 				}
 			}
-			addExtras(m, []string{"ontology"}, c, ontologyKeys...)
+			addExtras(m, []string{"ontology"}, c, "base", "entities")
 		} else {
 			c.add("dict_type", []string{"ontology"}, msgDict)
 		}
+	}
+	if ossieDoc != nil {
+		decls, unevaluated, err := buildOssieDecls(ossieDoc, sf.Base, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		sf.Entities, sf.Unevaluated = decls, unevaluated
 	}
 
 	sf.UnknownPolicy = applyLayer(raw, "policy", sf, c, applyPolicyDecl)
 	sf.UnknownStorage = applyLayer(raw, "storage", sf, c, applyStorageDecl)
 
-	addExtras(raw, nil, c, walkLayerKeys...)
-	return sf, c.list
+	for _, k := range raw.Keys() {
+		if k != "ontology" && k != "policy" && k != "storage" {
+			c.add("extra_forbidden", []string{k}, msgExtra)
+		}
+	}
+	return sf, c.list, nil
 }
 
 // applyLayer walks one annotating layer (policy or storage), folding each entry
@@ -548,7 +560,7 @@ func buildBaseBlock(v any, loc []string, c *vocabCollector) *BaseBlock {
 	bb := &BaseBlock{}
 	bb.Attributes = buildAttrMap(m, "attributes", loc, c)
 	bb.Relations = buildRelationMap(m, "relations", loc, c)
-	addExtras(m, loc, c, baseKeys...)
+	addExtras(m, loc, c, "attributes", "relations")
 	return bb
 }
 
@@ -572,7 +584,7 @@ func buildOntologyDecl(v any, loc []string, c *vocabCollector) *TypeDecl {
 	td.When = takeStrOrNil(m, "when", loc, c)
 	td.Attributes = buildAttrMap(m, "attributes", loc, c)
 	td.Relations = buildRelationMap(m, "relations", loc, c)
-	addExtras(m, loc, c, ontologyTypeKeys...)
+	addExtras(m, loc, c, "when", "attributes", "relations")
 	return td
 }
 
@@ -805,7 +817,7 @@ func buildAttrDecl(v any, loc []string, c *vocabCollector) *AttrDecl {
 	if iv, has := m.Get("items"); has {
 		ad.Items = buildAttrDecl(iv, at(loc, "items"), c)
 	}
-	addExtras(m, loc, c, attributeKeys...)
+	addExtras(m, loc, c, "type", "required", "default", "enum", "pattern", "fields", "items")
 	return ad
 }
 
@@ -825,7 +837,7 @@ func buildRelationDecl(v any, loc []string, c *vocabCollector) *RelationDecl {
 	rd.Required = takeBool(m, "required", loc, c)
 	rd.Inverse = takeStrOrNil(m, "inverse", loc, c)
 	rd.Acyclic = takeBool(m, "acyclic", loc, c)
-	addExtras(m, loc, c, relationKeys...)
+	addExtras(m, loc, c, "to", "many", "required", "inverse", "acyclic")
 	return rd
 }
 

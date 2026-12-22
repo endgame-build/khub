@@ -1,42 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "khub layer file",
-  "description": "A khub layer file under .khub/. The layers merge on these top-level keys, never on the file name.",
+  "title": "khub policy and storage layers",
+  "description": "A khub policy or storage file under .khub/. The layers merge on these top-level keys, never on the file name.",
   "type": [
     "object",
     "null"
   ],
   "properties": {
-    "ontology": {
-      "description": "The domain: which types exist, their attributes and relations. The base block is embedded in khub and may not be authored here.",
-      "anyOf": [
-        {
-          "type": "object",
-          "properties": {
-            "entities": {
-              "description": "Entity types keyed by name.",
-              "anyOf": [
-                {
-                  "type": "object",
-                  "additionalProperties": {
-                    "$ref": "#/definitions/entity"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
     "policy": {
-      "description": "This workspace's gates, keyed by a type ontology declares.",
+      "description": "This workspace's gates, keyed by a type ontology.yaml declares.",
       "anyOf": [
         {
           "type": "object",
@@ -50,7 +22,7 @@
       ]
     },
     "storage": {
-      "description": "Storage config, keyed by a type ontology declares. A type with no entry is stored one file per entity under a directory named for it.",
+      "description": "Storage config, keyed by a type ontology.yaml declares. A type with no entry is stored one file per entity under a directory named for it.",
       "anyOf": [
         {
           "type": "object",
@@ -69,181 +41,6 @@
   },
   "additionalProperties": false,
   "definitions": {
-    "entity": {
-      "description": "One entity type's ontology entry: the domain only, no storage or gates.",
-      "type": "object",
-      "properties": {
-        "when": {
-          "description": "The moment to capture this type, in one line of domain language. Never a file path.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "attributes": {
-          "description": "Attributes keyed by name. Redeclaring a base attribute overrides it facet by facet.",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/attribute"
-          }
-        },
-        "relations": {
-          "description": "Relations keyed by predicate: the key is the edge's name.",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/relation"
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "attribute": {
-      "description": "An attribute declaration. Every facet is optional; an override inherits the ones it leaves out.",
-      "type": "object",
-      "properties": {
-        "type": {
-          "description": "The value type. Default text; may be left out when enum is given or on an override.",
-          "anyOf": [
-            {
-              "enum": [
-                "text",
-                "number",
-                "date",
-                "datetime",
-                "bool",
-                "list",
-                "object"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "required": {
-          "description": "Whether check demands a value on an active entity.",
-          "anyOf": [
-            {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/bool"
-                }
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "default": {
-          "description": "The field's default value."
-        },
-        "enum": {
-          "description": "The allowed values.",
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "pattern": {
-          "description": "A Go RE2 regex the whole value must match, anchored at both ends and case-sensitive.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "fields": {
-          "description": "An object's keys, each declared like an attribute. Type object only.",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/attribute"
-          }
-        },
-        "items": {
-          "description": "The element of a list, declared like an attribute. Type list only.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/attribute"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false
-    },
-    "relation": {
-      "description": "A relation declaration. The key it sits under is the predicate.",
-      "type": "object",
-      "properties": {
-        "to": {
-          "description": "A type name, a list of type names (a union edge), or `any`.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          ]
-        },
-        "many": {
-          "description": "Multi-valued when true. Default false: single-valued.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/bool"
-            }
-          ]
-        },
-        "required": {
-          "description": "Whether check demands the edge on an active entity.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/bool"
-            }
-          ]
-        },
-        "inverse": {
-          "description": "The name of the derived edge on the target, computed at read time and never stored.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "acyclic": {
-          "description": "Whether check reports cycles over this predicate.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/bool"
-            }
-          ]
-        }
-      },
-      "required": [
-        "to"
-      ],
-      "additionalProperties": false
-    },
     "policy": {
       "description": "One type's workspace gates.",
       "type": "object",

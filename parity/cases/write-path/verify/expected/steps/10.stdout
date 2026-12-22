@@ -1,1 +1,1 @@
-{"error": {"code": "invalid_actor", "message": "'human:Ana Ruiz' names no reviewer trust counts. Use human:<name> or process:<name>, with no space in the name, or <producer>[/<version>]", "field": "verified.by"}}
+{"error": {"code": "invalid_actor", "message": "'human:Ana Ruiz' names no reviewer trust counts. Use <scheme>:<id>, such as human:<name> or process:<name>, with no space in the id, or <producer>[/<version>]", "field": "verified.by"}}

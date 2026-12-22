@@ -1,0 +1,5 @@
+orphan requirement/req-same-instant (informational)
+orphan requirement/req-stale-review (informational)
+orphan requirement/req-team-review (informational)
+superseded verification requirement/req-stale-review: verified[0] by human:ext predates generated.at, so it no longer counts (informational)
+Graph check passed

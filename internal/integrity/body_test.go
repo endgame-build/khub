@@ -23,6 +23,7 @@ ontology:
         title:  { required: true }
         kind:   { enum: [functional, non-functional, constraint] }
         decision: { enum: [proposed, accepted], default: proposed }
+        public: { type: bool }
       relations:
         affects: { to: any, many: true }
     memo:
@@ -221,6 +222,19 @@ func TestWhenReadsSchemaDefaultOfUnwrittenField(t *testing.T) {
 	update(t, root, "note/x", "status", "draft")
 	if got := mustValidate(t, root, ptr("note/x"), false).Lenses; len(got) != 1 || got[0].Code != "open" {
 		t.Fatalf("after drafting: lenses = %v", got)
+	}
+}
+
+// `when` meets a `bool` attribute as a boolean however the file spells it, and
+// a text attribute as written.
+func TestWhenReadsABoolAttributeAsABoolean(t *testing.T) {
+	root := bodyWS(t, "sections: []\nlenses:\n"+
+		"- {code: public, when: {public: true}, instruction: Safe to publish?}\n")
+	for word, want := range map[string]int{"yes": 1, "'on'": 1, "true": 1, "no": 0, "off": 0} {
+		writeRaw(t, root, "notes/w.md", "---\ntype: note\ntitle: W\npublic: "+word+"\n---\n")
+		if got := mustValidate(t, root, ptr("note/w"), false).Lenses; len(got) != want {
+			t.Errorf("public: %s: lenses = %v, want %d", word, got, want)
+		}
 	}
 }
 

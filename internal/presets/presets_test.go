@@ -437,7 +437,7 @@ func resolvePreset(t *testing.T, preset string) *schema.ResolvedSchema {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coreVal, err := canon.LoadDocMode(string(coreRaw), canon.Mode12)
+	coreVal, err := canon.LoadDoc(string(coreRaw))
 	if err != nil {
 		t.Fatalf("parse core base: %v", err)
 	}
@@ -501,7 +501,7 @@ func ownPredicates(s *schema.ResolvedSchema, typeName string) []string {
 	}
 	var out []string
 	for _, p := range rtype.Relations.Keys() {
-		if !s.BaseRelations.Has(p) {
+		if rel, _ := rtype.Relations.Get(p); rel.Declared {
 			out = append(out, p)
 		}
 	}

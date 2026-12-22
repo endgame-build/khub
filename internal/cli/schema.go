@@ -86,7 +86,7 @@ func registerSchema(root *cobra.Command) {
 
 	var jsonschemaFormat string
 	jsonschemaCmd := newCmd("jsonschema",
-		"Print the JSON Schema of the .khub/ layer files, for editor validation.", "",
+		"Print the JSON Schema of .khub/policy.yaml and storage.yaml, for editor validation.", "",
 		func(cmd *cobra.Command, args []string) error {
 			return Guard(jsonschemaFormat, func() error { return schemaJSONSchema(jsonschemaFormat) })
 		})
@@ -152,11 +152,11 @@ func schemaDiff(format string) error {
 	})
 }
 
-// schemaJSONSchema prints the JSON Schema of the authored layer vocabulary.
+// schemaJSONSchema prints the JSON Schema of policy.yaml and storage.yaml.
 // It describes khub, not a workspace, so it reads none: it runs anywhere and
 // answers for the binary that prints it. JSON is the one-line CLI document;
 // the human view is the indented on-disk form, the bytes of
-// schemas/layers.schema.json.
+// schemas/policy-storage.schema.json.
 func schemaJSONSchema(format string) error {
 	doc := schema.LayerJSONSchema()
 	text, err := canon.EncodeDisk(doc)
@@ -205,6 +205,13 @@ func schemaFull(format string) error {
 		}
 		printTable(fmt.Sprintf("schema: %v@%v", preset, ver),
 			[]string{"type", "fields", "relations", "layout"}, rows)
+		if len(resolved.Unevaluated) > 0 {
+			kept := [][]string{}
+			for _, u := range resolved.Unevaluated {
+				kept = append(kept, []string{u.Concept, u.Relationship, u.Rule, u.Reason})
+			}
+			printTable("kept, not evaluated", []string{"concept", "relationship", "rule", "reason"}, kept)
+		}
 	})
 }
 

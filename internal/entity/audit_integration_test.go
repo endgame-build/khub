@@ -15,6 +15,7 @@ import (
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/integrity"
 	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/query"
 )
@@ -22,7 +23,7 @@ import (
 func auditWorkspace(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	auditWrite(t, root, ".khub/ontology.yaml", `ontology:
+	auditWrite(t, root, ".khub/ontology.yaml", introspecttest.Layers(t, `ontology:
   entities:
     a:
       attributes:
@@ -34,7 +35,7 @@ func auditWorkspace(t *testing.T) string {
       relations:
         owns: {to: c, many: true}
     c: {}
-`)
+`)["ontology.yaml"])
 	auditWrite(t, root, ".khub/config.yaml", "preset: audit\nversion: 1\n")
 	return root
 }

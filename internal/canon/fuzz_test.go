@@ -16,8 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goccy/go-yaml/lexer"
-
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -131,12 +130,12 @@ func FuzzReconcatIdentity(f *testing.F) {
 	seedFrontmatter(f)
 	seedOps(f)
 	f.Fuzz(func(t *testing.T, text string) {
-		m, _, err := LoadDocMap(text, Mode12)
+		m, _, err := LoadDocMap(text)
 		if err != nil || m == nil {
 			t.Skip()
 		}
-		out, err := SpliceMapping([]byte(text), m, Mode12)
-		if errors.Is(err, ErrNoSplice) {
+		out, err := SpliceMapping([]byte(text), m)
+		if refused(err) {
 			t.Skip()
 		}
 		if err != nil {
@@ -150,15 +149,15 @@ func FuzzReconcatIdentity(f *testing.F) {
 		}
 		key := m.Keys()[0]
 		fresh := freshKey(m)
-		there, err := SpliceMapping([]byte(text), renamedKey(m, key, fresh), Mode12, Rename{Path: []string{key}, To: fresh})
-		if errors.Is(err, ErrNoSplice) {
+		there, err := SpliceMapping([]byte(text), renamedKey(m, key, fresh), Rename{Path: []string{key}, To: fresh})
+		if refused(err) {
 			return
 		}
 		if err != nil {
 			t.Fatalf("rename: %v", err)
 		}
-		back, err := SpliceMapping(there, m, Mode12, Rename{Path: []string{fresh}, To: key})
-		if errors.Is(err, ErrNoSplice) {
+		back, err := SpliceMapping(there, m, Rename{Path: []string{fresh}, To: key})
+		if refused(err) {
 			// The key may render in a shape the lexer cannot reconcat: goccy
 			// drops the space in `'0' :`, so T1c refuses the renamed text.
 			return
@@ -180,7 +179,7 @@ func FuzzSpliceIdempotent(f *testing.F) {
 	seedFrontmatter(f)
 	seedOps(f)
 	f.Fuzz(func(t *testing.T, text string) {
-		m, _, err := LoadDocMap(text, Mode12)
+		m, _, err := LoadDocMap(text)
 		if err != nil || m == nil || m.Len() == 0 {
 			t.Skip()
 		}
@@ -239,22 +238,22 @@ func mapValue(m *omap.Map, k string) (*omap.Map, bool) {
 // path then re-emits the whole document.
 func spliceTwice(t *testing.T, text string, want *omap.Map, renames ...Rename) {
 	t.Helper()
-	first, err := SpliceMapping([]byte(text), want, Mode12, renames...)
-	if errors.Is(err, ErrNoSplice) {
+	first, err := SpliceMapping([]byte(text), want, renames...)
+	if refused(err) {
 		return
 	}
 	if err != nil {
 		t.Fatalf("first splice: %v", err)
 	}
-	back, _, err := LoadDocMap(string(first), Mode12)
+	back, _, err := LoadDocMap(string(first))
 	if err != nil || back == nil {
 		t.Fatalf("spliced document does not parse: %v\n%s", err, first)
 	}
 	if !equalValue(back, want) {
 		t.Fatalf("spliced document does not read back as asked:\n%s", first)
 	}
-	second, err := SpliceMapping(first, want, Mode12)
-	if errors.Is(err, ErrNoSplice) {
+	second, err := SpliceMapping(first, want)
+	if refused(err) {
 		return
 	}
 	if err != nil {
@@ -307,7 +306,7 @@ func keySpelling(t *testing.T, text, key string) string {
 	if !ok {
 		return ""
 	}
-	toks := lexer.Tokenize(text)
+	toks := lexYAML(text)
 	i, ok := tokenIndex(toks)[loc.offset]
 	if !ok {
 		return ""
@@ -342,13 +341,7 @@ func FuzzEmitRoundTrip(f *testing.F) {
 		if holdsLineSeparator(v) {
 			t.Skip()
 		}
-		// Second known gap: goccy lexes `<<` inside a plain scalar (`0<<: null`) as a
-		// merge key on the way back in, though it read the same key fine the first
-		// time; ruamel treats it as a plain string. Crasher kept as the record.
-		if strings.Contains(text, "<<") {
-			t.Skip()
-		}
-		// Third known gap, and this one is ruamel's own, reproduced byte for
+		// Second known gap, and this one is ruamel's own, reproduced byte for
 		// byte (checked against ruamel 0.19.1): a plain scalar wider than the
 		// profile is folded at a space, and the fold loses what was there. A
 		// simple key (one line, at most 128 runes) folds into a continuation
@@ -367,7 +360,7 @@ func FuzzEmitRoundTrip(f *testing.F) {
 			if err != nil {
 				t.Skip() // not every value is emittable (unsupported types)
 			}
-			// Fourth known gap, a loader one like the first two: when a fold
+			// Third known gap, a loader one like the first: when a fold
 			// leaves an indicator alone on its continuation line (`  - `),
 			// goccy keeps that line's trailing space while ruamel folds it
 			// away, so the value grows a space on each pass. ruamel's own
@@ -375,7 +368,7 @@ func FuzzEmitRoundTrip(f *testing.F) {
 			if indicatorLine.MatchString(first) {
 				t.Skip()
 			}
-			// Fifth known gap, a loader one: goccy refuses a plain value folded
+			// Fourth known gap, a loader one: goccy refuses a plain value folded
 			// onto a continuation line under an explicit `? ` key, which PyYAML
 			// and ruamel both read back. Only a key holding a line break is
 			// written as `? `, and no schema declares one. Seed kept as the record.
@@ -397,12 +390,12 @@ func FuzzEmitRoundTrip(f *testing.F) {
 	})
 }
 
-// FuzzFrontmatterJSONValid: whatever md frontmatter the scan accepts under
-// YAML 1.1, both JSON dialects must re-emit as valid JSON. The three other
+// FuzzFrontmatterJSONValid: whatever md frontmatter the scan accepts,
+// both JSON dialects must re-emit as valid JSON. The three other
 // targets fuzz JSON or text the loader already shaped; this one starts where
 // an entity starts, so a scalar that resolves to a value JSON has no token
 // for (`.inf` became `+.Inf`) fails here instead of in an agent's parser.
-// Seeded from the 1.1-vs-1.2 resolution corpus, one `a: <scalar>` per row.
+// Seeded from the scalar resolution corpus, one `a: <scalar>` per row.
 func FuzzFrontmatterJSONValid(f *testing.F) {
 	scanCorpus(f, "../../parity/corpus/load-cases.jsonl", func(line []byte) {
 		v, err := DecodeOrderedJSON(line)
@@ -498,4 +491,11 @@ func holdsLineSeparator(v any) bool {
 		}
 	}
 	return false
+}
+
+// refused is a splice that wrote nothing on purpose: the fallback policy
+// (ErrNoSplice), or a file of several documents whose change could only be
+// made by re-emitting the first without the rest.
+func refused(err error) bool {
+	return errors.Is(err, ErrNoSplice) || errs.IsMultipleDocuments(err)
 }

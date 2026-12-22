@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/endgame-build/khub/internal/migrate"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/values"
 	"github.com/endgame-build/khub/internal/wire"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -84,6 +86,9 @@ func registerUpgrade(root *cobra.Command) {
 					return err
 				}
 
+				if result.PresetMissing != "" {
+					Note("the preset was not read, so `schema_drift` lists nothing: " + result.PresetMissing)
+				}
 				payload := upgradePayload(result, wireStep, indexStep)
 				return Emit(payload, format, func() {
 					if dryRun {
@@ -106,7 +111,14 @@ func registerUpgrade(root *cobra.Command) {
 					} else {
 						for _, c := range result.Config {
 							fmt.Printf("%s %s\n", c.Action, c.Name)
-							if c.Backup != "" {
+							switch {
+							case c.Action == workspace.ActionRenamed:
+								fmt.Printf("  status → %s on %s; the original is in %s\n",
+									workspace.StatusRename, strings.Join(c.Types, ", "), c.Backup)
+							case c.Backup == "":
+							case c.Action == workspace.ActionConverted:
+								fmt.Printf("  the original, in khub's vocabulary, is in %s\n", c.Backup)
+							default:
 								fmt.Printf("  your edits are in %s — khub replaced a file you had changed\n",
 									c.Backup)
 							}
@@ -139,6 +151,13 @@ func registerUpgrade(root *cobra.Command) {
 							fmt.Printf("index.md %s\n", *indexStep.Result)
 						}
 					}
+					for _, e := range result.Reread {
+						fmt.Printf("reads differently %s (%s): %s\n", e.ID, e.Path, changeList(e.Changes))
+					}
+					if len(result.Reread) > 0 {
+						fmt.Println("  the files stay as written: quote a value to keep it as text, " +
+							"or write the old reading out to get it back")
+					}
 					if wireStep.Err != "" {
 						fmt.Fprintf(os.Stderr, "wire skipped: %s\n", wireStep.Err)
 					}
@@ -159,13 +178,14 @@ func registerUpgrade(root *cobra.Command) {
 	cmd.Args = clickArity(0)
 	cmd.Long = cmd.Short + "\n\nReplaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from " +
 		"the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; " +
+		"converts an ontology written in khub's own vocabulary to an Ossie ontology; " +
 		"migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; " +
 		"preflights the candidate schema and scaffolds before publishing, then re-wires the agent " +
 		"files and regenerates index.md. " +
 		"Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes."
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview core and tail outcomes without changing the workspace.")
 	cmd.Flags().BoolVar(&noSchema, "no-schema", false,
-		"Keep this workspace's .khub/ files — schema and templates — as they are; "+
+		"Keep this workspace's own schema and templates, converting only the ontology's language; "+
 			"report what the shipped ontology has that they do not.")
 	cmd.Flags().BoolVar(&noWire, "no-wire", false, "Skip re-wiring CLAUDE.md and AGENTS.md.")
 	cmd.Flags().StringArrayVar(&unlock, "unlock", nil,
@@ -206,6 +226,10 @@ func upgradePayload(
 		record.Set("name", c.Name)
 		record.Set("action", c.Action)
 		record.Set("backup", nullable(c.Backup))
+		// Only a rename names types, so every other record keeps its shape.
+		if c.Action == workspace.ActionRenamed {
+			record.Set("types", strList(c.Types))
+		}
 		config = append(config, record)
 	}
 	payload.Set("config", config)
@@ -236,19 +260,7 @@ func upgradePayload(
 	payload.Set("removed_types", strList(result.RemovedTypes))
 	migrated := make([]any, 0, len(result.Migrated))
 	for _, e := range result.Migrated {
-		changes := make([]any, 0, len(e.Changes))
-		for _, c := range e.Changes {
-			change := omap.New()
-			change.Set("op", string(c.Op))
-			change.Set("field", c.Field)
-			change.Set("from", c.From)
-			change.Set("to", c.To)
-			changes = append(changes, change)
-		}
-		record := omap.New()
-		record.Set("id", e.ID)
-		record.Set("path", e.Path)
-		record.Set("changes", changes)
+		record := changeRecord(e)
 		record.Set("reemitted", e.Reemitted)
 		migrated = append(migrated, record)
 	}
@@ -263,7 +275,30 @@ func upgradePayload(
 		conflicts = append(conflicts, record)
 	}
 	payload.Set("migration_conflicts", conflicts)
+	reread := make([]any, 0, len(result.Reread))
+	for _, e := range result.Reread {
+		reread = append(reread, changeRecord(e))
+	}
+	payload.Set("reread", reread)
 	return payload
+}
+
+// changeRecord is one entity's `id`, `path` and `changes`.
+func changeRecord(e migrate.Entity) *omap.Map {
+	changes := make([]any, 0, len(e.Changes))
+	for _, c := range e.Changes {
+		change := omap.New()
+		change.Set("op", string(c.Op))
+		change.Set("field", c.Field)
+		change.Set("from", c.From)
+		change.Set("to", c.To)
+		changes = append(changes, change)
+	}
+	record := omap.New()
+	record.Set("id", e.ID)
+	record.Set("path", e.Path)
+	record.Set("changes", changes)
+	return record
 }
 
 // conflictLine is one entity or file the migration left as written.
@@ -277,22 +312,46 @@ func conflictLine(c migrate.Conflict) string {
 // migrationLine is one migrated entity in the text report:
 // `migrated note/a (notes/a.md): draft → status, status true → draft`.
 func migrationLine(e migrate.Entity) string {
-	parts := make([]string, 0, len(e.Changes))
-	for _, c := range e.Changes {
-		switch c.Op {
-		case migrate.OpRenameKey:
-			parts = append(parts, fmt.Sprintf("%v → %v", c.From, c.To))
-		case migrate.OpMapValue:
-			parts = append(parts, fmt.Sprintf("%s %v → %v", c.Field, c.From, c.To))
-		case migrate.OpDeleteKey:
-			parts = append(parts, "dropped "+c.Field)
-		case migrate.OpMoveEntries:
-			parts = append(parts, fmt.Sprintf("%s → %v", c.Field, c.To))
-		}
-	}
-	line := fmt.Sprintf("migrated %s (%s): %s", e.ID, e.Path, strings.Join(parts, ", "))
+	line := fmt.Sprintf("migrated %s (%s): %s", e.ID, e.Path, changeList(e.Changes))
 	if e.Reemitted {
 		line += " — rewritten whole, comments not kept"
 	}
 	return line
+}
+
+// shown is a value or a name in a report line. One holding a tab is quoted,
+// so the tab can be seen.
+func shown(v any) string {
+	if s, isText := v.(string); isText && strings.Contains(s, "\t") {
+		return strconv.Quote(s)
+	}
+	return fmt.Sprint(v)
+}
+
+func commaList(v any) string {
+	items := values.Items(v)
+	names := make([]string, len(items))
+	for i, item := range items {
+		names[i] = shown(item)
+	}
+	return strings.Join(names, ", ")
+}
+
+func changeList(changes []migrate.Change) string {
+	parts := make([]string, 0, len(changes))
+	for _, c := range changes {
+		switch c.Op {
+		case migrate.OpRenameKey:
+			parts = append(parts, fmt.Sprintf("%s → %s", shown(c.From), shown(c.To)))
+		case migrate.OpMapValue:
+			parts = append(parts, fmt.Sprintf("%s %s → %s", c.Field, shown(c.From), shown(c.To)))
+		case migrate.OpDeleteKey:
+			parts = append(parts, "dropped "+c.Field)
+		case migrate.OpMoveEntries:
+			parts = append(parts, fmt.Sprintf("%s → %v", c.Field, c.To))
+		case migrate.OpReorderKeys:
+			parts = append(parts, fmt.Sprintf("%s keys %s → %s", c.Field, commaList(c.From), commaList(c.To)))
+		}
+	}
+	return strings.Join(parts, ", ")
 }

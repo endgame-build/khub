@@ -152,13 +152,10 @@ func mutateCollection(
 	}
 	// Comment-preserving write first: a hand-maintained yaml collection
 	// carries a header, inter-row and trailing comments that ruamel keeps
-	// across an edit (docs/collections-design.md). canon.ErrNoSplice means
-	// this particular change is not expressible in place — re-emit the whole
-	// file, which is byte-correct but drops the comments.
-	dumped, dumpErr := canon.SpliceCollection(text, rows, rtype.Storage.Fmt)
-	if errors.Is(dumpErr, canon.ErrNoSplice) {
-		dumped, dumpErr = canon.DumpCollection(rows, rtype.Storage.Fmt)
-	}
+	// across an edit (docs/collections-design.md). A change not expressible
+	// in place re-emits the whole file, which is byte-correct but drops the
+	// comments.
+	dumped, dumpErr := canon.SpliceOrDumpCollection(text, rows, rtype.Storage.Fmt)
 	if dumpErr != nil {
 		return false, dumpErr
 	}
@@ -179,15 +176,18 @@ func writeNew(root, path string, out sink, meta *omap.Map, body string) error {
 }
 
 // readDoc is the edit-altitude round-trip load: (meta, body) with formatting
-// preserved. md fence-splits and loads the frontmatter under ruamel's YAML 1.2
-// resolution (the read path's python-frontmatter uses 1.1 — the one place the
-// two loaders genuinely differ); yaml/json go through the shared per-item
-// parser, which pops the reserved `body` key.
+// preserved. md fence-splits strictly and loads the frontmatter; yaml/json go
+// through the shared per-item parser, which pops the reserved `body` key.
 func readDoc(root, path string) (*omap.Map, string, error) {
 	text, err := canon.ReadTextIn(root, path)
 	if err != nil {
 		return nil, "", err
 	}
+	return parseDoc(path, text)
+}
+
+// parseDoc is readDoc over text the caller already read from path.
+func parseDoc(path, text string) (*omap.Map, string, error) {
 	if canon.FmtOf(path) != "md" {
 		return canon.Parse(text, canon.FmtOf(path))
 	}
@@ -195,7 +195,7 @@ func readDoc(root, path string) (*omap.Map, string, error) {
 	if splitErr != nil {
 		return nil, "", errs.New("malformed_entity", splitErr.Error())
 	}
-	meta, nonMap, loadErr := canon.LoadDocMap(yamlText, canon.Mode12)
+	meta, nonMap, loadErr := canon.LoadDocMap(yamlText)
 	if loadErr != nil {
 		return nil, "", errs.New("malformed_entity", loadErr.Error())
 	}
@@ -223,10 +223,7 @@ func writeDoc(root, path string, out sink, meta *omap.Map, body string) (bool, e
 	if readErr != nil {
 		return false, readErr
 	}
-	text, err := canon.SpliceDoc(old, meta, body, fmtName, canon.Mode12)
-	if errors.Is(err, canon.ErrNoSplice) {
-		text, err = canon.Render(meta, body, fmtName)
-	}
+	text, err := canon.SpliceOrRender(old, meta, body, fmtName)
 	if err != nil {
 		return false, err
 	}

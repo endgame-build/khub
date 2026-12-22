@@ -63,6 +63,13 @@ commands:
   - '--at'
   - '--commit'
   - '--format'
+- name: 'review'
+  params:
+  - '--changed'
+  - '--record'
+  - '--by'
+  - '--dry-run'
+  - '--format'
 - name: 'link'
   params:
   - '--by'
@@ -166,6 +173,8 @@ commands:
   - '--require-verified'
   - '--tier'
   - '--mentions'
+  - '--require-lenses'
+  - '--changed'
   - '--format'
 - name: 'stale'
   params:
@@ -258,6 +267,7 @@ error_codes:
 - date_violation
 - draft_retired
 - duplicate_type
+- duplicate_verdict
 - empty_preset
 - empty_relation_value
 - enum_violation
@@ -277,10 +287,13 @@ error_codes:
 - inbound_edge_refusal
 - internal_path_error
 - invalid_query_name
+- invalid_reply
 - invalid_saved_query
 - invalid_schema
 - invalid_slug
 - invalid_snapshot
+- invalid_verdict
+- lens_not_applicable
 - locked_removed
 - locks_unreadable
 - lookup_error
@@ -295,6 +308,7 @@ error_codes:
 - no_seed
 - no_slug_source
 - no_workspace
+- note_required
 - number_violation
 - os_error
 - path_is_collection
@@ -307,10 +321,13 @@ error_codes:
 - saved_query_exists
 - saved_query_unspliceable
 - schema_error
+- schema_needs_upgrade
+- schema_version_unsupported
 - self_link
 - singleton_exists
 - singleton_id
 - slug_taken
+- stale_reply
 - strict_unknown_field
 - target_not_empty
 - template_invalid
@@ -333,4 +350,4 @@ modes:
 unreachable:  # documented, not fixture-coverable
 - fts_unavailable    # build-dependent: fires only when the sqlite build lacks FTS5
 - 'viz --open'       # opens a real browser; side effect excluded from fixtures
-- duplicate_type     # dead in the Python baseline: the factory has zero callers
+- upgrade_conversion_mismatch  # an invariant: fires only if translating an ontology to Ossie changed its schema

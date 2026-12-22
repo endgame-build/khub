@@ -1,0 +1,1 @@
+{"error": {"code": "duplicate_verdict", "message": "In verdicts[1], lens 'single' on requirement/req-invoice-totals is answered again (first in verdicts[0]); send one verdict per lens. Nothing was recorded", "field": "lens"}}

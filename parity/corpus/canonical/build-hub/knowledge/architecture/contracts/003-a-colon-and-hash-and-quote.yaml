@@ -10,7 +10,7 @@ tags:
 - alpha
 - beta
 kind: data
-status: deprecated
+stage: deprecated
 facet_id: "a: colon and # hash and 'quote'"
 x_note: 'word word word word word word word word word word word word word word word
   word word word word word word word word word word word word word word word '

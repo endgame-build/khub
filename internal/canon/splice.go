@@ -68,10 +68,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/lexer"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
 )
 
@@ -97,9 +96,8 @@ type Rename struct {
 // text with every byte it need not touch — comments above all — intact.
 //
 // ErrNoSplice means "re-emit through Render instead"; it is an expected
-// outcome, not a failure. mode must be the ResolveMode the caller loaded meta
-// with, so an unchanged exotic scalar (`yes`, `017`) is not read as a change.
-func SpliceDoc(old string, meta *omap.Map, body, fmt_ string, mode ResolveMode, renames ...Rename) (string, error) {
+// outcome, not a failure.
+func SpliceDoc(old string, meta *omap.Map, body, fmt_ string, renames ...Rename) (string, error) {
 	switch fmt_ {
 	case "md":
 		// The edit-altitude split (the one read_doc uses), so the spliced YAML
@@ -108,7 +106,7 @@ func SpliceDoc(old string, meta *omap.Map, body, fmt_ string, mode ResolveMode, 
 		if err != nil {
 			return "", ErrNoSplice
 		}
-		out, err := SpliceMapping([]byte(yamlText), meta, mode, renames...)
+		out, err := SpliceMapping([]byte(yamlText), meta, renames...)
 		if err != nil {
 			return "", err
 		}
@@ -118,7 +116,7 @@ func SpliceDoc(old string, meta *omap.Map, body, fmt_ string, mode ResolveMode, 
 		if body != "" {
 			work = cloneWith(meta, bodyKey, body)
 		}
-		out, err := SpliceMapping([]byte(old), work, mode, renames...)
+		out, err := SpliceMapping([]byte(old), work, renames...)
 		if err != nil {
 			return "", err
 		}
@@ -126,6 +124,26 @@ func SpliceDoc(old string, meta *omap.Map, body, fmt_ string, mode ResolveMode, 
 	default:
 		return "", ErrNoSplice // json admits no comments; nothing to preserve
 	}
+}
+
+// SpliceOrRender writes the document through SpliceDoc, and through Render
+// when the change is not expressible as a splice.
+func SpliceOrRender(old string, meta *omap.Map, body, fmt_ string, renames ...Rename) (string, error) {
+	out, err := SpliceDoc(old, meta, body, fmt_, renames...)
+	if errors.Is(err, ErrNoSplice) {
+		return Render(meta, body, fmt_)
+	}
+	return out, err
+}
+
+// SpliceOrDumpCollection writes the collection through SpliceCollection, and
+// through DumpCollection when the change is not expressible as a splice.
+func SpliceOrDumpCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename) (string, error) {
+	out, err := SpliceCollection(old, rows, fmt_, renames...)
+	if errors.Is(err, ErrNoSplice) {
+		return DumpCollection(rows, fmt_)
+	}
+	return out, err
 }
 
 // SpliceCollection is DumpCollection's comment-preserving twin. Only the yaml
@@ -136,7 +154,7 @@ func SpliceCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename
 		return "", ErrNoSplice
 	}
 	// LoadCollection reads a yaml collection under ruamel 1.2 resolution.
-	out, err := SpliceMapping([]byte(old), rows, Mode12, renames...)
+	out, err := SpliceMapping([]byte(old), rows, renames...)
 	if err != nil {
 		return "", err
 	}
@@ -148,9 +166,58 @@ func SpliceCollection(old string, rows *omap.Map, fmt_ string, renames ...Rename
 // have that want lacks), then the scalar edits and top-level appends. Returns
 // ErrNoSplice when the change is not expressible (see the package-level
 // fallback policy).
-func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rename) ([]byte, error) {
-	text := string(src)
-	toks, have, err := spliceable(text, mode)
+func SpliceMapping(src []byte, want *omap.Map, renames ...Rename) ([]byte, error) {
+	first, rest, err := firstDocument(string(src))
+	if err != nil {
+		return nil, err
+	}
+	if rest != "" {
+		out, err := spliceMapping(first, want, renames)
+		if errors.Is(err, ErrNoSplice) {
+			// Every fallback re-emits the first document alone, which would
+			// drop the rest.
+			return nil, errs.MultipleDocuments()
+		}
+		if err != nil {
+			return nil, err
+		}
+		return append(out, rest...), nil
+	}
+	return spliceMapping(first, want, renames)
+}
+
+// firstDocument splits text where its first YAML document ends: at a `---`
+// or `...` that follows content. khub reads the first document only
+// (LoadDoc), so a splice edits that one and keeps the rest byte for byte.
+// rest is "" for a single document. A text whose bytes the lexer cannot
+// rebuild, and that holds more than one document, refuses.
+func firstDocument(text string) (first, rest string, err error) {
+	toks := lexYAML(text)
+	if reconcat(toks, text) != text && !restoreFoldSpaces(toks, text) {
+		if f, perr := parseYAML(text); perr == nil && len(f.Docs) > 1 {
+			return "", "", errs.MultipleDocuments()
+		}
+		return text, "", nil
+	}
+	starts := tokenStarts(toks)
+	content := false
+	for i, tk := range toks {
+		switch tk.Type {
+		case token.DocumentHeaderType, token.DocumentEndType:
+			if content {
+				cut := starts[i] + leadLen(tk.Origin)
+				return text[:cut], text[cut:], nil
+			}
+		case token.CommentType:
+		default:
+			content = true
+		}
+	}
+	return text, "", nil
+}
+
+func spliceMapping(text string, want *omap.Map, renames []Rename) ([]byte, error) {
+	toks, have, err := spliceable(text)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +225,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 		if text, err = renameKeys(text, toks, have, renames); err != nil {
 			return nil, err
 		}
-		if toks, have, err = spliceable(text, mode); err != nil {
+		if toks, have, err = spliceable(text); err != nil {
 			return nil, err
 		}
 	}
@@ -169,7 +236,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 		if text, err = deleteKeys(text, toks, dels); err != nil {
 			return nil, err
 		}
-		if toks, have, err = spliceable(text, mode); err != nil {
+		if toks, have, err = spliceable(text); err != nil {
 			return nil, err
 		}
 	}
@@ -177,7 +244,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 		if text, err = insertKeys(text, toks, have, adds); err != nil {
 			return nil, err
 		}
-		if toks, have, err = spliceable(text, mode); err != nil {
+		if toks, have, err = spliceable(text); err != nil {
 			return nil, err
 		}
 	}
@@ -185,7 +252,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 		if text, err = appendItems(text, toks, apps); err != nil {
 			return nil, err
 		}
-		if toks, have, err = spliceable(text, mode); err != nil {
+		if toks, have, err = spliceable(text); err != nil {
 			return nil, err
 		}
 	}
@@ -200,7 +267,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 		if text, err = insertKeys(text, toks, have, merged); err != nil {
 			return nil, err
 		}
-		if toks, have, err = spliceable(text, mode); err != nil {
+		if toks, have, err = spliceable(text); err != nil {
 			return nil, err
 		}
 		if edits, adds, err = diffMapping(have, want, nil, true); err != nil {
@@ -226,7 +293,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 	}
 	out := reconcat(toks, text)
 	if len(replaces) > 0 {
-		if toks, _, err = spliceable(out, mode); err != nil {
+		if toks, _, err = spliceable(out); err != nil {
 			return nil, err
 		}
 		if out, err = replaceValues(out, toks, replaces); err != nil {
@@ -245,7 +312,7 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 	}
 	// Belt and braces: the spliced text must read back as exactly what the
 	// caller asked for. A splice that changed the wrong bytes never ships.
-	check, checkNonMap, cerr := LoadDocMap(out, mode)
+	check, checkNonMap, cerr := LoadDocMap(out)
 	if cerr != nil || checkNonMap != nil || !equalValue(check, want) {
 		return nil, ErrNoSplice
 	}
@@ -254,8 +321,8 @@ func SpliceMapping(src []byte, want *omap.Map, mode ResolveMode, renames ...Rena
 
 // spliceable tokenizes text and loads its mapping, refusing a document whose
 // untouched bytes a splice could not guarantee to keep.
-func spliceable(text string, mode ResolveMode) (token.Tokens, *omap.Map, error) {
-	toks := lexer.Tokenize(text)
+func spliceable(text string) (token.Tokens, *omap.Map, error) {
+	toks := lexYAML(text)
 	// Every document splices, comment-free or not. The emitter would rewrite
 	// untouched values ruamel keeps verbatim (`017` → `17`, `.inf` → `+.Inf`);
 	// the splice keeps them, along with quote style and null spelling, which
@@ -274,7 +341,7 @@ func spliceable(text string, mode ResolveMode) (token.Tokens, *omap.Map, error) 
 			return nil, nil, ErrNoSplice
 		}
 	}
-	have, nonMap, err := LoadDocMap(text, mode)
+	have, nonMap, err := LoadDocMap(text)
 	if err != nil || nonMap != nil {
 		return nil, nil, ErrNoSplice
 	}
@@ -409,11 +476,10 @@ func nestedAdds(have, want *omap.Map, path []string, top bool) []nestedAdd {
 // mergedEdits turns each edit of a key that is not written in the text, one
 // a `<<` merge supplies, into an insertion into its mapping. The keys
 // inserted are the edited one and every merged key between the mapping's last
-// written key and it, in the loaded order, at their current values: under
-// ruamel's order (explicit keys first) that keeps an edit of a later merged
-// key from jumping ahead of an earlier one; under PyYAML's (merged first)
-// the run is empty. A top-level key is never merged-only in a loaded entity,
-// so only nested paths qualify.
+// written key and it, in the loaded order, at their current values: explicit
+// keys load first, so that keeps an edit of a later merged key from jumping
+// ahead of an earlier one. A top-level key is never merged-only in a loaded
+// entity, so only nested paths qualify.
 func mergedEdits(text string, have *omap.Map, edits []scalarEdit) []nestedAdd {
 	locs, err := keyLocs(text)
 	if err != nil {
@@ -462,14 +528,9 @@ func mergedEdits(text string, have *omap.Map, edits []scalarEdit) []nestedAdd {
 			}
 			add.Set(keys[i], v)
 		}
-		for _, k := range keys[:last+1] {
-			// A merged key before the last written one (PyYAML's order) is
-			// written alone; its position is already its first appearance.
-			if v, edited := values[pathKey(append(slices.Clone(parent), k))]; edited {
-				add.Set(k, v)
-			}
+		if add.Len() > 0 {
+			out = append(out, nestedAdd{parent, add})
 		}
-		out = append(out, nestedAdd{parent, add})
 	}
 	return out
 }
@@ -790,7 +851,7 @@ type spliceTarget struct {
 // node, keyed by mapping path. The AST is the map, never the writer: the
 // offsets it reports index the same token stream the lexer produced.
 func scalarTargets(src []byte) (map[string]spliceTarget, error) {
-	f, err := parser.ParseBytes(src, 0)
+	f, err := parseYAML(string(src))
 	if err != nil {
 		return nil, err
 	}
@@ -858,7 +919,7 @@ type keyLoc struct {
 
 // keyLocs walks the AST for every scalar mapping key, keyed by mapping path.
 func keyLocs(text string) (map[string]keyLoc, error) {
-	f, err := parser.ParseBytes([]byte(text), 0)
+	f, err := parseYAML(text)
 	if err != nil {
 		return nil, err
 	}

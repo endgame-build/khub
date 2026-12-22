@@ -237,7 +237,7 @@ func TestUpgradeReplacesTheSchemaSoAShippedTypeCanArrive(t *testing.T) {
 		t.Errorf("versions = %q -> %q", res.VersionFrom, res.VersionTo)
 	}
 	ontology := readFile(t, filepath.Join(ws, ".khub", "ontology.yaml"))
-	if !strings.HasPrefix(ontology, "# khub-preset: note@10.0.0\n") || !strings.Contains(ontology, "memo:") {
+	if !strings.HasPrefix(ontology, "# khub-preset: note@10.0.0\n") || !strings.Contains(ontology, "- concept: memo\n") {
 		t.Errorf("the shipped ontology did not land:\n%s", ontology)
 	}
 	if !isDir(filepath.Join(ws, "memos")) {
@@ -343,7 +343,8 @@ func TestUpgradeScaffoldsATypeTheWorkspaceOntologyGained(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "ws")
 	mustInit(t, "note", ws, InitOptions{PresetSource: presetSource(t)})
 	ontology := filepath.Join(ws, ".khub", "ontology.yaml")
-	writeFile(t, ontology, readFile(t, ontology)+"    memo:\n      attributes:\n        body: { type: text }\n")
+	writeFile(t, ontology, readFile(t, ontology)+"- concept: memo\n  type: EntityType\n  relationships:\n"+
+		"  - { name: body, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{memo} has body {String}'] }\n")
 	storage := filepath.Join(ws, ".khub", "storage.yaml")
 	writeFile(t, storage, readFile(t, storage)+"  memo: { layout: file, path: memos }\n")
 
@@ -351,7 +352,7 @@ func TestUpgradeScaffoldsATypeTheWorkspaceOntologyGained(t *testing.T) {
 	if !isDir(filepath.Join(ws, "memos")) {
 		t.Error("the gained type was not scaffolded")
 	}
-	if !strings.Contains(readFile(t, ontology), "memo:") {
+	if !strings.Contains(readFile(t, ontology), "- concept: memo\n") {
 		t.Error("the workspace ontology was replaced")
 	}
 	if len(res.SchemaDrift) != 0 {

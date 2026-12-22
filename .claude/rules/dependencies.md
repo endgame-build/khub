@@ -16,11 +16,6 @@
 - **yuin/goldmark** is pure Go and parses entity bodies for `khub serve`
   alone: `internal/explore` turns them into a block tree, and depguard keeps
   every other package off it.
-- **santhosh-tekuri/jsonschema/v6** is test-only: `internal/schema`'s tests
-  judge the emitted layer JSON Schema and every probe with a real draft-07
-  validator, which also checks the file against the draft-07 meta-schema. It
-  never reaches the binary. Its own tests pull `dlclark/regexp2` into
-  `go.sum`; khub imports neither that nor its ECMA mode.
 - **golang.org/x/text** is pure Go. `cases` folds case for lookup;
   `unicode/norm` composes names (NFC) before lookup folds them; and slug
   minting decomposes (NFD), drops the combining marks with `runes` and
@@ -31,6 +26,12 @@
   `pattern`s and template `{pattern:}` rules are author-supplied and run over
   untrusted values; stdlib `regexp` matches in linear time, so no timeout is
   needed. Do not add a lookaround-capable engine to win syntax back.
+- **santhosh-tekuri/jsonschema** is a test oracle. `internal/ossie/ossietest`
+  validates what khub writes against the vendored Apache Ossie JSON Schemas,
+  and `internal/schema/jsonschema_test.go` judges the policy and storage schema
+  khub emits. depguard keeps the library to those two and `ossietest` out of
+  every non-test file, so the binary never links it. khub's own reader stays
+  the hand-written walk in `internal/schema`.
 - `os.Root` (Go 1.24+) confines workspace storage operations and resists path
   swaps. Keep the explicit schema path checks and symlink refusals around it.
 
@@ -51,7 +52,7 @@
 - `internal/schema/vocab.go` — a JSON Schema or CUE layer would be a
   translation layer plus an error-message shim to keep fixtures green.
 - The frontmatter splitter — a second splitter is a second source of truth
-  for the YAML 1.1/1.2 scan split.
+  for where the frontmatter ends.
 - `internal/fsio` — the atomic-write libraries do not fsync the parent
   directory either; fix ours in place.
 - `encoding/json` stays banned on output paths: the CLI dialect's ASCII

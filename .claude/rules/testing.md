@@ -33,7 +33,7 @@ date, OKF stamps UTC).
 
 `KHUB_ACTOR` is a seam because actor provenance is product behaviour, not test
 scaffolding. The ladder is `--by`, then `KHUB_ACTOR`, then `CLAUDECODE` set
-(`agent/claude-code`), then `khub`, and khub never reads a person out of git.
+(`agent/claude-code`), then `khub/<version>`, and khub never reads a person out of git.
 `CLAUDECODE` is set in any Claude Code shell, so every recorder and smoke script
 pins `KHUB_ACTOR=khub` above it (the runner's `baseEnv`, `smoke*.sh`,
 `record-fixtures.sh`, `parity/scale`); a Go test that asserts a stamp pins it
@@ -83,7 +83,9 @@ a FAIL.
   (`internal/migrate`) holds that a second migration changes nothing and no
   key is lost. `FuzzImportRead` (`internal/okfimport`) holds that a concept
   file an attacker wrote loads or refuses with a known code, and that no
-  link resolves outside the bundle. `go test` runs the seeds; `go test
+  link resolves outside the bundle. `FuzzTranslateRoundTrip`
+  (`internal/schema`) holds that a khub-vocabulary ontology and its Ossie
+  translation resolve to the same schema. `go test` runs the seeds; `go test
   -fuzz=FuzzEmitRoundTrip ./internal/canon` explores. Every rustfmt/ruff
   idempotency bug on record was an input nobody's corpus held.
 - **Run-to-run drift.** A fixture records one run, so output that ranges a
@@ -154,7 +156,7 @@ a FAIL.
   runs each fuzz target for 90s with the growing corpus cached between
   nights. A crasher lands under `testdata/fuzz/<target>/` and, committed,
   fails plain `go test` until it is fixed or recorded as a known gap beside
-  the ones already in that package's `fuzz_test.go` (canon's are four
+  the ones already in that package's `fuzz_test.go` (canon's are three
   loader gaps in goccy and one emitter gap that is ruamel's own, reproduced
   byte for byte).
 - **Other versions' workspaces.** `parity/compat/smoke.sh OLD NEW` has an

@@ -230,3 +230,19 @@ func TestProseNamesBecomeLinks(t *testing.T) {
 		}
 	}
 }
+
+// A mermaid fence is its own kind, with its source as text; any other fence,
+// and a fence with no language, stays a pre.
+func TestBodyTreeMermaidFence(t *testing.T) {
+	tree := BodyTree("```mermaid\ngraph TD; A-->B;\n```\n\n```go\nx := 1\n```\n\n```\nplain\n```\n")
+	ms := find(tree, "mermaid")
+	if len(ms) != 1 || str(ms[0], "text") != "graph TD; A-->B;\n" {
+		t.Fatalf("mermaid = %v", ms)
+	}
+	if n := len(find(tree, "pre")); n != 2 {
+		t.Errorf("pre blocks: %d, want 2", n)
+	}
+	if _, err := canon.EncodeCLI(tree); err != nil {
+		t.Fatal(err)
+	}
+}

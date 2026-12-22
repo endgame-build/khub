@@ -1,22 +1,20 @@
 package schema
 
-// jsonschema.go emits a JSON Schema (draft-07) for the authored layer files —
-// .khub/ontology.yaml, policy.yaml and storage.yaml — so an editor can
-// complete and check them as they are typed. It describes the vocabulary walk
-// in vocab.go: every mapping's keys come from the same lists the walk passes
-// to addExtras, so the two cannot list different keys.
+// jsonschema.go emits a JSON Schema (draft-07) for khub's own two layer files,
+// .khub/policy.yaml and .khub/storage.yaml, so an editor can complete and check
+// them as they are typed. ontology.yaml is an Apache Ossie document, and Ossie
+// publishes its schema.
 //
-// One schema covers all three files, as the layers merge on top-level key and
-// any file may carry any block. The schema is never stricter than the walk: a
-// value the walk accepts (a lax boolean such as `yes`, a null where a field is
-// optional) passes here too. It is looser where a rule spans fields or files
-// and where JSON Schema cannot say what the loader checks; docs/schema.md
-// ("Editor validation") lists both, and TestJSONSchemaKnownGaps pins the
-// second. khub reports those when it loads the schema. One
-// deliberate exception: a document, a layer block or `entities` that is falsy
-// but neither a mapping nor null (`policy: false`, `entities: []`, a document
-// that is just `0`) loads as empty, and the schema still asks for a mapping
-// or null there.
+// Every mapping's keys come from the lists the walk in vocab.go passes to
+// addExtras, so the two cannot list different keys. One schema covers both
+// files, because the layers merge on top-level key and either file may carry
+// either block.
+//
+// The schema refuses what the walk accepts in two places only. A document or a
+// layer block that is falsy but neither a mapping nor null (`policy: false`)
+// loads as empty, and an `ontology` block belongs in ontology.yaml. It is
+// looser where a rule spans fields or files and where JSON Schema cannot say
+// what the loader checks. docs/schema.md ("Editor validation") lists both.
 
 import (
 	"fmt"
@@ -32,46 +30,15 @@ import (
 // newest draft every common YAML editor integration validates.
 const JSONSchemaDraft = "http://json-schema.org/draft-07/schema#"
 
-// LayerJSONSchema builds the JSON Schema of an authored layer file. It panics
-// when a key list in vocab.go and the property table here disagree: that is a
-// build defect the tests reach on every run, never an input condition.
+// layerDocKeys are the top-level keys of a policy or storage file. Presets
+// stamp `version`.
+var layerDocKeys = []string{"policy", "storage", "version"}
+
+// LayerJSONSchema builds the JSON Schema of policy.yaml and storage.yaml. It
+// panics when a key list and the property table here disagree: that is a build
+// defect the tests reach on every run, never an input condition.
 func LayerJSONSchema() *omap.Map {
 	defs := omap.New()
-	defs.Set("entity", object(
-		"One entity type's ontology entry: the domain only, no storage or gates.",
-		ontologyTypeKeys, props{
-			"when": nullable(str(
-				"The moment to capture this type, in one line of domain language. Never a file path.")),
-			"attributes": mapOf(ref("attribute"),
-				"Attributes keyed by name. Redeclaring a base attribute overrides it facet by facet."),
-			"relations": mapOf(ref("relation"),
-				"Relations keyed by predicate: the key is the edge's name."),
-		}))
-	defs.Set("attribute", object(
-		"An attribute declaration. Every facet is optional; an override inherits the ones it leaves out.",
-		attributeKeys, props{
-			"type": nullable(enumOf(scalarTypes,
-				"The value type. Default text; may be left out when enum is given or on an override.")),
-			"required": nullable(ref("bool", "Whether check demands a value on an active entity.")),
-			"default":  desc("The field's default value."),
-			"enum":     nullable(listOf(str(""), "The allowed values.")),
-			"pattern": nullable(str(
-				"A Go RE2 regex the whole value must match, anchored at both ends and case-sensitive.")),
-			"fields": mapOf(ref("attribute"),
-				"An object's keys, each declared like an attribute. Type object only."),
-			"items": ref("attribute", "The element of a list, declared like an attribute. Type list only."),
-		}))
-	defs.Set("relation", object(
-		"A relation declaration. The key it sits under is the predicate.",
-		relationKeys, props{
-			"to": anyOf("A type name, a list of type names (a union edge), or `any`.",
-				str(""), listOf(str(""), "")),
-			"many":     ref("bool", "Multi-valued when true. Default false: single-valued."),
-			"required": ref("bool", "Whether check demands the edge on an active entity."),
-			"inverse": nullable(str(
-				"The name of the derived edge on the target, computed at read time and never stored.")),
-			"acyclic": ref("bool", "Whether check reports cycles over this predicate."),
-		}, "to"))
 	defs.Set("policy", object(
 		"One type's workspace gates.",
 		policyTypeKeys, props{
@@ -130,18 +97,12 @@ func LayerJSONSchema() *omap.Map {
 	defs.Set("bool", laxBool())
 
 	root := object(
-		"A khub layer file under .khub/. The layers merge on these top-level keys, never on the file name.",
+		"A khub policy or storage file under .khub/. The layers merge on these top-level keys, never on the file name.",
 		layerDocKeys, props{
-			"ontology": nullable(object(
-				"The domain: which types exist, their attributes and relations. "+
-					"The base block is embedded in khub and may not be authored here.",
-				authoredOntologyKeys, props{
-					"entities": nullable(mapOf(ref("entity"), "Entity types keyed by name.")),
-				})),
 			"policy": nullable(mapOf(ref("policy"),
-				"This workspace's gates, keyed by a type ontology declares.")),
+				"This workspace's gates, keyed by a type ontology.yaml declares.")),
 			"storage": nullable(mapOf(ref("storage"),
-				"Storage config, keyed by a type ontology declares. "+
+				"Storage config, keyed by a type ontology.yaml declares. "+
 					"A type with no entry is stored one file per entity under a directory named for it.")),
 			"version": desc("The preset's version, stamped by a preset."),
 		})
@@ -150,7 +111,7 @@ func LayerJSONSchema() *omap.Map {
 	root.Set("type", []any{"object", "null"})
 	out := omap.New()
 	out.Set("$schema", JSONSchemaDraft)
-	out.Set("title", "khub layer file")
+	out.Set("title", "khub policy and storage layers")
 	for _, k := range root.Keys() {
 		v, _ := root.Get(k)
 		out.Set(k, v)

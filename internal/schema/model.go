@@ -94,6 +94,31 @@ func (a *ResolvedAttribute) HoldsObjects() bool {
 	return a.BaseType == "object" || (a.BaseType == "list" && a.Items != nil && a.Items.BaseType == "object")
 }
 
+// Typed reads v as the attribute's type: a `bool` attribute's `yes`, `on` or
+// `off` is the boolean validate takes it for, though YAML 1.2 loads it as
+// text. A list is read item by item, and every other value is itself.
+func (a *ResolvedAttribute) Typed(v any) any {
+	if list, isList := v.([]any); isList && a.Items != nil {
+		out := make([]any, len(list))
+		for i, item := range list {
+			out[i] = a.Items.Typed(item)
+		}
+		return out
+	}
+	if s, isText := v.(string); isText && a.BaseType == "bool" && values.IsBool(s) {
+		return values.AsBool(s)
+	}
+	return v
+}
+
+// Supersedes is the base block's supersession predicate, stored on the
+// replacement. SupersededBy is OKF's field for the same edge (§5.4), written
+// on the replaced concept: khub derives it at read time and reads it on import.
+const (
+	Supersedes   = "supersedes"
+	SupersededBy = "superseded_by"
+)
+
 // ResolvedRelation is a typed / union / any edge. The predicate is the
 // authored field name.
 type ResolvedRelation struct {
@@ -109,6 +134,10 @@ type ResolvedRelation struct {
 	// Cycle-checked by `check`. A hierarchy predicate (depends_on, supersedes)
 	// is acyclic by contract; a plain association (related, affects) is not.
 	Acyclic bool
+	// Declared: the type declares this relation itself, rather than inheriting
+	// it from the base block. A type may redeclare a base predicate (build-hub's
+	// adr narrows `supersedes` to adr), and that relation is its own.
+	Declared bool
 }
 
 // PrefixMember is one (enum value, prefix) pair of a by-value IDPrefix.
@@ -373,6 +402,17 @@ func (t *ResolvedType) CollectionRelpath() string {
 	return fmt.Sprintf("%s.%s", t.Name, t.Storage.Fmt)
 }
 
+// Inherited reports whether the type's relation of that name is the base
+// block's, not one the type declares itself (ResolvedRelation.Declared).
+func (s *ResolvedSchema) Inherited(typeName, predicate string) bool {
+	rtype, ok := s.Types.Get(typeName)
+	if !ok {
+		return false
+	}
+	rel, ok := rtype.Relations.Get(predicate)
+	return ok && !rel.Declared
+}
+
 // ResolvedSchema is all declared types, base merged in — ready for compile.
 //
 // BaseAttributes/BaseRelations are the resolved base block, retained so the
@@ -384,6 +424,14 @@ type ResolvedSchema struct {
 	BaseRelations  *Ordered[*ResolvedRelation]
 	// Ignore is the workspace's `.khub/ignore`; nil ignores nothing.
 	Ignore *IgnoreList
+	// Unevaluated lists the constructs of an Ossie ontology document that khub
+	// keeps as written and does not act on.
+	Unevaluated []Unevaluated
+	// KhubVocabulary reports that the types were declared in khub's own
+	// vocabulary (`ontology.entities`) and not in an Ossie document.
+	KhubVocabulary bool
+	// ossie reports an Ossie document, whose locations errors name.
+	ossie bool
 }
 
 // StorageRelpath is the effective path, shared by scanning and ownership checks.
