@@ -79,6 +79,11 @@ untrusted by construction. khub holds private data plus untrusted content and
 injected-content writes is provenance + draft, with `check` as the human
 review point.
 
+A repository's git config is untrusted too, and some of its settings name a
+program. `internal/gitlog/git.go` is the one place khub starts git
+(`TestGitStartsInOnePlace`). `readCommand` runs nothing a config names, and
+`commitCommand` runs what `git commit` runs. A new git call uses one of them.
+
 ## `khub serve`
 
 A read-only loopback page for a human reviewer: what needs attention, one type's
@@ -137,8 +142,10 @@ answer.
   answers that revision. The single verify command makes no such check, and
   nothing covers an edit between the copy and the run.
 - **A path handed to git is a name, and git fetches nothing.**
-  `gitlog.FileVersions` passes `--literal-pathspecs`, overrules `log.follow` and
-  sets `GIT_NO_LAZY_FETCH`; a side git cannot show is unknown, never absent.
+  Every read goes through `readCommand` in `internal/gitlog/git.go`, which passes
+  `--literal-pathspecs`, overrules the config that could run a program or change
+  the answer, and turns lazy fetching off; a side git cannot show is unknown,
+  never absent.
 - **Bodies reach the page as a block tree, never as markup.** `explore`
   parses Markdown (goldmark, confined there by depguard) into a dozen node
   kinds the page builds through `dom.js`; raw HTML and comments arrive as text

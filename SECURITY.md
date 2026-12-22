@@ -33,9 +33,14 @@ Knowing the shape of the binary makes reports faster to triage.
   `search` return are attacker-influenceable text. The containment is
   provenance plus the `draft` flag, with `khub check` as the human review
   point; there is no execution of anything read from a workspace.
-- **Schema patterns are author-supplied regular expressions** evaluated with a
-  one-second match timeout, so a hostile pattern stalls one call, not the
-  process.
+- **Reading a workspace runs no program its files or its git configuration
+  name.** khub starts git with the settings that would run one overruled,
+  refuses a repository found inside another one's files (git 2.38 and later),
+  and fetches nothing. `khub verify --commit` is the exception the user asks
+  for by name: it makes a git commit, so it runs that repository's hooks,
+  filters and signing program.
+- **Schema patterns are author-supplied regular expressions** compiled as RE2,
+  which matches in linear time, so a hostile pattern cannot stall a call.
 - **The npm package has no lifecycle scripts** and installs with
   `--ignore-scripts`; the launcher picks a prebuilt binary out of the package
   itself.

@@ -27,6 +27,9 @@ func registerBackfill(root *cobra.Command) {
 				if err != nil {
 					return err
 				}
+				if report.Unread {
+					Note(unreadHistoryNote)
+				}
 				backfillEmit(report)
 				return nil
 			})

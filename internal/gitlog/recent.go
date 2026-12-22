@@ -16,6 +16,7 @@ type RecentReport struct {
 	Entries      []Entry
 	Total        int
 	GitAvailable bool
+	Unread       bool // git failed to read some history, so a date may be missing
 }
 
 // Recent lists entities whose effective date is at most `days` old, newest
@@ -46,5 +47,5 @@ func Recent(root string, days int, limit *int, now time.Time) (*RecentReport, er
 	if limit != nil {
 		entries = query.Limit(entries, *limit)
 	}
-	return &RecentReport{Entries: entries, Total: total, GitAvailable: s.gitOK}, nil
+	return &RecentReport{Entries: entries, Total: total, GitAvailable: s.gitOK, Unread: s.unread}, nil
 }

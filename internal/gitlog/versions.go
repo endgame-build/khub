@@ -1,9 +1,6 @@
 package gitlog
 
 import (
-	"bytes"
-	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 )
@@ -49,7 +46,7 @@ func FileVersions(root, relpath string, limit int) (versions []Version, more boo
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	out, code, err := runOffline(root, "", "--literal-pathspecs", "-c", "log.follow=false", "-c", "core.quotePath=true",
+	out, code, err := run(root, "-c", "core.quotePath=true",
 		"log", "-n", strconv.Itoa(limit+1), "--raw", "--no-abbrev", "--no-renames", "--diff-merges=first-parent",
 		"--format=%x00%h%x00%P%x00%cd%x00%an%x00%s", "--date=short", "--", relpath)
 	if err != nil || code != 0 {
@@ -130,7 +127,7 @@ func blobs(root string, ids []string) (map[string]Blob, error) {
 	if len(ask) == 0 {
 		return out, nil
 	}
-	raw, _, err := runOffline(root, strings.Join(ask, "\n")+"\n", "cat-file", "--batch")
+	raw, _, err := runInput(root, strings.Join(ask, "\n")+"\n", "cat-file", "--batch")
 	if err != nil {
 		return nil, err
 	}
@@ -155,14 +152,4 @@ func blobs(root string, ids []string) (map[string]Blob, error) {
 		raw = raw[size+1:]
 	}
 	return out, nil
-}
-
-// runOffline is run with input on stdin and lazy fetching off.
-func runOffline(root, input string, args ...string) (stdout string, code int, err error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
-	cmd.Stdin = strings.NewReader(input)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	return finish(cmd, &out)
 }

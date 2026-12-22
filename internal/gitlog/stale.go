@@ -42,6 +42,7 @@ type Entry struct {
 type StaleReport struct {
 	Entries      []Entry
 	GitAvailable bool
+	Unread       bool // git failed to read some history, so a date may be missing
 }
 
 // Stale is gitlog.stale: entities whose effective date is more than `days` old,
@@ -93,7 +94,7 @@ func Stale(root string, days *int, now time.Time) (*StaleReport, error) {
 		}
 		return a.Slug > b.Slug
 	})
-	return &StaleReport{Entries: entries, GitAvailable: s.gitOK}, nil
+	return &StaleReport{Entries: entries, GitAvailable: s.gitOK, Unread: s.unread}, nil
 }
 
 // scope is one scan the git-derived reads judge: the schema, the valid
@@ -104,6 +105,7 @@ type scope struct {
 	resolved *schema.ResolvedSchema
 	valid    *index.Index
 	gitOK    bool
+	unread   bool // set by judge: git failed to read some entity's history
 }
 
 func scan(root string) (*scope, error) {
@@ -157,6 +159,7 @@ func (s *scope) judge(now time.Time) ([]Entry, error) {
 		meta := s.valid.Meta[node]
 		rtype, _ := s.resolved.Types.Get(node.Type)
 		var gitDate *time.Time
+		s.unread = s.unread || dates[paths[node]].Unread
 		if d := dates[paths[node]].Last; !d.IsZero() {
 			gitDate = &d
 		}

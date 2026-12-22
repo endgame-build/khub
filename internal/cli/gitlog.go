@@ -38,6 +38,9 @@ func registerStale(root *cobra.Command) {
 				if err != nil {
 					return err
 				}
+				if report.Unread {
+					Note(unreadHistoryNote)
+				}
 				records := make([]any, 0, len(report.Entries))
 				rows := [][]string{}
 				for _, e := range report.Entries {
@@ -82,6 +85,10 @@ func registerStale(root *cobra.Command) {
 // an undated entity then falls back to `created`, not to a commit date.
 const noGitNotice = "No git history; dates come from updated or created only"
 
+// unreadHistoryNote says that git could not date every entity.
+const unreadHistoryNote = "git could not read the whole history, as in a partial clone, since khub fetches nothing; " +
+	"dates from git may be missing"
+
 // recentDays is `recent`'s default window: a week.
 const recentDays = 7
 
@@ -101,6 +108,9 @@ func registerRecent(root *cobra.Command) {
 				report, err := gitlog.Recent(ws, days, optInt(cmd, "limit", limit), clock.Now())
 				if err != nil {
 					return err
+				}
+				if report.Unread {
+					Note(unreadHistoryNote)
 				}
 				if dropped := report.Total - len(report.Entries); dropped > 0 {
 					Note(fmt.Sprintf("showing %d of %d recent entities; pass --limit %d for all",
