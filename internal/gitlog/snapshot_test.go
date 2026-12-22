@@ -229,49 +229,74 @@ func stage(t *testing.T, root, relpath, content string) {
 }
 
 func TestMaterializeCopiesOnlyWhatAScanReads(t *testing.T) {
-	seedRepo := func(t *testing.T, policy string) string {
-		repo := freshWS(t)
+	repo := freshWS(t)
+	gitInit(t, repo)
+	writeRaw(t, repo, ".khub/ignore", "examples/\n")
+	writeRaw(t, repo, "examples/sample.md", "---\ntype: fragment\n---\n")
+	writeRaw(t, repo, "tools/main.go", "package main\n")
+	writeRaw(t, repo, "notes/keep.md", "kept\n")
+	writeRaw(t, repo, "notes/scan.pdf", "pdf\n")
+	commit(t, repo, "seed", "2026-01-01T00:00:00Z")
+	snap, err := materialize(t, repo, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A file no scan opens exists, empty: a body link may name it.
+	for rel, want := range map[string]string{
+		"notes/keep.md": "kept\n", ".khub/ignore": "examples/\n",
+		"tools/main.go": "", "examples/sample.md": "", "notes/scan.pdf": "",
+	} {
+		got, err := os.ReadFile(filepath.Join(snap.Root, filepath.FromSlash(rel)))
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", rel, got, err, want)
+		}
+	}
+}
+
+// Files khub never opens do not stop a snapshot: a name this filesystem cannot
+// hold beside the others is left out, as a checkout leaves it.
+func TestMaterializeLeavesOutWhatTheFilesystemCannotHold(t *testing.T) {
+	repo := freshWS(t)
+	gitInit(t, repo)
+	git(t, repo, "", "add", "-A")
+	stage(t, repo, "src/Twin.go", "upper\n")
+	stage(t, repo, "src/twin.go", "lower\n")
+	stage(t, repo, "notes/Page.md", "kept\n")
+	stage(t, repo, "notes/page.md/scan.pdf", "pdf\n")
+	stage(t, repo, "src/aux.c", "device\n")
+	stage(t, repo, "src/what?.c", "question\n")
+	git(t, repo, "2026-01-01T00:00:00Z", "commit", "-m", "odd names")
+	snap, err := materialize(t, repo, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(snap.Root, "src", "twin.go")); err != nil {
+		t.Error(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(snap.Root, "notes", "Page.md")); err != nil || string(got) != "kept\n" {
+		t.Errorf("Page.md = %q, %v", got, err)
+	}
+}
+
+// A directory name may begin or end with a space.
+func TestMaterializeReadsAWorkspaceUnderASpacedDirectory(t *testing.T) {
+	names := []string{" lead"}
+	if runtime.GOOS != "windows" { // which drops a trailing space
+		names = append(names, "trail ")
+	}
+	for _, name := range names {
+		repo := t.TempDir()
 		gitInit(t, repo)
-		if policy != "" {
-			writeRaw(t, repo, ".khub/policy.yaml", policy)
-		}
-		writeRaw(t, repo, ".khub/ignore", "examples/\n")
-		writeRaw(t, repo, "examples/sample.md", "---\ntype: fragment\n---\n")
-		writeRaw(t, repo, "tools/main.go", "package main\n")
-		writeRaw(t, repo, "notes/keep.md", "kept\n")
+		ws := filepath.Join(repo, name)
+		initPreset(t, ws, "firm-ops")
+		writeRaw(t, ws, "notes/keep.md", "kept\n")
 		commit(t, repo, "seed", "2026-01-01T00:00:00Z")
-		return repo
-	}
-	read := func(root, rel string) (string, bool) {
-		got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-		return string(got), err == nil
-	}
-
-	// No relation names a file by path: only what a scan opens is there.
-	snap, err := materialize(t, seedRepo(t, ""), "HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := read(snap.Root, "notes/keep.md"); !ok || got != "kept\n" {
-		t.Fatalf("keep.md: %q", got)
-	}
-	if got, ok := read(snap.Root, ".khub/ignore"); !ok || got != "examples/\n" {
-		t.Fatalf(".khub/ignore: %q", got)
-	}
-	for _, rel := range []string{"tools/main.go", "examples/sample.md"} {
-		if _, ok := read(snap.Root, rel); ok {
-			t.Fatalf("%s should be left out", rel)
+		snap, err := materialize(t, ws, "HEAD")
+		if err != nil {
+			t.Fatalf("%q: %v", name, err)
 		}
-	}
-
-	// path_refs: every other file exists, empty, so a path reference resolves.
-	snap, err = materialize(t, seedRepo(t, "policy:\n  opportunity: {path_refs: true}\n"), "HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, rel := range []string{"tools/main.go", "examples/sample.md"} {
-		if got, ok := read(snap.Root, rel); !ok || got != "" {
-			t.Fatalf("%s: want an empty placeholder, got %q (exists %v)", rel, got, ok)
+		if _, err := os.Stat(filepath.Join(snap.Root, "notes", "keep.md")); err != nil {
+			t.Errorf("%q: %v", name, err)
 		}
 	}
 }

@@ -1,0 +1,16 @@
+# A body links to files khub does not parse: a scan, a source file, and a page
+# .khub/ignore leaves out. They exist in the commit, so `validate --at` reports
+# what `validate` reports today, the one link that names nothing.
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- argv: ["add", "fragment", "--title", "Deal", "--stage", "raw", "--body", "See [scan](../files/scan.pdf), [code](../src/main.go), [old](../archive/old.md) and [none](../files/none.pdf)."]
+- sh: |
+    mkdir -p files src archive
+    printf 'pdf\n' > files/scan.pdf
+    printf 'package main\n' > src/main.go
+    printf 'old\n' > archive/old.md
+    printf 'archive/\n' > .khub/ignore
+    git init -q -b main . && git add -A
+    GIT_AUTHOR_DATE=2026-01-10T00:00:00Z GIT_COMMITTER_DATE=2026-01-10T00:00:00Z git commit -qm seed
+- argv: ["validate", "--format", "json"]
+- argv: ["--at", "HEAD", "validate", "--format", "json"]

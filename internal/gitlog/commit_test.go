@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -177,6 +178,21 @@ func TestCommitPreflightChecksTheOneFile(t *testing.T) {
 		if err := CommitPreflight(root, bracketed, false); !errors.As(err, &le) || le.Code != "commit_refused" {
 			t.Errorf("GIT_LITERAL_PATHSPECS=%s: CommitPreflight = %v, want commit_refused", setting, err)
 		}
+	}
+}
+
+// A repository's directory name may end with a space.
+func TestCommitPreflightUnderASpacedDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows drops a trailing space")
+	}
+	root := signingRepository(t, "exit 0\n")
+	spaced := root + " "
+	if err := os.Rename(root, spaced); err != nil {
+		t.Fatal(err)
+	}
+	if err := CommitPreflight(spaced, bracketed, false); err != nil {
+		t.Error(err)
 	}
 }
 

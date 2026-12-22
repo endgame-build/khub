@@ -24,7 +24,7 @@ func CommitPreflight(root, relpath string, collection bool) error {
 	if code != 0 {
 		return errs.CommitRefused("the workspace is not inside a git work tree")
 	}
-	if !inside(strings.TrimSpace(top), filepath.Join(root, relpath)) {
+	if !inside(strings.TrimSuffix(top, "\n"), filepath.Join(root, relpath)) {
 		return errs.CommitRefused(relpath + " is outside the git work tree")
 	}
 	status, _, err := runCommit(root, "status", "--porcelain", "--", literal(relpath))

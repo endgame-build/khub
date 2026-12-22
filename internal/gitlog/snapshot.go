@@ -23,6 +23,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/endgame-build/khub/internal/errs"
@@ -135,14 +137,13 @@ func ResolveAt(ctx context.Context, root, spec string) (string, error) {
 // rewrite a file. Blobs are streamed to disk as stored: no smudge filter, no
 // line-ending conversion. Only the files a khub scan can open get their
 // content: everything under .khub/, and the md, json, jsonl and yaml files
-// .khub/ignore does not exclude. Every other file is read by nothing and
-// left out, unless a relation may name a file by path (policy `path_refs`):
-// then each is created empty, so its existence still counts. A
+// .khub/ignore does not exclude. Every other file is created empty, because a
+// body link and a path reference ask whether it exists. A
 // submodule becomes an empty directory, as a checkout without
 // `--recurse-submodules` leaves it. Every write goes through an os.Root and
 // refuses to replace a file, so neither a crafted tree nor two paths a
-// case-insensitive filesystem folds together can place or merge a file
-// silently.
+// case-insensitive filesystem folds together can place or merge a file khub
+// reads silently.
 func Materialize(ctx context.Context, root, spec, dir string) (*Snapshot, error) {
 	commit, err := ResolveAt(ctx, root, spec)
 	if err != nil {
@@ -152,7 +153,7 @@ func Materialize(ctx context.Context, root, spec, dir string) (*Snapshot, error)
 	if err != nil {
 		return nil, err
 	}
-	prefix := strings.TrimSpace(prefixOut)
+	prefix := strings.TrimSuffix(prefixOut, "\n") // a directory name may begin or end with a space
 	if _, code, err := runContext(ctx, root, "cat-file", "-e", commit+":"+prefix+".khub"); err != nil {
 		return nil, err
 	} else if code != 0 {
@@ -203,18 +204,8 @@ func Materialize(ctx context.Context, root, spec, dir string) (*Snapshot, error)
 	if err := w.stream(ctx, root, content); err != nil {
 		return nil, err
 	}
-	// The rest only matter by existence, and only to a relation that may name
-	// a file by path. Without one they are left out; a schema that does not
-	// load gets them all, so the scan sees what a checkout holds.
-	if len(rest) > 0 && namesFiles(dir) {
-		for _, e := range rest {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if err := w.write(e, nil); err != nil {
-				return nil, err
-			}
-		}
+	if err := w.placeholders(ctx, rest); err != nil {
+		return nil, err
 	}
 	converted, err := convert(dir, spec)
 	if err != nil {
@@ -251,24 +242,6 @@ func convert(dir, spec string) (bool, error) {
 		}
 	}
 	return true, nil
-}
-
-// namesFiles reports whether the snapshot's schema lets a relation name a
-// workspace file by path (policy `path_refs`), or cannot say.
-func namesFiles(dir string) bool {
-	resolved, err := introspect.LoadSchemaAnyVocabulary(dir)
-	if err != nil {
-		return true
-	}
-	for _, name := range resolved.Types.Keys() {
-		t, _ := resolved.Types.Get(name)
-		for _, pred := range t.Relations.Keys() {
-			if r, _ := t.Relations.Get(pred); r.ByPath {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // scanExts are the extensions a khub scan opens: every storage format, and
@@ -364,7 +337,7 @@ func (w *treeWriter) mkdir(dir string) error {
 	return nil
 }
 
-// write creates one blob's file from r (nil: an empty file). A symlink is
+// write creates one blob's file from r. A symlink is
 // recreated as one, so khub refuses it exactly as it would in a checkout;
 // where the platform cannot create it, the link text is written as a file,
 // which is what git itself does with core.symlinks=false. A name that already
@@ -373,7 +346,7 @@ func (w *treeWriter) write(e treeEntry, r io.Reader) error {
 	if err := w.mkdir(path.Dir(e.path)); err != nil {
 		return err
 	}
-	if e.mode == "120000" && r != nil {
+	if e.mode == "120000" {
 		target, err := io.ReadAll(r)
 		if err != nil {
 			return err
@@ -398,14 +371,102 @@ func (w *treeWriter) write(e treeEntry, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if r != nil {
-		if _, err := io.Copy(f, r); err != nil {
-			_ = f.Close()
-			return err
-		}
+	if _, err := io.Copy(f, r); err != nil {
+		_ = f.Close()
+		return err
 	}
 	return f.Close()
 }
+
+// placeholderWorkers is how many directories are filled at once. A large
+// repository holds tens of thousands of files khub never opens, and more
+// workers than this gain little.
+const placeholderWorkers = 4
+
+// placeholders creates an empty file for each path khub never opens, one
+// directory at a time through its own handle.
+func (w *treeWriter) placeholders(ctx context.Context, entries []treeEntry) error {
+	names := map[string][]string{}
+	var dirs []string
+	for _, e := range entries {
+		dir := path.Dir(e.path)
+		if _, seen := names[dir]; !seen {
+			dirs = append(dirs, dir)
+		}
+		names[dir] = append(names[dir], path.Base(e.path))
+	}
+	todo := make(chan string, len(dirs))
+	for _, dir := range dirs {
+		todo <- dir
+	}
+	close(todo)
+	failed := make([]error, placeholderWorkers)
+	var wg sync.WaitGroup
+	for i := range failed {
+		wg.Go(func() {
+			for dir := range todo {
+				err := ctx.Err()
+				if err == nil {
+					err = w.fill(dir, names[dir])
+				}
+				if err != nil {
+					failed[i] = err
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for _, err := range failed {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fill creates the named files in dir, empty. A name this filesystem cannot
+// hold is left out, as a checkout here would leave it: one it folds into
+// another, or one Windows does not allow.
+func (w *treeWriter) fill(dir string, names []string) error {
+	if !filepath.IsLocal(filepath.FromSlash(dir)) {
+		return nil
+	}
+	if err := w.root.MkdirAll(dir, 0o755); err != nil {
+		return unlessUnholdable(err)
+	}
+	d, err := w.root.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = d.Close() }()
+	for _, name := range names {
+		if !filepath.IsLocal(name) {
+			continue
+		}
+		f, err := d.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err == nil {
+			err = f.Close()
+		}
+		if err = unlessUnholdable(err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unlessUnholdable is err, or nil when it says the filesystem cannot hold the
+// name beside what is already there.
+func unlessUnholdable(err error) error {
+	if errors.Is(err, fs.ErrExist) || errors.Is(err, syscall.ENOTDIR) ||
+		(runtime.GOOS == "windows" && errors.Is(err, errInvalidName)) {
+		return nil
+	}
+	return err
+}
+
+// errInvalidName is Windows's ERROR_INVALID_NAME.
+const errInvalidName = syscall.Errno(123)
 
 func (w *treeWriter) folded(p string) error {
 	return errs.SnapshotError(w.spec, fmt.Sprintf(

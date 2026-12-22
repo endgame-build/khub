@@ -30,7 +30,7 @@ Read commands include drafts (`status: draft`) in scope and surface each entity'
 - **Output.** The command's own shape, with workspace-relative paths. A path in a message reads `<ref>:<path>`, as git names a file in a commit (`Cannot parse schema: HEAD~1:.khub/ontology.yaml: …`). `get --path` takes the paths of the live workspace.
 - **Rules.** The commit supplies `.khub/` and the entities. The base block and every `validate` and `check` rule are this binary's, so a past commit can show findings it did not have when it was made.
 - **A commit from before khub 0.36.0** holds a schema that other reads refuse with `schema_needs_upgrade`. `--at` reads it as `khub upgrade --no-schema` would leave it, says so in a `note:` on stderr, and changes nothing in the repository. A schema that does not convert is `snapshot_error`.
-- **What is copied.** Everything under `.khub/`, and the `.md`, `.json`, `.jsonl`, `.yaml` and `.yml` files `.khub/ignore` does not exclude, byte for byte as stored. No export attribute, smudge filter or line-ending conversion applies. Other files are left out, unless a type's policy sets `path_refs`; each is then created empty, so a path reference still resolves. A submodule is an empty directory.
+- **What is copied.** Everything under `.khub/`, and the `.md`, `.json`, `.jsonl`, `.yaml` and `.yml` files `.khub/ignore` does not exclude, byte for byte as stored. No export attribute, smudge filter or line-ending conversion applies. Every other file is created empty, so a body link or a path reference to it still resolves; one whose name this filesystem cannot hold is left out, as a checkout leaves it. A submodule is an empty directory. The time grows with the number of files in the commit: about 2.5 seconds for 50,000 on a laptop SSD.
 - **Interrupts.** SIGINT and SIGTERM remove the scratch directory and exit 130 and 143. A directory that a killed run left behind is removed by a later `--at` run once it is a day old.
 
 | Code | When |
@@ -38,7 +38,7 @@ Read commands include drafts (`status: draft`) in scope and surface each entity'
 | `no_git_history` | the workspace is not in a git repository, the repository has no commits, or the value is a date and HEAD has no commit |
 | `unknown_revision` | the value names no commit, or HEAD has no commit that old. In a shallow clone the message says that the history is cut |
 | `no_workspace` | the commit holds no `.khub/` where the workspace lives |
-| `snapshot_error` | the commit cannot be copied: it holds a path this filesystem cannot (a backslash on Windows, two names that differ only in case), the repository lacks part of its content (a partial clone), or its schema does not convert |
+| `snapshot_error` | the commit cannot be copied: it holds a path this filesystem cannot (a backslash on Windows, two files khub reads whose names differ only in case), the repository lacks part of its content (a partial clone), or its schema does not convert |
 | `read_only_at` | the command can write, serves the live workspace, or writes a file |
 
 A date that is not a real day (`--at 2026-02-30`) and an `--as-of` not written `YYYY-MM-DD` are usage errors (exit 2).
