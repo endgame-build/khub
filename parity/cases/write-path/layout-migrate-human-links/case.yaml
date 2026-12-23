@@ -1,0 +1,14 @@
+# The text report of a move committed to git: a link that names no file from the
+# new directory, and an undated entity whose age came from its last commit. The
+# executed run says the same, then names what it moved and the index it rebuilt.
+mode: human
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- argv: ["add", "client", "--name", "Acme", "--body", "See [the terms](../TERMS.md)."]
+- sh: |
+    printf 'terms\n' > TERMS.md
+    sed -e '/^created:/d' -e '/^updated:/d' clients/acme.md > c.tmp && mv c.tmp clients/acme.md
+    git init -q -b main . && git add -A
+    GIT_AUTHOR_DATE=2025-01-05T10:00:00Z GIT_COMMITTER_DATE=2025-01-05T10:00:00Z git commit -qm seed
+- argv: ["layout", "migrate", "client", "--path", "crm/active/clients"]
+- argv: ["layout", "migrate", "client", "--path", "crm/active/clients", "--execute"]

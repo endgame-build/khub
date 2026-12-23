@@ -1,0 +1,8 @@
+ retrieve
+┏━━━━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━┳━━━━━━━┓
+┃ id                │ depth │ via  │ title ┃
+┡━━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━╇━━━━━━━┩
+│ component/cmp-api │ 0     │ seed │ API   │
+└───────────────────┴───────┴──────┴───────┘
+Omitted: 0 by --limit, 1 by --max-entities, 0 by --max-bytes
+Insufficient: the caps could not hold every seed
