@@ -5,7 +5,8 @@
 //
 // A preset is a DIRECTORY: <name>/ontology.yaml (the domain model, which also
 // declares the preset), optional <name>/policy.yaml and <name>/storage.yaml,
-// and an optional <name>/templates/*.yaml. core/ (the base block) is never
+// an optional <name>/templates/*.yaml, and an optional <name>/sample/ tree of
+// entity files that `init --sample` copies in. core/ (the base block) is never
 // taken from a --preset-source and is never an installable preset; it always
 // comes from the packaged tree, supplied to every resolve by LoadSchema.
 package presets
@@ -156,4 +157,54 @@ func Templates(name string, source fs.FS) []string {
 	}
 	sort.Strings(matches)
 	return matches
+}
+
+// SampleDir is a built-in preset's sample workspace, relative to the preset
+// dir: entity files at the paths the preset's storage layer puts them, which
+// `init --sample` writes into the new workspace.
+const SampleDir = "sample"
+
+// SampleDate stands in a sample file for the date `init` runs.
+const SampleDate = "{{today}}"
+
+// HasSample reports whether the built-in preset ships a sample.
+func HasSample(name string) bool {
+	fi, err := fs.Stat(Embedded(), path.Join(name, SampleDir))
+	return err == nil && fi.IsDir()
+}
+
+// WithSample lists the built-in presets that ship a sample, sorted — what a
+// refused `init --sample` offers instead.
+func WithSample() []string {
+	out := []string{}
+	for _, name := range Known(Embedded()) {
+		if HasSample(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// SampleFiles lists a built-in preset's sample files as paths relative to its
+// sample/ directory, in lexical walk order.
+func SampleFiles(name string) ([]string, error) {
+	return sampleFiles(Embedded(), name)
+}
+
+func sampleFiles(source fs.FS, name string) ([]string, error) {
+	root := path.Join(name, SampleDir)
+	out := []string{}
+	err := fs.WalkDir(source, root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			out = append(out, p[len(root)+1:])
+		}
+		return err
+	})
+	return out, err
+}
+
+// ReadSample is one sample file's text, SampleDate still in place.
+func ReadSample(name, rel string) (string, error) {
+	data, err := fs.ReadFile(Embedded(), path.Join(name, SampleDir, rel))
+	return string(data), err
 }

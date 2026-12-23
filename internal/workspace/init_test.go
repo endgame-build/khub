@@ -925,3 +925,128 @@ func TestIsEmptyDirRefusesAFile(t *testing.T) {
 		t.Fatalf("isEmptyDir(file) = %v, %v; want open/not-a-directory", empty, err)
 	}
 }
+
+// --- init --sample -------------------------------------------------------------
+
+func TestSampleIsListedAndStampedWithTheInitDate(t *testing.T) {
+	t.Setenv("KHUB_PARITY_NOW", "2031-02-03")
+	ws := filepath.Join(t.TempDir(), "ws")
+	res := mustInit(t, "firm-ops", ws, InitOptions{Sample: true})
+	want, err := presets.SampleFiles("firm-ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.SampleCreated, want) {
+		t.Fatalf("SampleCreated = %v, want %v", res.SampleCreated, want)
+	}
+	for _, rel := range res.SampleCreated {
+		if text := readFile(t, filepath.Join(ws, filepath.FromSlash(rel))); strings.Contains(text, "{{") {
+			t.Errorf("%s keeps a placeholder:\n%s", rel, text)
+		}
+	}
+	if got := readFile(t, filepath.Join(ws, "clients", "acme.md")); !strings.Contains(got, "created: 2031-02-03\nupdated: 2031-02-03\n") {
+		t.Errorf("acme.md is not dated by init:\n%s", got)
+	}
+}
+
+func TestSampleNeedsEmptyTarget(t *testing.T) {
+	ws := filepath.Join(t.TempDir(), "ws")
+	mustInit(t, "firm-ops", ws, InitOptions{})
+	_, err := Init("firm-ops", ws, InitOptions{Sample: true, Force: true})
+	if l := located(t, err); l.Code != "sample_needs_empty_target" {
+		t.Fatalf("code = %s", l.Code)
+	}
+	if exists(filepath.Join(ws, "clients", "acme.md")) {
+		t.Fatal("a refused --sample wrote a sample file")
+	}
+}
+
+func TestSampleIntoAFreshRepository(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.Mkdir(filepath.Join(ws, ".git"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	// Without --force, .git is an existing file like any other.
+	_, err := Init("firm-ops", ws, InitOptions{Sample: true})
+	if l := located(t, err); l.Code != "target_not_empty" {
+		t.Fatalf("code = %s", l.Code)
+	}
+	if res := mustInit(t, "firm-ops", ws, InitOptions{Sample: true, Force: true}); len(res.SampleCreated) == 0 {
+		t.Fatal("no sample file written")
+	}
+}
+
+// A copy that fails part way takes back everything it made and leaves what was
+// there, so a second run finds the empty target --sample needs.
+func TestAFailedSampleLeavesNothing(t *testing.T) {
+	files, err := presets.SampleFiles("firm-ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := writeSample
+	t.Cleanup(func() { writeSample = write })
+	for _, repository := range []bool{false, true} {
+		ws := t.TempDir()
+		if repository {
+			writeFile(t, filepath.Join(ws, ".git", "HEAD"), "ref: refs/heads/main\n")
+			if err := os.MkdirAll(filepath.Join(ws, ".git", "refs", "tags"), 0o777); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wrote := 0
+		writeSample = func(root, path string, data []byte) error {
+			if wrote == len(files)-1 {
+				return errors.New("disk full")
+			}
+			wrote++
+			return write(root, path, data)
+		}
+		opt := InitOptions{Sample: true, Force: repository}
+		if _, err := Init("firm-ops", ws, opt); err == nil || err.Error() != "disk full" {
+			t.Fatalf("Init = %v", err)
+		}
+		if wrote != len(files)-1 {
+			t.Fatalf("%d files written before the failure, want %d", wrote, len(files)-1)
+		}
+		entries, err := os.ReadDir(ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if !repository || e.Name() != ".git" {
+				t.Errorf("left behind: %s", e.Name())
+			}
+		}
+		if repository && (!exists(filepath.Join(ws, ".git", "HEAD")) || !exists(filepath.Join(ws, ".git", "refs", "tags"))) {
+			t.Error("the repository lost a file or an empty directory")
+		}
+
+		writeSample = write
+		if res := mustInit(t, "firm-ops", ws, opt); len(res.SampleCreated) != len(files) {
+			t.Errorf("the second run wrote %v", res.SampleCreated)
+		}
+	}
+}
+
+func TestNoSampleWithoutTheFlag(t *testing.T) {
+	ws := filepath.Join(t.TempDir(), "ws")
+	res := mustInit(t, "firm-ops", ws, InitOptions{})
+	if res.SampleCreated != nil || exists(filepath.Join(ws, "clients", "acme.md")) {
+		t.Fatal("the sample was copied without --sample")
+	}
+}
+
+func TestSampleRefusedForPresetWithoutOne(t *testing.T) {
+	ws := filepath.Join(t.TempDir(), "ws")
+	_, err := Init("build-hub", ws, InitOptions{Sample: true})
+	l := located(t, err)
+	if l.Code != "no_sample" {
+		t.Fatalf("code = %s", l.Code)
+	}
+	if want := "Preset 'build-hub' ships no sample workspace. Presets with a sample: firm-ops"; l.Message != want {
+		t.Fatalf("message = %q", l.Message)
+	}
+	if exists(ws) {
+		t.Fatal("a refused --sample wrote the target")
+	}
+}

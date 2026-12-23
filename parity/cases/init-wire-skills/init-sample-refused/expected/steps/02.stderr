@@ -1,0 +1,6 @@
+Usage: khub init [OPTIONS] [preset] [path]
+Try 'khub init --help' for help.
+╭─ Error ──────────────────────────────────────────────────────────────────────╮
+│ Invalid value: Pass --sample or --preset-source, not both. Only a built-in   │
+│ preset ships a sample                                                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
