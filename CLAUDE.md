@@ -188,9 +188,10 @@ See `.claude/rules/yaml.md`.
 `presets/core/ontology.yaml` (the `base` block — embedded, supplied to every
 resolve, never copied into a workspace) + one preset DIRECTORY per domain
 (`<preset>/{ontology,policy,storage}.yaml` + optional
-`<preset>/templates/*.yaml` body templates). A preset's `ontology.yaml` is an
-Ossie ontology. `parity/corpus/legacy-presets/` keeps each shipped preset as it
-was in khub's own vocabulary, and a test holds the two resolving to one schema.
+`<preset>/templates/*.yaml` body templates and `<preset>/sample/` entities, which
+`khub init --sample` writes). A preset's `ontology.yaml` is an Ossie ontology.
+`parity/corpus/legacy-presets/` keeps each shipped preset as it was in khub's
+own vocabulary, and a test holds the two resolving to one schema.
 `khub init` copies a preset's three layer files into an engagement's `.khub/`
 and the templates to `.khub/templates/`. The tree is embedded into the binary by `embed.go` at the
 module root (a `//go:embed` pattern cannot contain `..`, so the embed cannot live

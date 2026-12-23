@@ -72,6 +72,7 @@ Options:
   --name <str>  Workspace name (default: the target dir name).
   --force  Scaffold into a non-empty target.
   --no-wire  Skip wiring the schema into the agent files.
+  --sample  Also write the preset's sample entities, with findings planted for khub check. Presets with a sample: firm-ops.
   --format <str>  text confirmation (default); json emits resolved provenance. [default: text]
   --help  Show this message and exit.
 
