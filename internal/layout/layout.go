@@ -78,7 +78,8 @@ type Options struct {
 // do not exist, files it overwrites (an existing destination holding the
 // same bytes, or an empty collection file), and the entity files it removes.
 // Attachments are the other files in the entities' folders, which move with
-// them. Template is the body template a move out of md removes, or nil.
+// them. Template is the body template a move out of md removes, with the
+// backup an edited one is kept in, or nil.
 // Rewritten lists the sources the opposite migration would not give back byte
 // for byte (see notReproduced), so the operator decides before --execute.
 // DeadLinks lists the body links that name a file today and nothing after the
@@ -107,6 +108,7 @@ type Plan struct {
 
 	changes   []workspace.FileChange
 	dirs      []string
+	folders   []folderMode      // permissions the created directories take
 	emptied   []string          // directories to drop once they hold nothing
 	relocated map[string]string // files and folders the move puts elsewhere
 	entities  []index.Node
@@ -135,11 +137,14 @@ func Migrate(root, typeName string, target Target, opt Options) (*Plan, error) {
 			return nil, err
 		}
 		// ponytail: a crash between publication and here leaves the new files
-		// at the default mode; the journal is already gone by then.
+		// and folders at the default mode; the journal is already gone by then.
 		for _, c := range modes {
 			if err := fsio.ChmodIn(root, filepath.Join(root, c.Path), c.After.Mode); err != nil {
 				return nil, err
 			}
+		}
+		if err := setFolderModes(root, p.folders); err != nil {
+			return nil, err
 		}
 		p.Executed = true
 		dropEmptied(root, p.emptied)
@@ -358,20 +363,20 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 	for _, c := range creates {
 		p.dirs = newDirs(root, p.dirs, filepath.Dir(c.Path))
 	}
+	if p.folders, err = folderModes(root, p); err != nil {
+		return nil, err
+	}
 	storageChange, dropped, err := storageEntry(root, typeName, to)
 	if err != nil {
 		return nil, err
 	}
 	p.StorageDropped = dropped
-	removedTemplate, templateChange, err := removesTemplate(root, resolved, rtype, to)
+	removedTemplate, templateChanges, err := removesTemplate(root, resolved, rtype, to)
 	if err != nil {
 		return nil, err
 	}
 	p.Template = removedTemplate
-	schemaChanges := []workspace.FileChange{storageChange}
-	if templateChange != nil {
-		schemaChanges = append(schemaChanges, *templateChange)
-	}
+	schemaChanges := append([]workspace.FileChange{storageChange}, templateChanges...)
 	p.changes = slices.Concat(creates, schemaChanges, p.changes, detached)
 	if err := validateCandidate(root, resolved, idx, p, now); err != nil {
 		return nil, err

@@ -2,7 +2,7 @@ Usage: khub layout migrate [OPTIONS] {type}
 
 Move a type's entities to another layout, format or path: khub layout migrate repo --layout collection --to-format jsonl.
 
-A dry run by default: the plan is printed and nothing is written. --execute performs it under the workspace lock, journaled like ``khub upgrade``, then regenerates index.md. Every file in an entity's folder moves with it. The plan refuses a destination that exists, a file in the type's storage that has no entity folder to move with, and a move the schema would not resolve. A move out of md removes the type's body template.
+A dry run by default: the plan is printed and nothing is written. --execute performs it under the workspace lock, journaled like ``khub upgrade``, then regenerates index.md. Every file in an entity's folder moves with it. The plan refuses a destination that exists, a file in the type's storage that has no entity folder to move with, and a move the schema would not resolve. A move out of md removes the type's body template and keeps an edited one as .bak.
 
 Arguments:
   type <str>  Type name. [required]

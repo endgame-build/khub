@@ -292,7 +292,7 @@ var SkipDirs = map[string]bool{
 	"node_modules": true, ".venv": true, "venv": true, "__pycache__": true,
 }
 
-// ChmodIn sets path's permission bits, confined to root; OpenPath's refusals
+// ChmodIn sets path's permission, setuid, setgid and sticky bits, confined to root; OpenPath's refusals
 // apply, and the descriptor is changed, never a path that could be swapped.
 func ChmodIn(root, path string, mode fs.FileMode) error {
 	r, rel, err := OpenPath(root, path)
@@ -305,5 +305,5 @@ func ChmodIn(root, path string, mode fs.FileMode) error {
 		return FileInPath(err, root, path)
 	}
 	defer f.Close()
-	return f.Chmod(mode.Perm())
+	return f.Chmod(mode & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky))
 }

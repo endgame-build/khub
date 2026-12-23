@@ -124,6 +124,86 @@ func TestRefusesToLeaveAFileBehind(t *testing.T) {
 	read(t, root, "notes/diagram.png")
 }
 
+// The Finder's file and git's placeholder refuse no move. One in a folder that
+// moves goes along, and one with nowhere to go stays where it is.
+func TestPlaceholdersStayInPlace(t *testing.T) {
+	jsonl := layout.Target{Layout: "collection", Format: "jsonl"}
+	for _, c := range []struct {
+		name, typ, file, at string // at is where the file is after the move
+		target              layout.Target
+	}{
+		{"beside files", "note", "notes/", "notes/", layout.Target{Path: "n2"}},
+		{"files to a collection", "note", "notes/", "notes/", jsonl},
+		{"beside folders", "dossier", "dossiers/", "dossiers/", layout.Target{Path: "d2"}},
+		{"folder to file", "dossier", "dossiers/rich-dossier/", "dossiers/rich-dossier/", layout.Target{Layout: "file"}},
+		{"in a folder that moves", "dossier", "dossiers/rich-dossier/", "d2/rich-dossier/", layout.Target{Path: "d2"}},
+	} {
+		for _, name := range []string{".DS_Store", ".gitkeep"} {
+			t.Run(c.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				root := newWS(t)
+				put(t, root, c.file+name, "kept")
+				migrate(t, root, c.typ, c.target)
+				if got := read(t, root, c.at+name); got != "kept" {
+					t.Fatalf("%s = %q", c.at+name, got)
+				}
+			})
+		}
+	}
+	// One is at the destination already: neither is overwritten.
+	root := newWS(t)
+	put(t, root, "dossiers/rich-dossier/.DS_Store", "from")
+	put(t, root, "d2/rich-dossier/.DS_Store", "to")
+	if p := migrate(t, root, "dossier", layout.Target{Path: "d2"}); len(p.Attachments) != 0 {
+		t.Fatalf("attachments = %v", p.Attachments)
+	}
+	if got := read(t, root, "dossiers/rich-dossier/.DS_Store") + read(t, root, "d2/rich-dossier/.DS_Store"); got != "fromto" {
+		t.Fatalf("the two files hold %q", got)
+	}
+}
+
+// A directory the move creates in place of another takes its permissions, one
+// that denies writes included. A directory that exists keeps its own.
+func TestFoldersKeepTheirModes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows directory has no permission bits")
+	}
+	root := dossierWithFiles(t)
+	chmod := func(rel string, mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(filepath.Join(root, rel), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mode := func(rel string) os.FileMode {
+		t.Helper()
+		info, err := os.Stat(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Mode().Perm()
+	}
+	chmod("dossiers/rich-dossier/scans/2026", 0o700)
+	chmod("dossiers/rich-dossier/inbox", 0o500)
+	chmod("dossiers/rich-dossier", 0o750)
+	chmod("dossiers", 0o711)
+	migrate(t, root, "dossier", layout.Target{Path: "archive/dossiers"})
+	for rel, want := range map[string]os.FileMode{
+		"": 0o711, "/rich-dossier": 0o750, "/rich-dossier/scans/2026": 0o700, "/rich-dossier/inbox": 0o500,
+	} {
+		if got := mode("archive/dossiers" + rel); got != want {
+			t.Errorf("archive/dossiers%s = %o, want %o", rel, got, want)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(root, "d3"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	migrate(t, root, "dossier", layout.Target{Path: "d3"})
+	if mode("d3") != 0o700 || mode("d3/rich-dossier") != 0o750 {
+		t.Fatalf("d3 = %o, d3/rich-dossier = %o", mode("d3"), mode("d3/rich-dossier"))
+	}
+}
+
 func TestRefusesASymlinkInAFolder(t *testing.T) {
 	root := newWS(t)
 	if err := os.Symlink("_index.md", filepath.Join(root, "dossiers", "rich-dossier", "latest")); err != nil {
@@ -189,7 +269,49 @@ func TestTemplatedSourceAndItsFiles(t *testing.T) {
 		if p, err := layout.Migrate(root, "note", folder, layout.Options{}); err != nil || len(p.Attachments) != 0 {
 			t.Fatalf("the other type's entity is no attachment: %+v %v", p, err)
 		}
-		put(t, root, "work/plain-note/a.png", "x")
-		refuses(t, layoutErr(root, "note", folder), "migrate_unclean")
+		refusesNaming(t, root, "work/plain-note/a.png")
+		refusesNaming(t, root, "work/plain-note/img/deep/a.png")
 	})
+	// The other type keeps a plain storage directory inside the folder: what
+	// lies there is its own, with an entity in it or none.
+	t.Run("holds another type's storage", func(t *testing.T) {
+		root := setup(t, "work/{slug}/spec.md", "work/plain-note/cards")
+		put(t, root, "work/plain-note/spec.md", note)
+		put(t, root, "work/plain-note/cards/how-to.txt", "x")
+		p, err := layout.Migrate(root, "note", folder, layout.Options{})
+		if err != nil || len(p.Attachments) != 0 {
+			t.Fatalf("no entity there: %+v %v", p, err)
+		}
+		put(t, root, "work/plain-note/cards/c.json", "{\"type\": \"card\", \"title\": \"C\", \"created\": \"2026-01-15\"}\n")
+		if p, err := layout.Migrate(root, "note", folder, layout.Options{}); err != nil || len(p.Attachments) != 0 {
+			t.Fatalf("one entity there: %+v %v", p, err)
+		}
+		refusesNaming(t, root, "work/plain-note/docs/d.txt")
+		migrate(t, root, "note", folder)
+		read(t, root, "work/plain-note/cards/how-to.txt")
+	})
+	t.Run("holds another type's folders", func(t *testing.T) {
+		root := setup(t, "work/{slug}/spec.md", "work/{area}/cards/{slug}/card.json")
+		put(t, root, "work/plain-note/spec.md", note)
+		put(t, root, "work/plain-note/cards/c/card.json", "{\"type\": \"card\", \"title\": \"C\", \"created\": \"2026-01-15\", \"area\": \"plain-note\"}\n")
+		put(t, root, "work/plain-note/cards/c/a.png", "x")
+		refusesNaming(t, root, "work/plain-note/docs/d.txt")
+		migrate(t, root, "note", folder)
+		read(t, root, "work/plain-note/cards/c/a.png")
+	})
+}
+
+// refusesNaming puts a file in the workspace, wants the move of note to kb/ to
+// refuse and name it alone, and takes it away again.
+func refusesNaming(t *testing.T, root, rel string) {
+	t.Helper()
+	put(t, root, rel, "x")
+	err := layoutErr(root, "note", layout.Target{Layout: "folder", Path: "kb"})
+	refuses(t, err, "migrate_unclean")
+	if !strings.Contains(err.Error(), "1 file(s)") || !strings.Contains(err.Error(), rel) {
+		t.Fatalf("the refusal does not name %s alone: %v", rel, err)
+	}
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -4,7 +4,7 @@ package layout
 // parses one file of it: the contract next to `_index.md` is the user's, and
 // no scan would miss it. So a move takes every file of an entity's folder
 // along, and refuses when a file has no folder to go to. Nothing stays behind
-// unnamed.
+// unnamed, save the leftInPlace names.
 
 import (
 	"errors"
@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/schema"
 	"github.com/endgame-build/khub/internal/workspace"
@@ -25,6 +26,11 @@ import (
 // Attachment is one file that is not an entity and moves with its entity's
 // folder. From and To are workspace-relative slash paths.
 type Attachment struct{ From, To string }
+
+// leftInPlace names the files that carry nothing of their own: the Finder's
+// view settings and the placeholder that keeps an empty directory in git. One
+// that has no folder to move with stays where it is and refuses nothing.
+var leftInPlace = map[string]bool{".DS_Store": true, ".gitkeep": true}
 
 // beside is what sits next to a type's entities and how a move treats it.
 type beside struct {
@@ -53,7 +59,7 @@ func findBeside(root string, resolved *schema.ResolvedSchema, rtype *schema.Reso
 		entities[rel] = true
 	}
 	folders := map[string]string{} // an entity's own folder -> its slug
-	shared := map[string]bool{}    // directories a templated type shares
+	shared := map[string]bool{}    // directories no one entity owns -> all of it is asked about
 	for node, rel := range idx.Paths {
 		if node.Type != rtype.Name {
 			continue
@@ -61,7 +67,7 @@ func findBeside(root string, resolved *schema.ResolvedSchema, rtype *schema.Reso
 		if dir := ownFolder(rtype, rel); dir != "" {
 			folders[dir] = node.Slug
 		} else if rtype.Templated() {
-			shared[path.Dir(rel)] = true
+			shared[path.Dir(rel)] = false
 		}
 	}
 	// A folder two types keep entities in belongs to neither.
@@ -77,6 +83,16 @@ func findBeside(root string, resolved *schema.ResolvedSchema, rtype *schema.Reso
 		}
 	}
 	foreign := foreignRoots(resolved, rtype)
+	for node, rel := range idx.Paths {
+		if other, ok := resolved.Types.Get(node.Type); ok && node.Type != rtype.Name && other.Templated() {
+			dir := ownFolder(other, rel)
+			_, mine := folders[dir]
+			_, both := shared[dir]
+			if dir != "" && dir != from.Path && !mine && !both {
+				foreign[dir] = true
+			}
+		}
+	}
 	visit := func(start string, recurse bool) error {
 		return walkFiles(root, start, recurse, foreign, func(rel string, d fs.DirEntry) error {
 			folder, slug := owner(folders, rel)
@@ -97,6 +113,7 @@ func findBeside(root string, resolved *schema.ResolvedSchema, rtype *schema.Reso
 				out.stuck = append(out.stuck, rel+" (a symlink)")
 			case !d.Type().IsRegular():
 				out.stuck = append(out.stuck, rel+" (not a regular file)")
+			case (folder == "" || to.Layout != schema.LayoutFolder) && leftInPlace[d.Name()]:
 			case folder == "" || to.Layout != schema.LayoutFolder:
 				out.stuck = append(out.stuck, rel)
 			default:
@@ -111,13 +128,13 @@ func findBeside(root string, resolved *schema.ResolvedSchema, rtype *schema.Reso
 		}
 	} else {
 		// A template's tree is shared by design, so only the directories its
-		// entities leave are asked about.
+		// entities leave are asked about, and all of a folder {slug} names.
 		starts := map[string]bool{}
 		for d := range folders {
 			starts[d] = true
 		}
-		for d := range shared {
-			starts[d] = false
+		for d, recurse := range shared {
+			starts[d] = recurse
 		}
 		ordered := make([]string, 0, len(starts))
 		for d := range starts {
@@ -167,8 +184,9 @@ func owner(folders map[string]string, rel string) (folder, slug string) {
 	return "", ""
 }
 
-// foreignRoots is where the other types with plain storage keep theirs: what
-// lies there is not this type's to move or to name.
+// foreignRoots is where the other types with plain storage keep theirs. What
+// lies there, or in the folder of another type's entity, is not this type's to
+// move or to name.
 func foreignRoots(resolved *schema.ResolvedSchema, rtype *schema.ResolvedType) map[string]bool {
 	out := map[string]bool{}
 	for _, name := range resolved.Types.Keys() {
@@ -230,6 +248,11 @@ func moveBeside(root string, rtype *schema.ResolvedType, b *beside, p *Plan, tak
 		if a.From == a.To {
 			continue
 		}
+		if leftInPlace[path.Base(a.From)] {
+			if _, err := fsio.Stat(root, filepath.Join(root, filepath.FromSlash(a.To))); err == nil {
+				continue
+			}
+		}
 		before, err := workspace.ReadFileState(root, filepath.FromSlash(a.From))
 		if err != nil {
 			return nil, nil, err
@@ -260,4 +283,59 @@ func moveBeside(root string, rtype *schema.ResolvedType, b *beside, p *Plan, tak
 		p.relocated[d.From] = d.To
 	}
 	return writes, removes, nil
+}
+
+// folderMode is a directory a move creates in place of one that had these
+// permissions.
+type folderMode struct {
+	path string
+	mode fs.FileMode
+}
+
+// folderModes is the permissions of every directory the plan creates in place
+// of another, deepest first: the entities' folders with what lies in them, and
+// the storage directory. A directory that exists keeps its own.
+func folderModes(root string, p *Plan) ([]folderMode, error) {
+	created := map[string]bool{}
+	for _, d := range p.dirs {
+		created[filepath.ToSlash(d)] = true
+	}
+	var out []folderMode
+	for from, to := range p.relocated {
+		if !created[to] {
+			continue
+		}
+		info, err := fsio.Stat(root, filepath.Join(root, filepath.FromSlash(from)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // a type with no entities has no directory yet
+		}
+		if err != nil {
+			return nil, err
+		}
+		if info.IsDir() {
+			out = append(out, folderMode{filepath.FromSlash(to), info.Mode().Perm()})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].path > out[j].path })
+	return out, nil
+}
+
+// setFolderModes runs once everything is published, since a directory that
+// denies writes would refuse its own files. A bit the new directory inherited,
+// such as setgid, stays.
+func setFolderModes(root string, folders []folderMode) error {
+	for _, f := range folders {
+		at := filepath.Join(root, f.path)
+		info, err := fsio.Stat(root, at)
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm() == f.mode {
+			continue
+		}
+		if err := fsio.ChmodIn(root, at, info.Mode()&^fs.ModePerm|f.mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }

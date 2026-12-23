@@ -42,7 +42,7 @@ func registerLayout(root *cobra.Command) {
 		"--execute performs it under the workspace lock, journaled like ``khub upgrade``, then " +
 		"regenerates index.md. Every file in an entity's folder moves with it. The plan refuses a " +
 		"destination that exists, a file in the type's storage that has no entity folder to move with, " +
-		"and a move the schema would not resolve. A move out of md removes the type's body template."
+		"and a move the schema would not resolve. A move out of md removes the type's body template and keeps an edited one as .bak."
 	migrateCmd.Flags().StringVar(&toLayout, "layout", "", "Destination layout: file, folder or collection (default: unchanged).")
 	migrateCmd.Flags().StringVar(&toFormat, "to-format", "", "Destination storage format: md, json, yaml, or jsonl for a collection (default: unchanged).")
 	migrateCmd.Flags().StringVar(&toPath, "path", "", "Destination directory or collection file (default: the current path, with the extension a collection needs).")
@@ -115,6 +115,7 @@ func layoutMigrate(typeName string, target layout.Target, execute bool, format s
 		rec := omap.New()
 		rec.Set("path", plan.Template.Path)
 		rec.Set("edited", plan.Template.Edited)
+		rec.Set("backup", nullable(plan.Template.Backup))
 		removedTemplate = rec
 	}
 	payload.Set("template_removed", removedTemplate)
@@ -165,7 +166,7 @@ func layoutMigrate(typeName string, target layout.Target, execute bool, format s
 		if t := plan.Template; t != nil {
 			fmt.Printf("remove %s (%s/%s reads no body template)\n", t.Path, plan.To.Layout, plan.To.Format)
 			if t.Edited {
-				fmt.Printf("edited %s holds text the preset does not ship\n", t.Path)
+				fmt.Printf("edited %s holds text the preset does not ship; it is kept as %s\n", t.Path, t.Backup)
 			}
 		}
 		for _, p := range plan.Rewritten {

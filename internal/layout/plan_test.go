@@ -117,9 +117,25 @@ func TestHelpExampleOnANewBuildHub(t *testing.T) {
 
 	// An edited template is the user's text, and the plan says so.
 	put(t, root, tpl, shipped+"# mine\n")
+	want := layout.Template{Path: tpl, Edited: true, Backup: tpl + ".bak"}
 	p, err := layout.Migrate(root, "repo", layout.Target{Format: "json"}, layout.Options{})
-	if err != nil || p.Template == nil || !p.Template.Edited {
+	if err != nil || p.Template == nil || *p.Template != want {
 		t.Fatalf("plan: %+v %v", p, err)
+	}
+	// It outlives the way back and the upgrade that ships the template again,
+	// and a later backup replaces it.
+	for _, edit := range []string{"# mine\n", "# mine too\n"} {
+		put(t, root, tpl, shipped+edit)
+		migrate(t, root, "repo", layout.Target{Format: "json"})
+		gone("after the edited template's move")
+		migrate(t, root, "repo", layout.Target{Format: "md"})
+		upgrade()
+		if got := read(t, root, tpl); got != shipped {
+			t.Fatalf("restored template:\n%s", got)
+		}
+		if got := read(t, root, want.Backup); got != shipped+edit {
+			t.Fatalf("backup:\n%s", got)
+		}
 	}
 }
 

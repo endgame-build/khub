@@ -62,10 +62,12 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   tree holding what is not the type's entities, a singleton, a path
   template, a leftover journal, and every value that would not survive the
   move (a float json cannot hold, a `slug` field that disagrees), named field
-  by field. A folder moves with every file in it (`attachments`), and a file
-  with no folder to go to refuses the move and is named. A move out of md
-  removes the type's body template (`template_removed`), and `upgrade` brings
-  the shipped one back once the type is md again. A same-format move copies
+  by field. A folder moves with every file in it (`attachments`) and keeps its
+  permissions, and a file with no folder to go to refuses the move and is
+  named. A `.DS_Store` or `.gitkeep` with no folder to go to stays where it is.
+  A move out of md removes the type's body template (`template_removed`), keeps
+  an edited one as `.bak`, and `upgrade` brings the shipped one back once the
+  type is md again. A same-format move copies
   bytes, so hand comments survive and git pairs the rename; the plan makes the
   return trip and lists every file it would not reproduce byte for byte
   (`rewritten`), the body links the move breaks (`dead_links`) or points at
@@ -83,8 +85,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   `locations_kept` gives the kept and the shipped location, and the
   `khub layout migrate` command that follows the preset.
 - **Interrupting `khub upgrade` or `layout migrate --execute` puts everything
-  back.** SIGINT and SIGTERM restore every file, report `interrupted` and exit
-  130 or 143. `khub doctor` has a `journal` check that names the journal a kill
+  back.** SIGINT, SIGTERM and SIGHUP restore every file, report `interrupted`
+  and exit 130, 143 or 129. `khub doctor` has a `journal` check that names the journal a kill
   or a power loss left, and how to settle it.
 - The Claude Code plugin (0.1.17) reads `khub layout migrate --execute` as a
   write, so the band refreshes after a migration.
