@@ -4,18 +4,33 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.39.0] — 2026-12-23
+
+- **`khub mcp` serves a workspace to an agent that has no shell**, such as the
+  Claude Desktop chat, through 21 read-only MCP tools.
+- **`khub upgrade` keeps every type where the workspace stores it.** Before, a
+  new preset version could put a type's shipped location back, and the entities
+  stored elsewhere vanished from every read.
+- **A very deeply nested `.json` file no longer crashes khub.** It is reported as
+  malformed.
+
+Also new, `khub layout migrate` moves a type to another layout, format or path.
+`khub init --sample` writes a filled workspace to try `check` on. `khub schema
+scaffold` and `khub schema conform` serve an extractor that turns documents into
+entities. An existing workspace needs no change for this release.
+
 ### Added
 
 - **`khub mcp`, a read-only MCP server over stdin and stdout.** It is for a host
   that has no shell, such as the Claude Desktop chat. 21 read commands are
   tools (`khub_query`, `khub_get`, `khub_check` and 18 more), generated from the
   command tree and the workspace's schema. A call runs khub and returns the
-  command's JSON. No tool writes, and the server opens no socket. At most 8 calls
-  run at once, and an answer over 1 MiB is refused. It speaks MCP 2026-07-28 and
-  the `initialize` versions back to 2024-11-05, without batches. See
-  [MCP server](docs/cli.md#mcp-server).
-- Error codes `mcp_needs_pipe`, `unknown_argument`, `invalid_argument` and
-  `answer_too_large`, all from `khub mcp`.
+  command's JSON. No tool writes, and the server opens no socket. As many calls
+  run at once as the machine has CPUs, at most 8, and an answer over 1 MiB is
+  refused. It speaks MCP 2026-07-28 and the `initialize` versions back to
+  2024-11-05, without batches. See [MCP server](docs/cli.md#mcp-server).
+- Error codes `unknown_argument`, `invalid_argument` and `answer_too_large`, all
+  from a tool call to `khub mcp`.
 - **Extraction scaffold and conformance.** `khub schema scaffold [--type <t>]`
   emits the resolved schema as the contract an extractor outside khub fills in
   — every type's fields with kind, enum, pattern and required flag, the rule
@@ -37,7 +52,7 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   every ingested entry is added as a draft with `--author` naming the source.
   Exit 1 when an entity does not conform (an undeclared type is that entity's
   error), 2 for an unreadable envelope (`invalid_envelope`). The pipeline is in
-  `docs/ingestion.md`; the khub skill (plugin 0.1.15) routes a
+  `docs/ingestion.md`; the khub skill routes a
   document-to-entities ask through it. The alignment ladder and the conflict
   policy stay design notes (`docs/ingestion-alignment.md`,
   `docs/ingestion-conflicts.md`).
@@ -58,11 +73,11 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   journaled like `upgrade`, then regenerates `index.md`. The whole set is
   validated on a copy of the workspace first — the schema must resolve, the
   scan must find the same entities, `validate` must gain no error, `check`
-  no finding — and the plan refuses a destination that exists, a storage
-  tree holding what is not the type's entities, a singleton, a path
-  template, a leftover journal, and every value that would not survive the
-  move (a float json cannot hold, a `slug` field that disagrees), named field
-  by field. A folder moves with every file in it (`attachments`) and keeps its
+  no finding that fails the gate — and the plan refuses a destination that
+  exists, a storage tree holding what is not the type's entities, a singleton,
+  a path template as the destination, a leftover journal, and every value that
+  would not survive the move (a float json cannot hold, a `slug` field that
+  disagrees), named field by field. A folder moves with every file in it (`attachments`) and keeps its
   permissions, and a file with no folder to go to refuses the move and is
   named. A `.DS_Store` or `.gitkeep` with no folder to go to stays where it is.
   A move out of md removes the type's body template (`template_removed`), keeps
@@ -79,8 +94,11 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   is a plain scalar again in md or yaml; a migration stamps nothing and
   leaves `status` as it is. `storage.yaml` keeps
   every other byte: the type's entry is spliced in place, CRLF included.
-  `khub layout` lists where every type lands, and is the `khub_layout` tool of
-  `khub mcp`. The migration writes, so it is no tool.
+  Its error codes are `migrate_unchanged`, `migrate_singleton`, `migrate_target`,
+  `migrate_target_exists`, `migrate_unclean`, `migrate_lossy`,
+  `migrate_invalid`, `migrate_check`, `migrate_journal_present` and
+  `migrate_recovery_failed`. `khub layout` lists where every type lands, and is
+  one of the 21 tools of `khub mcp`. The migration writes, so it is no tool.
 - **`khub upgrade` names every type the preset stores elsewhere.**
   `locations_kept` gives the kept and the shipped location, and the
   `khub layout migrate` command that follows the preset.
@@ -88,8 +106,9 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   back.** SIGINT, SIGTERM and SIGHUP restore every file, report `interrupted`
   and exit 130, 143 or 129. `khub doctor` has a `journal` check that names the journal a kill
   or a power loss left, and how to settle it.
-- The Claude Code plugin (0.1.17) reads `khub layout migrate --execute` as a
-  write, so the band refreshes after a migration.
+- The Claude Code plugin is 0.1.17. Its khub skill covers extraction, its setup
+  skill covers `locations_kept` and `location_conflict`, and its band refreshes
+  after a `khub layout migrate --execute`.
 
 ### Changed
 
@@ -97,7 +116,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   `layout`, `format` and `path` are kept together at any preset version,
   whether they came from a migration, a hand edit or an earlier preset. Before,
   a new preset version put the shipped location back, and entities stored
-  elsewhere vanished from every read while `check` passed. A preset can still
+  elsewhere vanished from every read. `check` named the files left behind only
+  when they were Markdown, so for a collection it could pass. A preset can still
   ship a new location; an existing workspace follows it when the user runs the
   command the upgrade prints. A location the new schema cannot hold refuses the
   upgrade (`location_conflict`, exit 2) with nothing written.

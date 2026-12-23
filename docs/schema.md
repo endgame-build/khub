@@ -192,6 +192,8 @@ Per type, keyed by the type's name. khub reads these directly.
 
 A type with no storage entry at all takes the default: one file per entity under a directory named for the type (`layout: file`, `path: <type>`), so an ontology-only schema resolves and runs. An entry that **does** exist must state its `layout` — a path with no layout is a half-statement, and silently defaulting it to `file` would turn a forgotten `layout: collection` into a directory of strays. A collection with no `path` stores at `{type}.{format}`; a singleton always needs its `path` — the exact file it lives at.
 
+To change where a type with entities is stored, run [`khub layout migrate`](cli.md#storage-migration). It edits this file and moves the entities in one step.
+
 ## Nested storage (path templates)
 
 A `file` type whose entities live below more than one directory gives `path` as a template: literal directories, `{name}` directory segments, and a file name.
