@@ -58,7 +58,10 @@ set -uo pipefail
 
 OLD=${1:?old khub binary}
 NEW=${2:?new khub binary}
-WORK=${3:-/tmp/khub-compat}
+# A run given no workdir takes one of its own, so two runs never share a folder.
+# It goes when every case passed and stays to look at when one failed.
+WORK=${3:-$(mktemp -d "${TMPDIR:-/tmp}/khub-compat.XXXXXX")} || exit 1
+[ $# -gt 2 ] || trap '[ $? -ne 0 ] || { cd / && rm -rf "$WORK"; }' EXIT
 FORWARD=0
 case "${4:-}" in --forward) FORWARD=1 ;; esac
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -452,4 +455,5 @@ fi
 
 [ "$WARNED" = 0 ] || printf '\n%d forward checks warned (report-only)\n' "$WARNED"
 printf '\n%s -> %s: %d checks, %d failed\n' "$OLDV" "$NEWV" "$CASES" "$FAILED"
+[ "$FAILED" = 0 ] || printf 'workspaces kept in %s\n' "$WORK"
 [ "$FAILED" = 0 ]

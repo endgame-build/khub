@@ -13,15 +13,15 @@ import (
 
 // carryEdits keeps a key the shipped file lacks at any version, keeps a
 // changed value only at the same version, and never carries a type the
-// shipped ontology dropped.
+// shipped ontology dropped. A location is not its business.
 func TestCarryEditsRule(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "storage.yaml")
-	ws := "storage:\n  note: {layout: file, path: notes, format: yaml, id_prefix: nt}\n  gone: {layout: file, path: gone}\n"
+	ws := "storage:\n  note: {layout: file, path: moved, id_date: true, id_prefix: nt}\n  gone: {layout: file, path: gone}\n"
 	if err := os.WriteFile(path, []byte(ws), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	shippedDoc, err := canon.LoadDoc("storage:\n  note: {layout: file, path: notes, format: md}\n")
+	shippedDoc, err := canon.LoadDoc("storage:\n  note: {layout: file, path: notes, id_date: false}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,17 +42,17 @@ func TestCarryEditsRule(t *testing.T) {
 	if got := keys(carried); !slices.Equal(got, []string{"note.id_prefix"}) {
 		t.Errorf("across versions carried %v, want only the added key", got)
 	}
-	note, _ := mapIn(doc, "storage")
-	nv, _ := note.Get("note")
-	if f, _ := nv.(*omap.Map).Get("format"); f != "md" {
-		t.Errorf("across versions format = %v, want the shipped md", f)
+	storage, _ := mapIn(doc, "storage")
+	note, _ := mapIn(storage, "note")
+	if v, _ := note.Get("id_date"); v != false {
+		t.Errorf("across versions id_date = %v, want the shipped false", v)
 	}
 
 	_, carried, err = carryEdits(dir, path, "storage", shipped, declared, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := keys(carried); !slices.Equal(got, []string{"note.format", "note.id_prefix"}) {
+	if got := keys(carried); !slices.Equal(got, []string{"note.id_date", "note.id_prefix"}) {
 		t.Errorf("at the same version carried %v", got)
 	}
 }
@@ -90,5 +90,31 @@ func TestSettleCarriedDropsWhatDoesNotResolve(t *testing.T) {
 	}
 	if len(dropped) != 1 || dropped[0].Key != "retired_flag" || !strings.Contains(dropped[0].Reason, "retired_flag") {
 		t.Errorf("dropped = %+v", dropped)
+	}
+}
+
+// A shipped `template` key does not come back onto a type the workspace moved
+// out of md: the resolver would refuse it, and the upgrade would drop the
+// workspace's storage to get past that.
+func TestUpgradeKeepsAMovedTypeWithoutItsTemplateKey(t *testing.T) {
+	src := presetSource(t)
+	writeFile(t, filepath.Join(src, "note", "ontology.yaml"), "version: '9.9.9'\nontology:\n  entities:\n    note:\n      attributes:\n        topic: {type: text}\n")
+	writeFile(t, filepath.Join(src, "note", "storage.yaml"), "storage:\n  note: { layout: file, path: notes, template: memo }\n")
+	writeFile(t, filepath.Join(src, "note", "templates", "memo.yaml"), "title: Memo\nsections: []\n")
+	root := filepath.Join(t.TempDir(), "ws")
+	mustInit(t, "note", root, InitOptions{PresetSource: src})
+	writeFile(t, filepath.Join(root, ".khub", "storage.yaml"), "storage:\n  note: { layout: file, format: json, path: notes }\n")
+	tpl := filepath.Join(root, ".khub", "templates", "memo.yaml")
+	if err := os.Remove(tpl); err != nil {
+		t.Fatal(err)
+	}
+	if res := mustUpgrade(t, root, UpgradeOptions{}); len(res.Dropped) != 0 {
+		t.Fatalf("dropped %v", res.Dropped)
+	}
+	if got := readFile(t, filepath.Join(root, ".khub", "storage.yaml")); !strings.Contains(got, "format: json") || strings.Contains(got, "memo") {
+		t.Fatalf("storage.yaml:\n%s", got)
+	}
+	if _, err := os.Stat(tpl); !os.IsNotExist(err) {
+		t.Fatalf("the template came back: %v", err)
 	}
 }

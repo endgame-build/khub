@@ -193,6 +193,8 @@ Per type, keyed by the type's name. khub reads these directly.
 
 A type with no storage entry at all takes the default: one file per entity under a directory named for the type (`layout: file`, `path: <type>`), so an ontology-only schema resolves and runs. An entry that **does** exist must state its `layout` — a path with no layout is a half-statement, and silently defaulting it to `file` would turn a forgotten `layout: collection` into a directory of strays. A collection with no `path` stores at `{type}.{format}`; a singleton always needs its `path` — the exact file it lives at.
 
+To change where a type with entities is stored, run [`khub layout migrate`](cli.md#storage-migration). It edits this file and moves the entities in one step.
+
 ## Nested storage (path templates)
 
 A `file` type whose entities live below more than one directory gives `path` as a template: literal directories, `{name}` directory segments, and a file name.
@@ -391,7 +393,7 @@ lenses:
       Name what else was genuinely considered and what it would have cost.
 ```
 
-`khub init` flattens the preset's `templates/` dir into `.khub/templates/` (an editable workspace copy, like the schema files themselves; `khub upgrade` refreshes it, backing an edited copy up to `<name>.bak`), creates every missing md singleton from its template, and `khub add` seeds new bodies from it — every section, optional ones included, each heading followed by its hint as a comment, the top-level `hint` leading (`--no-template` opts out, and is refused on a type whose template has a required heading). A type with no template, or one declaring `sections: []`, has no heading contract and any body passes; the `hint` and the lenses are what such a file carries instead.
+`khub init` flattens the preset's `templates/` dir into `.khub/templates/` (an editable workspace copy, like the schema files themselves; `khub upgrade` refreshes it, backing an edited copy up to `<name>.bak`; both leave out a template no type of the workspace reads), creates every missing md singleton from its template, and `khub add` seeds new bodies from it — every section, optional ones included, each heading followed by its hint as a comment, the top-level `hint` leading (`--no-template` opts out, and is refused on a type whose template has a required heading). A type with no template, or one declaring `sections: []`, has no heading contract and any body passes; the `hint` and the lenses are what such a file carries instead.
 
 Which template a type reads is settled in storage:
 

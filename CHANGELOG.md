@@ -14,7 +14,7 @@ the three types, and `khub import --ossie` merges a model another tool wrote.
 ### Breaking
 
 - **An older khub cannot read a build-hub 0.8.0 workspace.** Its
-  `storage.yaml` gives the semantic types a `rows` key, which khub 0.38.1 and
+  `storage.yaml` gives the semantic types a `rows` key, which khub 0.39.0 and
   earlier refuse with `raw_linkml_smuggled` (`Unknown construct 'rows'`).
   Move everyone working in a repository to the new version together, CI
   included.
@@ -44,10 +44,17 @@ the three types, and `khub import --ossie` merges a model another tool wrote.
   define. Each metric's SQL links the datasets it names through the metric
   type's relation to datasets. `--dry-run` writes nothing. A file that is not
   a model refuses with `import_model_unreadable`.
+- **The other commands know the model.** `khub mcp` reads its items, and
+  `khub_schema` gives `rows`. `khub schema conform` refuses an entry the model
+  would refuse, such as a metric before any dataset. `khub layout migrate`
+  refuses to move a type in or out of the model (`migrate_target`), because
+  several types share the file; move the file and edit each type's path.
 - **build-hub 0.8.0** declares `dataset`, `metric` and `join`, stored in
   `knowledge/semantic.yaml`; a metric names the datasets it is
   `computed_over`. `khub upgrade` brings an existing build-hub workspace to
-  0.8.0, and its model stays absent until the first dataset is added.
+  0.8.0, and its model stays absent until the first dataset is added. A
+  workspace that already stores a type under one of those names keeps it where
+  it is.
 - **`ossie_needs_dataset`.** An Ossie model holds at least one dataset, so a
   first metric or join, and removing the last dataset, refuse.
 
@@ -60,6 +67,139 @@ the three types, and `khub import --ossie` merges a model another tool wrote.
   collection format names `ossie` among the formats, and the refusal of two
   slug-keyed types sharing a file gives the reason that still holds: each
   type would claim every row.
+
+## [0.39.0] — 2026-12-23
+
+- **`khub mcp` serves a workspace to an agent that has no shell**, such as the
+  Claude Desktop chat, through 21 read-only MCP tools.
+- **`khub upgrade` keeps every type where the workspace stores it.** Before, a
+  new preset version could put a type's shipped location back, and the entities
+  stored elsewhere vanished from every read.
+- **A very deeply nested `.json` file no longer crashes khub.** It is reported as
+  malformed.
+
+Also new, `khub layout migrate` moves a type to another layout, format or path.
+`khub init --sample` writes a filled workspace to try `check` on. `khub schema
+scaffold` and `khub schema conform` serve an extractor that turns documents into
+entities. An existing workspace needs no change for this release.
+
+### Added
+
+- **`khub mcp`, a read-only MCP server over stdin and stdout.** It is for a host
+  that has no shell, such as the Claude Desktop chat. 21 read commands are
+  tools (`khub_query`, `khub_get`, `khub_check` and 18 more), generated from the
+  command tree and the workspace's schema. A call runs khub and returns the
+  command's JSON. No tool writes, and the server opens no socket. As many calls
+  run at once as the machine has CPUs, at most 8, and an answer over 1 MiB is
+  refused. It speaks MCP 2026-07-28 and the `initialize` versions back to
+  2024-11-05, without batches. See [MCP server](docs/cli.md#mcp-server).
+- Error codes `unknown_argument`, `invalid_argument` and `answer_too_large`, all
+  from a tool call to `khub mcp`.
+- **Extraction scaffold and conformance.** `khub schema scaffold [--type <t>]`
+  emits the resolved schema as the contract an extractor outside khub fills in
+  — every type's fields with kind, enum, pattern and required flag, the rule
+  for each item of a list, its stored relations with targets, cardinality and
+  `path_refs`, the body sections its template expects with their rules, and the
+  envelope to return — as JSON, or as a Markdown prompt (the default on a TTY,
+  `--format text` on a pipe). `khub schema conform <file|->` scores the
+  extractor's envelope against the schema and the live workspace without
+  writing: the same field verdicts `validate` gives, the id `add` would mint
+  with every refusal it raises before writing (no slug source, a taken or
+  reserved slug, an existing singleton, a duplicate inside the envelope),
+  relation targets resolved by slug then alias among the workspace and the
+  earlier conformant entries, with the unresolved and the ambiguous ones
+  reported rather than guessed, the body against the template, and any name or
+  value `add` would read differently, such as a field spelled with a `-` or a
+  list item holding a comma. The required fields the record would leave empty
+  (`gaps`) and the keys the type does not declare (`undeclared`) are listed and
+  never fail the gate. `status` and `author` are not the extractor's to fill:
+  every ingested entry is added as a draft with `--author` naming the source.
+  Exit 1 when an entity does not conform (an undeclared type is that entity's
+  error), 2 for an unreadable envelope (`invalid_envelope`). The pipeline is in
+  `docs/ingestion.md`; the khub skill routes a
+  document-to-entities ask through it. The alignment ladder and the conflict
+  policy stay design notes (`docs/ingestion-alignment.md`,
+  `docs/ingestion-conflicts.md`).
+- **`khub init --sample`.** Writes a built-in preset's sample workspace after
+  the scaffold, dated the day it runs, and lists the files as `sample` in the
+  JSON payload. `firm-ops` ships one: fourteen entities around Acme, Globex and
+  Initech, with five graph findings planted for `check` (one each in
+  `incomplete`, `orphans`, `dangling`, `strays` and `cycles`). The target must
+  be new or empty (`sample_needs_empty_target`, even with `--force`), and a
+  preset without a sample refuses with `no_sample`. `khub init --help` names
+  the presets that have one.
+- **`khub layout migrate`.** A type's `layout`/`format`/`path` is config in
+  `.khub/storage.yaml`, and now a verb moves a live type with it:
+  `khub layout migrate repo --layout collection --to-format jsonl` turns a
+  directory of md files into one collection file, `--to-format json` changes
+  a format, `--layout file` unpacks a collection, `--path` moves a type. A dry
+  run by default; `--execute` performs it under the workspace lock, staged and
+  journaled like `upgrade`, then regenerates `index.md`. The whole set is
+  validated on a copy of the workspace first — the schema must resolve, the
+  scan must find the same entities, `validate` must gain no error, `check`
+  no finding that fails the gate — and the plan refuses a destination that
+  exists, a storage tree holding what is not the type's entities, a singleton,
+  a path template as the destination, a leftover journal, and every value that
+  would not survive the move (a float json cannot hold, a `slug` field that
+  disagrees), named field by field. A folder moves with every file in it (`attachments`) and keeps its
+  permissions, and a file with no folder to go to refuses the move and is
+  named. A `.DS_Store` or `.gitkeep` with no folder to go to stays where it is.
+  A move out of md removes the type's body template (`template_removed`), keeps
+  an edited one as `.bak`, and `upgrade` brings the shipped one back once the
+  type is md again. A same-format move copies
+  bytes, so hand comments survive and git pairs the rename; the plan makes the
+  return trip and lists every file it would not reproduce byte for byte
+  (`rewritten`), the body links the move breaks (`dead_links`) or points at
+  another file (`moved_links`), the comments `storage.yaml` loses
+  (`storage_dropped`) and the undated entities whose git date it resets
+  (`stale_reset`). Reviews keep counting: a move that would void one
+  refuses and names it. A declared date or
+  datetime read back from json (`created`, `generated.at`, `verified[].at`)
+  is a plain scalar again in md or yaml; a migration stamps nothing and
+  leaves `status` as it is. `storage.yaml` keeps
+  every other byte: the type's entry is spliced in place, CRLF included.
+  Its error codes are `migrate_unchanged`, `migrate_singleton`, `migrate_target`,
+  `migrate_target_exists`, `migrate_unclean`, `migrate_lossy`,
+  `migrate_invalid`, `migrate_check`, `migrate_journal_present` and
+  `migrate_recovery_failed`. `khub layout` lists where every type lands, and is
+  one of the 21 tools of `khub mcp`. The migration writes, so it is no tool.
+- **`khub upgrade` names every type the preset stores elsewhere.**
+  `locations_kept` gives the kept and the shipped location, and the
+  `khub layout migrate` command that follows the preset.
+- **Interrupting `khub upgrade` or `layout migrate --execute` puts everything
+  back.** SIGINT, SIGTERM and SIGHUP restore every file, report `interrupted`
+  and exit 130, 143 or 129. `khub doctor` has a `journal` check that names the journal a kill
+  or a power loss left, and how to settle it.
+- The Claude Code plugin is 0.1.17. Its khub skill covers extraction, its setup
+  skill covers `locations_kept` and `location_conflict`, and its band refreshes
+  after a `khub layout migrate --execute`.
+
+### Changed
+
+- **`khub upgrade` leaves every type where the workspace stores it.** A type's
+  `layout`, `format` and `path` are kept together at any preset version,
+  whether they came from a migration, a hand edit or an earlier preset. Before,
+  a new preset version put the shipped location back, and entities stored
+  elsewhere vanished from every read. `check` named the files left behind only
+  when they were Markdown, so for a collection it could pass. A preset can still
+  ship a new location; an existing workspace follows it when the user runs the
+  command the upgrade prints. A location the new schema cannot hold refuses the
+  upgrade (`location_conflict`, exit 2) with nothing written.
+- A command prints its JSON as it encodes it, so `khub get` with many mentions of
+  one large entity holds that entity in memory once. The bytes are the same.
+- An option given a value of the wrong type says `must be an integer` or
+  `must be true or false`, where it printed Go's parse error
+  (`strconv.ParseInt: parsing "x": invalid syntax`). The exit code and the values
+  an option takes are the same.
+
+### Fixed
+
+- A very deeply nested `.json` file no longer crashes the commands that read the
+  workspace. khub reads up to 10,000 levels and reports a deeper file as
+  malformed.
+- `khub serve` shows a block that opens with a lone `</script>`, `</style>` or
+  `</pre>` as raw HTML text with its line breaks, as CommonMark reads it. It was
+  drawn as a paragraph and could stand as the entity's summary.
 
 ## [0.38.1] — 2026-12-22
 

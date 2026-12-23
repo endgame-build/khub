@@ -49,7 +49,8 @@ below under "Engine rules" was observed on Claude Code 2.1.288, 2.1.291 and
 ## What the mod may not do
 
 - **No model-callable tools.** `$.tool.register` lists a tool as `mcp__khub__*`.
-  That is the second contract `cli.md` rejects under "No MCP server".
+  The binary's `khub mcp` is the one MCP surface, and the plugin does not
+  register it.
 - **No change to what the model reads.** A `tool.call` hook returns what `next`
   answered, with the command as the agent wrote it. The mod adds no note and
   rewrites no result.
@@ -169,12 +170,12 @@ bash tools/record-fixtures.sh       # rebuild tests/fixtures.ts from the built b
 Two more run in the `plugin` job, from the repo root:
 
 ```bash
-bash plugin/tools/budget.sh         # SKILL.md bytes, description chars, wire block bytes ≤ plugin/budget.json; --write re-records
+bash plugin/tools/budget.sh         # SKILL.md bytes, description chars, wire block bytes, MCP tools/list bytes ≤ plugin/budget.json; --write re-records
 bash plugin/tools/skill-flags.sh ./khub <ws>... -- plugin/skills/*/SKILL.md   # every `khub …` a skill names is a call the binary accepts
 ```
 
 `budget.json` is a ceiling, re-recorded deliberately in the commit that grows
-the text, like a parity fixture. The flag lint reads field flags from the live
+the text or the MCP tools, like a parity fixture. The flag lint reads field flags from the live
 schema of the workspaces given, so it spells no type or field.
 
 `validate` and `test` need no credentials and no network. `tools/try.sh` builds
@@ -214,6 +215,12 @@ test. It gives a workspace at a fixed root and khub answering from the fixtures.
 | `status` | `total`, `draft`, `orphan`, `stale` |
 | `validate` | `count`, `errors[].{id, field, reason}`, `gaps` |
 | `schema show`, `schema diff`, `schema snapshot` | `name`, `fields`, `relations`, `pending`, `changes`, `types` |
+| `schema scaffold` | the number of `types` |
+| `schema conform` | `summary.{entities, conformant, score}` |
+
+`schema scaffold` and `schema conform` exist only in a binary that prints those
+fields; an older one refuses the call before any JSON, so they need no
+`MIN_KHUB` bump.
 
 Rows of `query`, `get`, `search` and `neighbors` end with `trust`, and
 `status` carries `expired` and `trust` counts and the `okf_nonconformant`

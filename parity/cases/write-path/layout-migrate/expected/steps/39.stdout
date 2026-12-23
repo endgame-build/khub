@@ -1,0 +1,1 @@
+{"error": {"code": "migrate_journal_present", "message": "Refusing to plan a migration: an earlier run stopped part way and left its journal at .khub/generated/migrate-left. manifest.yaml there lists the files in order, counted from 0: N.original is file N as it was, N.replacement as the run writes it. Put every file in one of the two states, then remove the directory"}}

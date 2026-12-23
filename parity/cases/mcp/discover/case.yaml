@@ -1,0 +1,18 @@
+# `khub mcp` answers `server/discover` with the protocol versions it speaks, its
+# capabilities (tools alone) and its instructions. It exits 0 when stdin closes,
+# with or without a request. A line that is not JSON is answered with a JSON-RPC
+# parse error, and the session goes on.
+#
+# Each step sends one request. The server runs calls side by side, so two
+# requests in one step could be answered in either order.
+normalize: [mcp-server-version]
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+- argv: ["mcp"]
+  stdin: "{bad\n"
+- argv: ["mcp", "--help"]
+- argv: ["mcp", "extra-arg"]

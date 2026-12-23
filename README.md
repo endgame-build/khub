@@ -29,8 +29,10 @@ One generic Go engine does the schema-validated CRUD and the graph queries. The 
 - **Find** — `query` (frontmatter + edge filters), `search` (BM25 full-text over titles, bodies, and fields: FTS5, built in-memory per call, never stale), `neighbors` / `impact` / `history` (graph walks), `recent` (what was touched lately, newest first, dated like `stale`).
 - **Gate** — `validate` (per-entity well-formedness, including body structure against the type's template: required section headings as an ordered subsequence; per-section rules report as `gaps`, which never gate) and `check` (graph-wide over the published subgraph — completeness, connectivity, placement, body shape; [every finding and which ones fail the gate](docs/cli.md#reading-check-output)); `stale` reads git at entity altitude, row-accurate even inside collections.
 - **Project** — `reindex` (OKF `index.md`), `export --okf` (an OKF 0.3 bundle another tool can read), `import --okf` (a bundle read in as drafts), `viz` (Cytoscape HTML), `backfill` (git-derived dates and scaffolding).
-- **Store** — per-type `layout` (file / folder / collection / singleton) × `format` (md / json / yaml; collections take json / jsonl / yaml). A singleton is one fixed file whose slug is the type name (`khub get prd`). Non-md entities carry prose in a reserved `body` field. Declaring storage: [`docs/schema.md`](docs/schema.md#storage-config-storageyaml). Every existing-workspace mutation holds one workspace-wide lock from scan through publication; atomic writes preserve existing permissions and refuse workspace storage symlinks.
-- **Scaffold** — presets are directories (`<name>/{ontology,policy,storage}.yaml` + `templates/*.yaml`); `khub init` copies them into `.khub/` and creates every missing md singleton from its template (creations only — an existing file is never touched); `khub upgrade --dry-run` preflights the complete candidate and tails without workspace artifacts. A real upgrade publishes schema, templates and scaffolds transactionally, preserves edited files as `<name>.bak`, writes the version last, then refreshes wiring and `index.md` as non-fatal tails.
+- **Store** — per-type `layout` (file / folder / collection / singleton) × `format` (md / json / yaml; collections take json / jsonl / yaml). A singleton is one fixed file whose slug is the type name (`khub get prd`). Non-md entities carry prose in a reserved `body` field. Declaring storage: [`docs/schema.md`](docs/schema.md#storage-config-storageyaml). `layout migrate` moves a type and its entities to another layout, format or path. Every existing-workspace mutation holds one workspace-wide lock from scan through publication; atomic writes preserve existing permissions and refuse workspace storage symlinks.
+- **Scaffold** — presets are directories (`<name>/{ontology,policy,storage}.yaml` + `templates/*.yaml`); `khub init` copies them into `.khub/` and creates every missing md singleton from its template (creations only — an existing file is never touched); `khub init firm-ops <dir> --sample` adds a filled workspace with findings for `check` to report; `khub upgrade --dry-run` preflights the complete candidate and tails without workspace artifacts. A real upgrade publishes schema, templates and scaffolds transactionally, preserves edited files as `<name>.bak`, writes the version last, then refreshes wiring and `index.md` as non-fatal tails.
+- **Extract** — `schema scaffold` / `schema conform`: the contract an outside extractor fills in from a document, and the check of what it returns. See [`docs/ingestion.md`](docs/ingestion.md).
+- **Connect** — `mcp`: the read commands as MCP tools, for a host with no shell. See [MCP server](docs/cli.md#mcp-server).
 - **Wire** — `wire`: link the schema into a project's agent files. Bare `wire` updates whichever of `CLAUDE.md` / `AGENTS.md` exist; `--target claude|agents|both` creates one. `CLAUDE.md` gets `@.khub/ontology.yaml` (+ policy/storage) imports, `AGENTS.md` a schema pointer, both with the command surface — so an agent reasons in the ontology with or without the CLI.
 
 Full command surface and JSON contracts: [`docs/cli.md`](docs/cli.md). Feature history: [`CHANGELOG.md`](CHANGELOG.md). All documentation: [`docs/`](docs/).
@@ -94,7 +96,7 @@ A preset is a canonical ontology for one domain — a directory holding its thre
 **Two presets ship today:**
 
 - **`firm-ops`** — the operating graph of a consulting and delivery firm (client, project, person, opportunity, meeting, and more); see [`docs/firm-ops-preset.md`](docs/firm-ops-preset.md).
-- **`build-hub`** — the knowledge hub of a build project: eleven types (prd, arc42, capability, actor, use-case, requirement, adr, system, component, api, repo) in one flat `knowledge/`; see [`docs/build-hub-preset.md`](docs/build-hub-preset.md). `build-lite` is an alias — `khub init build-lite` resolves to it and records `build-hub`. New to khub? Start with [`docs/getting-started.md`](docs/getting-started.md).
+- **`build-hub`** — the knowledge hub of a build project: fourteen types (prd, arc42, capability, actor, use-case, requirement, adr, system, component, api, repo, dataset, metric, join) in one flat `knowledge/`; see [`docs/build-hub-preset.md`](docs/build-hub-preset.md). `build-lite` is an alias — `khub init build-lite` resolves to it and records `build-hub`. New to khub? Start with [`docs/getting-started.md`](docs/getting-started.md).
 
 ## Agent skills
 
@@ -122,6 +124,8 @@ npx skills add endgame-build/khub -s setup    # only setup, on a machine with no
 ```
 
 On a machine with no khub yet, install `setup` and ask the agent to set khub up.
+
+**A host with no shell — `khub mcp`.** It serves the read commands as MCP tools over stdin and stdout, for a host such as the Claude Desktop chat. Setup and the tools: [MCP server](docs/cli.md#mcp-server).
 
 **Status:** v1 engine shipped and in daily use on a live firm-operations corpus that cut over from hand-rolled scripts. Design rationale in [`docs/design-memo.md`](docs/design-memo.md); the collections row model in [`docs/collections-design.md`](docs/collections-design.md).
 

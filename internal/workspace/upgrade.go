@@ -82,11 +82,15 @@ type UpgradeResult struct {
 	VersionTo   string
 	Config      []ConfigChange
 	// Carried lists the policy and storage keys kept from the workspace over
-	// the shipped files (see carryEdits).
+	// the shipped files (see settleCarried).
 	Carried []Carried
 	// Dropped lists the carried keys let go because the schema they produced
 	// did not resolve (see settleCarried).
 	Dropped []Dropped
+	// LocationsKept lists the types that stay where the workspace has them while
+	// the preset ships another location. Empty under NoSchema, which reads no
+	// shipped location.
+	LocationsKept []KeptLocation
 	// SingletonsCreated names the singleton types this run minted — creations
 	// only, the same rule init follows.
 	SingletonsCreated []string
@@ -320,6 +324,12 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 		created = append(created, s.typeName)
 	}
 
+	stay := []KeptLocation{}
+	if !opt.NoSchema {
+		if stay, err = keptLocations(merged, resolved); err != nil {
+			return nil, err
+		}
+	}
 	drift := []string{}
 	if opt.NoSchema && merged != nil {
 		drift = schemaDrift(merged, resolved)
@@ -333,14 +343,17 @@ func upgradeCandidate(root string, opt UpgradeOptions, sourceDir string) (*Upgra
 		Config:            config,
 		Carried:           carried,
 		Dropped:           dropped,
+		LocationsKept:     stay,
 		SingletonsCreated: created,
 		SchemaDrift:       drift,
 	}, nil
 }
 
 // replaceConfig puts every shipped file back over the workspace copy: the
-// three layer files in write order, then the templates by name. policy.yaml
-// and storage.yaml keep the workspace's own per-type keys (carryEdits); the
+// three layer files in write order, then by name the templates a type of the
+// result reads. policy.yaml
+// and storage.yaml keep the workspace's own locations and per-type keys
+// (settleCarried); the
 // ontology is replaced whole. Only what changed is reported. An ontology in
 // khub's vocabulary that already declares what the preset ships is reported
 // as converted and leaves no .bak, since nothing in it was the workspace's
@@ -391,11 +404,15 @@ func replaceConfig(target, khubDir, preset string, merged *flattened, source fs.
 	if !presets.HasTemplates(preset, source) {
 		return changes, carried, dropped, nil
 	}
+	resolved, err := introspect.LoadSchema(osPath(target))
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	tplDir := pyJoin(khubDir, "templates")
 	if err := fsio.MkdirAll(osPath(target), osPath(tplDir)); err != nil {
 		return nil, nil, nil, err
 	}
-	for _, tpl := range presets.Templates(preset, source) {
+	for _, tpl := range usableTemplates(preset, source, resolved) {
 		payload, err := fs.ReadFile(source, tpl)
 		if err != nil {
 			return nil, nil, nil, err

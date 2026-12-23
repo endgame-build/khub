@@ -1,0 +1,1 @@
+{"error": {"code": "migrate_lossy", "message": "Refusing to migrate 'card': 1 review(s) would no longer count, because the content reads differently as md \u2014 card/lead by 'human:reviewer'. Remove the blank space each body starts or ends with, verify it again, then migrate"}}

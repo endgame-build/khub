@@ -251,7 +251,7 @@ func foldedKey(rows *omap.Map, slug string) string {
 // newName gates a new item's name as add gates an id: its characters and
 // length, then the slugs and aliases of the workspace.
 func newName(root string, resolved *schema.ResolvedSchema, idx *index.Index, rtype *schema.ResolvedType, slug string) error {
-	if _, err := chooseSlug(rtype, nil, slug); err != nil {
+	if _, err := chooseSlug(rtype, nil, slug, errs.Imported); err != nil {
 		return err
 	}
 	_, err := placeNew(root, resolved, idx, rtype, slug, omap.New(), errs.Imported)

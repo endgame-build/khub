@@ -84,7 +84,10 @@ new global install), preview with `khub upgrade --dry-run`, then run
 `khub upgrade` in each workspace. The preview validates a complete candidate
 without creating workspace files or a lock. The real upgrade replaces
 `.khub/` from the shipped preset (copying an edited file to `<name>.bak`
-first), scaffolds what the ontology gained, and re-wires the agent files. It
+first), scaffolds what the ontology gained, and re-wires the agent files. Each
+type stays where the workspace stores it; `locations_kept` lists the types the
+preset stores elsewhere, with the `khub layout migrate` command that follows it.
+Run one only when the user wants the move. It
 leaves the skill copies khub 0.27.0 and earlier wrote under `.claude/skills/`,
 `.agents/skills/` and `.opencode/skills/`; delete those folders and their
 `.gitignore` lines by hand. Core
@@ -103,6 +106,8 @@ repository moves to the new version together. An `upgrade_recovery_failed` error
 `locked_removed` refusal means the new preset drops a type or predicate the
 schema locks; nothing was written. Ask the workspace owner before rerunning
 with the `--unlock` flags it names.
+A `location_conflict` refusal means the new schema cannot hold a type where it
+is stored: move that type, then upgrade.
 
 **opencode** asks before every shell command unless told otherwise. Allow khub
 outright — the catch-all goes FIRST, opencode takes the last match:

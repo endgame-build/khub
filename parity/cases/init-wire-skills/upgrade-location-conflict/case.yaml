@@ -1,0 +1,22 @@
+# The new preset version ships a type in the directory another type already
+# uses in this workspace. Taking the shipped location would hide that type's
+# entities, so upgrade refuses (`location_conflict`, exit 2) and writes nothing.
+# A relative preset source is read from the workspace, so version 2 goes there.
+# Once the type is moved with `khub layout migrate`, the upgrade keeps it there.
+steps:
+- sh: |
+    mkdir -p presets/desk
+    printf "version: '1.0.0'\nontology:\n  entities:\n    note:\n      attributes:\n        topic: {type: text}\n" > presets/desk/ontology.yaml
+    printf 'storage:\n  note: {layout: file, path: notes}\n' > presets/desk/storage.yaml
+- argv: ["init", "desk", "ws", "--no-wire", "--preset-source", "presets"]
+- argv: ["-C", "ws", "add", "note", "--title", "First"]
+- argv: ["-C", "ws", "layout", "migrate", "note", "--path", "memos", "--execute"]
+- sh: |
+    mkdir -p ws/presets/desk
+    printf "version: '2.0.0'\nontology:\n  entities:\n    note:\n      attributes:\n        topic: {type: text}\n    memo:\n      attributes:\n        topic: {type: text}\n" > ws/presets/desk/ontology.yaml
+    printf 'storage:\n  note: {layout: file, path: notes}\n  memo: {layout: file, path: memos}\n' > ws/presets/desk/storage.yaml
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- argv: ["-C", "ws", "query", "--format", "json"]
+- argv: ["-C", "ws", "layout", "migrate", "note", "--path", "mine", "--execute"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- argv: ["-C", "ws", "query", "--format", "json"]

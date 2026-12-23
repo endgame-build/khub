@@ -1,0 +1,13 @@
+# The text report of upgrade-keeps-locations: where the type stays, what the
+# preset ships, and the command that follows it. A singleton has no such
+# command, so its line says to move the file by hand.
+mode: human
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["layout", "migrate", "repo", "--layout", "collection", "--to-format", "jsonl", "--execute"]
+- sh: |
+    sed 's|path: knowledge/prd.md|path: knowledge/product.md|' .khub/storage.yaml > s.tmp && mv s.tmp .khub/storage.yaml
+    mv knowledge/prd.md knowledge/product.md
+    sed 's/^version: .*/version: 0.0.1/' .khub/config.yaml > c.tmp && mv c.tmp .khub/config.yaml
+- argv: ["upgrade", "--no-wire", "--dry-run"]
+- argv: ["upgrade", "--no-wire"]

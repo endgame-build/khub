@@ -137,11 +137,39 @@ func (d *Doc) Render(renames ...canon.Rename) (text string, reemitted bool, err 
 	return text, false, err
 }
 
-// renderModel writes each list read back into the model, items in row order.
+// renderModel is the model's text: spliced into the loaded one, or written new.
+func (d *Doc) renderModel() (string, bool, error) {
+	out, err := d.written()
+	if err != nil {
+		return "", false, err
+	}
+	if d.model == nil {
+		text, err := canon.DumpRT(out)
+		return text, false, err
+	}
+	text, err := canon.SpliceMapping([]byte(d.text), out)
+	if errors.Is(err, canon.ErrNoSplice) {
+		dumped, derr := canon.DumpRT(out)
+		return dumped, true, derr
+	}
+	return string(text), false, err
+}
+
+// Check is the refusal Render would raise for the rows as they stand, for a
+// caller that writes nothing. Only a model has rules its rows meet together.
+func (d *Doc) Check() error {
+	if d.format != "ossie" {
+		return nil
+	}
+	_, err := d.written()
+	return err
+}
+
+// written is the model with each list read put back, items in row order.
 // A new file opens with the version and the file's name, then the root Adopt
 // gave it. A model holds a dataset before anything else: a join or a metric
 // names datasets.
-func (d *Doc) renderModel() (string, bool, error) {
+func (d *Doc) written() (*omap.Map, error) {
 	out := omap.New()
 	if d.model == nil {
 		out.Set("version", ossie.Version)
@@ -170,7 +198,7 @@ func (d *Doc) renderModel() (string, bool, error) {
 			v, _ := l.rows.Get(slug)
 			item, err := ossie.Unproject(name, slug, v.(*omap.Map), l.prior[slug])
 			if err != nil {
-				return "", false, errs.New("invalid_value", fmt.Sprintf("Cannot write '%s' in %s: %s", slug, name, err.Error()))
+				return nil, errs.New("invalid_value", fmt.Sprintf("Cannot write '%s' in %s: %s", slug, name, err.Error()))
 			}
 			items = append(items, item)
 		}
@@ -181,25 +209,16 @@ func (d *Doc) renderModel() (string, bool, error) {
 		out.Set(name, items)
 	}
 	if !holds(out, "datasets") && (holds(out, "metrics") || holds(out, "relationships") || d.model != nil) {
-		return "", false, errs.New("ossie_needs_dataset",
+		return nil, errs.New("ossie_needs_dataset",
 			"An Ossie semantic model always holds at least one dataset. Add a dataset before "+
 				"the first join or metric; the last dataset cannot be removed")
 	}
 	// khub never writes a model it would then refuse to read: two names Ossie
 	// reads as one, say, would hide every item of the file.
 	if err := ossie.CheckModel(out); err != nil {
-		return "", false, errs.New("invalid_value", "Refusing to write the semantic model: "+err.Error())
+		return nil, errs.New("invalid_value", "Refusing to write the semantic model: "+err.Error())
 	}
-	if d.model == nil {
-		text, err := canon.DumpRT(out)
-		return text, false, err
-	}
-	text, err := canon.SpliceMapping([]byte(d.text), out)
-	if errors.Is(err, canon.ErrNoSplice) {
-		dumped, derr := canon.DumpRT(out)
-		return dumped, true, derr
-	}
-	return string(text), false, err
+	return out, nil
 }
 
 func holds(m *omap.Map, k string) bool {

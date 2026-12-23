@@ -12,15 +12,17 @@ only exits. An advisory line a caller must see whatever the format (search's
 dropped-rows and thin-result note) goes through `Note`, to stderr, before
 `Emit`.
 
-The one exception is cobra's hidden `__complete`, which the scripts from
+One exception is cobra's hidden `__complete`, which the scripts from
 `khub completion` call at TAB time: a fixed text protocol (candidates, then
 `:<directive>`) written by cobra outside `Emit`, with no `--format`, reading no
 workspace. Its completers live in `completion.go` and stay workspace-free.
+`khub mcp` is the other: its stdout is the MCP protocol (see "MCP server"), so
+even its own refusal is prose on stderr.
 
 - `WantJSON = --format json || !IsTTY()` — agents get machine output without
-  knowing the flag exists. Do not narrow it. Two outputs an agent asks for by
-  name print their text on a pipe too: `get --format raw` (the file) and
-  `review --format text` (the prompt). Each needs an explicit `--format`; a
+  knowing the flag exists. Do not narrow it. Three outputs an agent asks for by
+  name print their text on a pipe too: `get --format raw` (the file),
+  `review --format text` and `schema scaffold --format text` (the prompts). Each needs an explicit `--format`; a
   bare pipe still gets JSON.
 - `IsTTY()` precedence is `TTY_COMPATIBLE` → `FORCE_COLOR` → real isatty.
   Never add a fourth signal — the whole fixture suite drives this gate.
@@ -32,7 +34,7 @@ workspace. Its completers live in `completion.go` and stay workspace-free.
   what darwin does. The Windows parity leg is the check.
 - EPIPE is not a failure (`khub schema | head`); `Guard` passes it through and
   `main.go` disables the SIGPIPE kill so the write error is visible at all.
-- Exit codes: 0 success · 1 a gate failed (`validate`/`check`/`reindex --check`/`doctor`) · 2 a refusal
+- Exit codes: 0 success · 1 a gate failed (`validate`/`check`/`reindex --check`/`doctor`/`schema conform`) · 2 a refusal
   or a usage error — every `Located` failure, envelope unchanged. The split is
   what an agent does next: on 2 the call was wrong and nothing was written,
   correct it; on 1 the workspace is wrong, fix it. New codes only with a
@@ -63,12 +65,47 @@ is never blocked. When adding surface: verbosity costs agent *accuracy*, not jus
 tokens — prefer stable fields and codes over prose; errors an agent can hit on
 a write should name the corrective call (as `TargetNotEmpty` does).
 
-## No MCP server
+## MCP server
 
-The CLI plus `SKILL.md` is the agent surface. An MCP server would be a second
-contract the parity suite does not cover, with a standing per-turn schema cost
-the CLI never charges. If one is ever built: generated from the resolved
-schema (zero per-type code), emitting `outputSchema` + `structuredContent`.
+`khub mcp` is a stdio adapter for hosts with no shell. The CLI plus `SKILL.md`
+stays the surface for an agent that has one, and costs less context.
+
+- **Generated.** The tools come from the command tree and the resolved schema,
+  with no per-type code (`mcp_tools.go`). A command is exposed when `mcpSpecs`
+  in `mcp_shapes.go` declares the shape of its output, and a test makes every
+  command choose a side.
+- **The CLI's bytes.** Each call runs the binary with `--format json`. It
+  returns `structuredContent` plus the same JSON as text. Exit 0 and 1 are
+  results, and exit 2 is `isError`.
+- **Every tool declares an `outputSchema`** that each parity fixture for its
+  verb validates against. A key added to a command's JSON is added to its shape
+  in the same commit.
+- **It is read-only.** Write commands are not tools, nor is `doctor`, which
+  writes a probe file on Windows. An option that writes on a read command is
+  listed in that command's `writes`, which keeps it out of the input schema and
+  refuses it in a call. Flag values go as `--name=value`
+  and positionals after `--`, so no value can become an option.
+- **It is bounded.** `mcpMaxCalls` caps the calls that run at once and `mcpMaxAnswer`
+  the bytes of one answer. A refusal repeats at most 200 characters of an argument.
+  `Emit` prints a document as it encodes it, so a command whose answer is too large
+  stops early and never holds it whole. `docs/cli.md` states the limits, and the
+  instructions state the last. A call runs through `runGroup`, so stopping it stops
+  the git it started, and the server waits for that before it exits. A write to a
+  client that does not read never returns, so a stopped server gives up on it after
+  `lastWrites`.
+- **Every request read is answered**, save one the client cancels on 2026-07-28.
+  `conn` in `internal/mcpserve/conn.go` is the server's own connection, because the
+  SDK's ends the session on a line it cannot use and cancels calls in flight at the
+  end of input. `conn` refuses such a line and reads on, takes no batch on any
+  version, and holds the end of input back until every call has its answer. A request
+  is on 2026-07-28 only when its own `_meta` says so, whatever opened the session.
+- **It trusts its client.** One local host starts the server over stdio. Do not add a
+  limit or a queue against a client that floods the server or breaks the protocol.
+- **Pinned.** Parity pins its JSON-RPC bytes (`parity/cases/mcp`, one request
+  per step, since calls run side by side) and `plugin/budget.json` pins its
+  `tools/list` bytes.
+- **It never listens on a network port.** Only `internal/mcpserve` imports the
+  MCP SDK, and depguard keeps `net` out of that package.
 
 ## Untrusted content drives writes
 

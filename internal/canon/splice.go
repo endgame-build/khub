@@ -70,6 +70,7 @@ package canon
 // inside SpliceMapping.
 
 import (
+	"bytes"
 	"errors"
 	"math"
 	"slices"
@@ -196,6 +197,12 @@ func SpliceMapping(src []byte, want *omap.Map, renames ...Rename) ([]byte, error
 		}
 		if err != nil {
 			return nil, err
+		}
+
+		// The read-back saw the first document alone. One that lost its last
+		// line break (a file of lone CRs) would run into the marker after it.
+		if !bytes.HasSuffix(out, []byte("\n")) && !bytes.HasSuffix(out, []byte("\r")) {
+			return nil, errs.MultipleDocuments()
 		}
 		return append(out, rest...), nil
 	}

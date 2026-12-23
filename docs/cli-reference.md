@@ -43,10 +43,12 @@ Commands:
   import  Read an OKF bundle or an Ossie semantic model: khub import --okf DIR | --ossie FILE.
   viz  Render the typed graph to a self-contained Cytoscape HTML: khub viz [--out F] [--open] [--type T] [--aspect A].
   serve  Serve a read-only graph view on loopback: khub serve [--port 7777] [--aspect A].
+  mcp  Serve the read commands as MCP tools on stdio, for a host with no shell: khub -C <path> mcp.
   backfill  Backfill missing dates and frontmatter: khub backfill [--type T] [--infer-type] [--dry-run].
   wire  Wire the workspace into agent context files (CLAUDE.md gets ``@`` imports of the
 schema layer files; AGENTS.md gets a schema pointer). Bare ``wire`` updates whichever already exist.
   schema  Introspect the active schema.
+  layout  Show where each type's entities land: khub layout [migrate].
   completion  Print a shell completion script: khub completion bash|zsh|fish|powershell.
 
 ```
@@ -71,6 +73,7 @@ Options:
   --name <str>  Workspace name (default: the target dir name).
   --force  Scaffold into a non-empty target.
   --no-wire  Skip wiring the schema into the agent files.
+  --sample  Also write the preset's sample entities, with findings planted for khub check. Presets with a sample: firm-ops.
   --format <str>  text confirmation (default); json emits resolved provenance. [default: text]
   --help  Show this message and exit.
 
@@ -84,7 +87,7 @@ Usage: khub upgrade [OPTIONS]
 
 Refresh an existing workspace: the shipped schema and templates, new scaffolds, the wire block.
 
-Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
+Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; keeps each type where this workspace stores it and names the ones the preset stores elsewhere; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
 
 Options:
   --dry-run  Preview core and tail outcomes without changing the workspace.
@@ -659,6 +662,8 @@ Commands:
   base  Show the effective base block every type inherits.
   snapshot  Record the current resolved schema as the baseline in .khub/schema.applied.yaml.
   diff  List schema changes since the last `khub schema snapshot`.
+  scaffold  Emit the extraction contract: every type as an extractor fills it, and the envelope to return.
+  conform  Score an extraction envelope against the schema and the workspace; writes nothing.
 
 ```
 
@@ -745,6 +750,78 @@ List schema changes since the last `khub schema snapshot`.
 
 Options:
   --format <str>  text (Rich table on a TTY) or json. [default: text]
+  --help  Show this message and exit.
+
+```
+
+## khub schema scaffold
+
+```console
+$ khub schema scaffold --help
+Usage: khub schema scaffold [OPTIONS]
+
+Emit the extraction contract: every type as an extractor fills it, and the envelope to return.
+
+Options:
+  --type <str>  Limit the contract to this type (repeatable).
+  --format <str>  text (the Markdown prompt) or json. [default: text]
+  --help  Show this message and exit.
+
+```
+
+## khub schema conform
+
+```console
+$ khub schema conform --help
+Usage: khub schema conform [OPTIONS] {file}
+
+Score an extraction envelope against the schema and the workspace; writes nothing.
+
+Arguments:
+  file <path>  The envelope JSON file, or - for stdin. [required]
+
+Options:
+  --format <str>  text (Rich on a TTY) or json. [default: text]
+  --help  Show this message and exit.
+
+```
+
+## khub layout
+
+```console
+$ khub layout --help
+Usage: khub layout [OPTIONS] COMMAND [ARGS]...
+
+Show where each type's entities land: khub layout [migrate].
+
+Options:
+  --format <str>  text (Rich table on a TTY) or json. [default: text]
+  --help  Show this message and exit.
+
+Commands:
+  migrate  Move a type's entities to another layout, format or path: khub layout migrate repo --layout collection --to-format jsonl.
+
+```
+
+## khub layout migrate
+
+```console
+$ khub layout migrate --help
+Usage: khub layout migrate [OPTIONS] {type}
+
+Move a type's entities to another layout, format or path: khub layout migrate repo --layout collection --to-format jsonl.
+
+A dry run by default: the plan is printed and nothing is written. --execute performs it under the workspace lock, journaled like ``khub upgrade``, then regenerates index.md. Every file in an entity's folder moves with it. The plan refuses a destination that exists, a file in the type's storage that has no entity folder to move with, and a move the schema would not resolve. A move out of md removes the type's body template and keeps an edited one as .bak.
+
+Arguments:
+  type <str>  Type name. [required]
+
+Options:
+  --layout <str>  Destination layout: file, folder or collection (default: unchanged).
+  --to-format <str>  Destination storage format: md, json, yaml, or jsonl for a collection (default: unchanged).
+  --path <str>  Destination directory or collection file (default: the current path, with the extension a collection needs).
+  --execute  Perform the migration (default: dry run).
+  --format <str>  text (default) or json (emits the plan and what ran). [default: text]
   --help  Show this message and exit.
 
 ```

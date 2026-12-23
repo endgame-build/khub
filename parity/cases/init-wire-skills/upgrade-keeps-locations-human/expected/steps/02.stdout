@@ -1,0 +1,6 @@
+repo: file/md at knowledge/repos -> collection/jsonl at knowledge/repos.jsonl (0 entities)
+create knowledge/repos.jsonl
+rewrite .khub/storage.yaml (storage.repo)
+remove .khub/templates/repo.yaml (collection/jsonl reads no body template)
+Migrated 0 repo entities to knowledge/repos.jsonl
+index.md unchanged

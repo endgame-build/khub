@@ -1,0 +1,23 @@
+# layout migrate keeps every review that counts and names the links it breaks.
+# A reviewed note whose body opens with a blank line stays `human` as json and
+# back in md, since the move carries the body the graph reads. A reviewed json
+# card with the same blank line refuses a move to md, which cannot hold it.
+# `dead_links` names a note's link to a moved file, on the dry run and on
+# --execute, and validate reports the same link afterwards.
+steps:
+- argv: ["init", "preset-cells", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- sh: "mkdir -p notes cards && printf -- '---\\ntype: note\\ntitle: Lead\\ncreated: 2026-01-15\\n---\\n\\nSee [the card](../cards/lead.json).\\n' > notes/lead.md"
+- sh: "printf '{\\n  \"type\": \"card\",\\n  \"title\": \"Lead\",\\n  \"created\": \"2026-01-15\",\\n  \"body\": \"\\\\nText.\\\\n\"\\n}\\n' > cards/lead.json"
+- argv: ["verify", "note/lead", "--by", "human:reviewer", "--format", "json"]
+- argv: ["verify", "card/lead", "--by", "human:reviewer", "--format", "json"]
+- argv: ["query", "--format", "json"]
+- argv: ["layout", "migrate", "card", "--to-format", "md", "--format", "json"]
+- argv: ["layout", "migrate", "card", "--layout", "folder", "--format", "json"]
+- argv: ["layout", "migrate", "card", "--layout", "folder", "--execute", "--format", "json"]
+- argv: ["validate", "--format", "json"]
+- argv: ["layout", "migrate", "note", "--to-format", "json", "--execute", "--format", "json"]
+- argv: ["get", "note/lead", "--format", "raw"]
+- argv: ["query", "--format", "json"]
+- argv: ["layout", "migrate", "note", "--to-format", "md", "--execute", "--format", "json"]
+- argv: ["query", "--format", "json"]
+- argv: ["check", "--format", "json"]

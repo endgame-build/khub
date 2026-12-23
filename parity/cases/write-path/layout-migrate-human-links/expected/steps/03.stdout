@@ -1,0 +1,7 @@
+client: file/md at clients -> file/md at crm/active/clients (1 entities)
+create crm/active/clients/acme.md
+remove clients/acme.md
+rewrite .khub/storage.yaml (storage.client)
+dead link client/acme: '../TERMS.md' names no file after the move
+stale: 1 undated entities will take the migration commit's date
+dry run — nothing written; pass --execute to migrate

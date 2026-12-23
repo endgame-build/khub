@@ -1,0 +1,17 @@
+# layout migrate moves a folder with everything in it. The plan lists the files
+# khub does not parse as `attachments`, a file with no entity folder to go to
+# refuses and is named, and so does a move to a layout without folders. A link
+# that names another file after the move is in `moved_links`, and the comment in
+# the type's storage entry in `storage_dropped`.
+steps:
+- argv: ["init", "preset-cells", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- argv: ["add", "dossier", "--title", "Deal", "--body", "See [the terms](../../TERMS.md) and [the scan](scan.pdf).", "--format", "json"]
+- sh: "mkdir -p dossiers/deal/old archive && printf 'pdf' > dossiers/deal/scan.pdf && printf 'v1' > dossiers/deal/old/scan.pdf && printf 'x\\n' | tee TERMS.md > archive/TERMS.md"
+- sh: "sed 's|path: dossiers|path: dossiers # one folder per deal|' .khub/storage.yaml > s && mv s .khub/storage.yaml"
+- argv: ["layout", "migrate", "dossier", "--layout", "file", "--format", "json"]
+- sh: "printf 'x\\n' > dossiers/README.txt"
+- argv: ["layout", "migrate", "dossier", "--path", "archive/dossiers", "--format", "json"]
+- sh: "rm dossiers/README.txt"
+- argv: ["layout", "migrate", "dossier", "--path", "archive/dossiers", "--execute", "--format", "json"]
+- argv: ["validate", "--format", "json"]
+- argv: ["check", "--format", "json"]

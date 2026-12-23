@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -26,7 +27,9 @@ const asCLI = "KHUB_TEST_RUN_AS_CLI"
 // must merge with this one, keeping the asCLI branch first.
 func TestMain(m *testing.M) {
 	if os.Getenv(asCLI) == "1" {
-		os.Exit(Execute(os.Args[1:]))
+		// os.Exit runs the coverage hooks, which add a warning to stderr when
+		// the suite measures coverage. The tests would read it as khub's.
+		syscall.Exit(Execute(os.Args[1:]))
 	}
 	os.Exit(m.Run())
 }
@@ -145,6 +148,23 @@ var readCalls = map[string][][]string{
 	"schema base":  {{"schema", "base"}, {"schema", "base", "--format", "json"}},
 	"schema edges": {{"schema", "edges"}, {"schema", "edges", "--format", "json"}},
 	"schema diff":  {{"schema", "diff"}, {"schema", "diff", "--format", "json"}},
+	"schema scaffold": {
+		{"schema", "scaffold"}, {"schema", "scaffold", "--format", "json"},
+		{"schema", "scaffold", "--type", "component", "--type", "adr", "--format", "text"},
+	},
+	// conform writes nothing and takes no lock; the envelope is a file the
+	// workspace holds outside every layout. Its entries exercise every verdict
+	// over ties: the twelve-way `twin` ambiguity, an unresolved target, a
+	// gap, an id an earlier entry minted, and an undeclared type.
+	"schema conform": {{"schema", "conform", "envelope.json"}, {"schema", "conform", "envelope.json", "--format", "json"}},
+	"layout":         {{"layout"}, {"layout", "--format", "json"}},
+	// A dry run is layout migrate's default: it plans the move of thirty
+	// components and writes nothing.
+	"layout migrate": {
+		{"layout", "migrate", "component", "--layout", "folder"},
+		{"layout", "migrate", "component", "--path", "knowledge/comps", "--format", "json"},
+		{"layout", "migrate", "component", "--to-format", "json"},
+	},
 	// A dry run writes nothing and takes no lock, so it repeats as a read. The
 	// forced remove previews cmp-c00's inbound edges, a tie of nine or more.
 	"add":    {{"add", "component", "--title", "Fresh", "--kind", "service", "--system", "sys-core", "--dry-run"}},
@@ -174,6 +194,9 @@ var refusalCalls = [][]string{
 	{"history", "ad-2026-01-15-a4", "--predicate", "bogus"},
 	{"backfill", "--type", "bogus", "--dry-run"},
 	{"schema", "show", "bogus"},
+	{"schema", "scaffold", "--type", "bogus"},
+	{"schema", "conform", "missing.json"},
+	{"schema", "conform", "bad-envelope.json"},
 	{"search", "AND ("},
 	{"search", "ledger", "--also", "  "},
 	{"get", "--path", "../outside.md"},
@@ -182,6 +205,8 @@ var refusalCalls = [][]string{
 	{"query", "--count", "bogus>=1"},
 	{"recent", "--days", "-1"},
 	{"remove", "cmp-c00", "--dry-run"},
+	{"layout", "migrate", "bogus", "--layout", "folder"},
+	{"layout", "migrate", "component", "--to-format", "jsonl"},
 	{"run", "nope"},
 }
 
@@ -190,7 +215,7 @@ var refusalCalls = [][]string{
 // their dry runs.
 var mutatingVerbs = map[string]bool{
 	"init": true, "add": true, "edit": true, "link": true, "unlink": true,
-	"remove": true, "serve": true, "schema snapshot": true, "verify": true, "import": true,
+	"remove": true, "serve": true, "mcp": true, "schema snapshot": true, "verify": true, "import": true,
 }
 
 func TestEveryCommandIsClassified(t *testing.T) {
@@ -410,6 +435,15 @@ func repeatWorkspace(t *testing.T, self string) string {
 		"knowledge/components/cmp-older.md": "---\ntype: component\ncreated: 2024-01-01\n" +
 			"title: Older\nkind: library\n---\n",
 	}
+	hand["bad-envelope.json"] = `{"entities": [{"type": "component", "extra": 1}]}`
+	hand["envelope.json"] = `{"entities": [
+  {"type": "component", "fields": {"title": "Ledger", "kind": "service"}, "relations": {"system": "sys-core", "depends_on": ["cmp-c00", "twin", "cmp-ghost"]}},
+  {"type": "component", "fields": {"title": "Ledger", "kind": "nope"}},
+  {"type": "requirement", "fields": {"title": "R9", "kind": "functional"}, "relations": {"realized_in": ["cmp-ledger", "cmp-c01"]}, "confidence": 0.5},
+  {"type": "adr", "fields": {"title": "Index"}, "relations": {"affects": ["twin"]}},
+  {"type": "widget", "fields": {"title": "Undeclared"}}
+]}
+`
 	for i := 1; i <= 9; i++ {
 		hand[fmt.Sprintf("knowledge/components/cmp-stale-%d.md", i)] = "---\ntype: component\n" +
 			"created: 2024-01-01\nupdated: 2024-01-01\n" + fmt.Sprintf("title: Stale %d\n", i) + "---\n"

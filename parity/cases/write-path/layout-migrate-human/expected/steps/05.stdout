@@ -1,0 +1,9 @@
+ok    workspace   %WS%
+warn  git         The workspace is not a git repository; stale, recent and backfill read no dates from git until it is one with a commit
+ok    schema      8 types resolved from .khub/ontology.yaml, .khub/policy.yaml, .khub/storage.yaml
+ok    provenance  preset preset-cells, version 0.1.0
+ok    lock        .khub/generated/locks/workspace.lock opens for writing
+fail  journal     Migration stopped part way, or is running now; its journal is at .khub/generated/migrate-left. manifest.yaml there lists the files in order, counted from 0: N.original is file N as it was, N.replacement as the run writes it. Put every file in one of the two states, then remove the directory
+ok    layout      Storage matches the layout of every type (8 types)
+ok    read        check reads every file it walks
+Doctor failed: 1 failed check, 1 warning

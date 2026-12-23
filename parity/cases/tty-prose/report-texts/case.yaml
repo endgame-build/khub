@@ -1,0 +1,25 @@
+# Text reports that other cases pin only as JSON. retrieve shows a seed, an
+# expansion, what the caps left out, and an empty answer. The extraction prompt
+# shows each kind of body rule. review shows verdicts planned, then recorded, and
+# a path with nothing to review. export lists its plan, then says what it wrote.
+mode: human
+normalize:
+- tty-layout-free
+steps:
+- argv: ["init", "build-hub", "hub", "--no-wire"]
+- argv: ["-C", "hub", "add", "component", "--title", "Auth", "--kind", "service", "--body", "Issues the token."]
+- argv: ["-C", "hub", "add", "component", "--title", "API", "--kind", "service", "--depends_on", "cmp-auth", "--body", "Checks the ledger."]
+- argv: ["-C", "hub", "add", "requirement", "--title", "Invoice totals", "--kind", "non-functional"]
+- argv: ["-C", "hub", "retrieve", "ledger", "--expand", "depends_on:1"]
+- argv: ["-C", "hub", "retrieve", "token ledger", "--plain", "--max-entities", "1"]
+- argv: ["-C", "hub", "retrieve", "zzzznomatch"]
+- argv: ["-C", "hub", "schema", "scaffold", "--type", "adr", "--type", "prd", "--type", "arc42"]
+- argv: ["-C", "hub", "review", "--changed", "hub/index.md"]
+- argv: ["-C", "hub", "review", "--record", "-", "--by", "human:reviewer", "--dry-run"]
+  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "15dfd18b9df0", "q": "651318ff2db7", "verdict": "pass"}]}'
+- argv: ["-C", "hub", "review", "--record", "-", "--by", "human:reviewer"]
+  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "15dfd18b9df0", "q": "651318ff2db7", "verdict": "pass"}]}'
+- argv: ["-C", "hub", "review", "--record", "-", "--by", "human:reviewer"]
+  stdin: '{"verdicts": []}'
+- argv: ["-C", "hub", "export", "--okf", "bundle", "--dry-run"]
+- argv: ["-C", "hub", "export", "--okf", "bundle"]

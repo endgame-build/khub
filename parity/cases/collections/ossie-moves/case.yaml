@@ -1,0 +1,24 @@
+# How the commands that know a type's storage treat one held in a semantic
+# model. `layout migrate` can neither move nor convert one list of the model,
+# and no type may move into a model that way, so each call refuses and writes
+# nothing. `schema conform` holds an entry to the model's own rule: a metric
+# passes only once the model or an earlier entry supplies a dataset.
+steps:
+- argv: ["init", "preset-semantic", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- sh: |
+    cat > metric-first.json <<'JSON'
+    {"entities": [
+      {"type": "metric", "fields": {"title": "Revenue", "expression": "SUM(orders.amount)"}},
+      {"type": "dataset", "fields": {"title": "Orders", "source": "sales.public.orders"}},
+      {"type": "metric", "fields": {"title": "Order count", "expression": "COUNT(orders.id)"}}
+    ]}
+    JSON
+    cat > metric-after.json <<'JSON'
+    {"entities": [{"type": "metric", "fields": {"title": "Revenue", "expression": "SUM(orders.amount)"}}]}
+    JSON
+- argv: ["schema", "conform", "metric-first.json", "--format", "json"]
+- argv: ["add", "dataset", "--id", "orders", "--source", "sales.public.orders", "--format", "json"]
+- argv: ["schema", "conform", "metric-after.json", "--format", "json"]
+- argv: ["layout", "migrate", "metric", "--layout", "file", "--to-format", "md", "--format", "json"]
+- argv: ["layout", "migrate", "dataset", "--path", "model.yaml", "--execute", "--format", "json"]
+- argv: ["check", "--format", "json"]

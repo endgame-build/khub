@@ -41,14 +41,9 @@ func WantJSON(fmt_ string) bool { return fmt_ == "json" || !IsTTY() }
 // Emit prints one JSON document (json format or non-TTY) or runs the human view.
 func Emit(data any, fmt_ string, human func()) error {
 	if WantJSON(fmt_) {
-		doc, err := canon.EncodeCLI(data)
-		if err != nil {
-			return err
-		}
 		// The write error matters: EPIPE must reach Guard so `khub schema | head`
 		// stays a non-error, exactly as _render.py re-raises BrokenPipeError.
-		_, werr := fmt.Fprintln(os.Stdout, doc)
-		return werr
+		return canon.WriteCLI(os.Stdout, data)
 	}
 	human()
 	return nil
@@ -57,11 +52,18 @@ func Emit(data any, fmt_ string, human func()) error {
 // Note prints one advisory line to stderr, in JSON and human modes alike. A
 // command calls it before Emit, so the line reaches the caller even when
 // stdout is piped through `head`.
-func Note(message string) { fmt.Fprintln(os.Stderr, "note: "+message) }
+func Note(message string) { fmt.Fprintln(os.Stderr, notePrefix+message) }
 
 // Warn prints one write warning to stderr, as Note prints a note: in JSON and
 // human modes alike, before Emit.
-func Warn(message string) { fmt.Fprintln(os.Stderr, "warning: "+message) }
+func Warn(message string) { fmt.Fprintln(os.Stderr, warnPrefix+message) }
+
+// The prefixes mark the stderr lines a caller should read, which `khub mcp`
+// passes on with a tool's result.
+const (
+	notePrefix = "note: "
+	warnPrefix = "warning: "
+)
 
 // ExitError carries the process exit code through the command return path.
 type ExitError struct{ Code int }
@@ -89,30 +91,31 @@ func Fail(message, code, fmt_ string) error {
 // pair. Prose mode prints the message alone; the extras are for machines.
 func FailLocated(e *errs.Located, fmt_ string) error {
 	if WantJSON(fmt_) {
-		env := omap.New()
-		inner := omap.New()
-		inner.Set("code", e.Code)
-		inner.Set("message", e.Message)
-		if e.Field != "" {
-			inner.Set("field", e.Field)
-		}
-		if len(e.Expected) > 0 {
-			expected := make([]any, len(e.Expected))
-			for i, v := range e.Expected {
-				expected[i] = v
-			}
-			inner.Set("expected", expected)
-		}
-		if e.Suggestion != "" {
-			inner.Set("suggestion", e.Suggestion)
-		}
-		env.Set("error", inner)
-		doc, _ := canon.EncodeCLI(env)
-		fmt.Println(doc)
+		fmt.Println(errorEnvelope(e))
 	} else {
 		fmt.Fprintln(os.Stderr, e.Message)
 	}
 	return &ExitError{Code: 2}
+}
+
+// errorEnvelope encodes the envelope FailLocated describes.
+func errorEnvelope(e *errs.Located) string {
+	inner := omap.New()
+	inner.Set("code", e.Code)
+	inner.Set("message", e.Message)
+	if e.Field != "" {
+		inner.Set("field", e.Field)
+	}
+	if len(e.Expected) > 0 {
+		inner.Set("expected", strList(e.Expected))
+	}
+	if e.Suggestion != "" {
+		inner.Set("suggestion", e.Suggestion)
+	}
+	env := omap.New()
+	env.Set("error", inner)
+	doc, _ := canon.EncodeCLI(env)
+	return doc
 }
 
 // Guard is the single error boundary: a Located error renders via Fail; an
@@ -130,6 +133,11 @@ func Guard(fmt_ string, fn func() error) error {
 	var exitErr *ExitError
 	if errors.As(err, &exitErr) {
 		return exitErr
+	}
+	var stopped *errs.Interrupted
+	if errors.As(err, &stopped) {
+		_ = FailLocated(stopped.Located, fmt_)
+		return &ExitError{Code: stopped.Exit}
 	}
 	var located *errs.Located
 	if errors.As(err, &located) {

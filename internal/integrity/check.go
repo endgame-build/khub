@@ -755,14 +755,10 @@ func templateFindings(root string, resolved *schema.ResolvedSchema) (strays, mis
 		// one that does not (a collection, or any non-md format) would shield
 		// the file it names from the stray sweep while no verb ever consults
 		// it — the renamed-template hole, seen from the claiming side.
-		if !rt.ReadsTemplate() {
+		stem := rt.ClaimedTemplate()
+		if stem == "" {
 			continue
 		}
-		if rt.TemplateOff {
-			claimed[tname] = true
-			continue
-		}
-		stem := rt.TemplateName()
 		claimed[stem] = true
 		// The resolver's storage matrix guarantees a DECLARED template sits on
 		// a type that actually reads one (per-item/singleton md), so a missing

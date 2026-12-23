@@ -28,7 +28,8 @@ format contract lives.
 binaries; a date or an offset datetime, anything else refuses),
 `KHUB_ACTOR` (the writer `generated.by` records), `TTY_COMPATIBLE`/`FORCE_COLOR`
 (isatty), pinned git identity + `GIT_CONFIG_GLOBAL`, path normalizers
-(`%WS%`/`%HOME%`, symlink-resolving), and `TZ=UTC` (dates are the local civil
+(`%WS%`/`%HOME%`, symlink-resolving), the opt-in `mcp-server-version`
+normalizer (a release would otherwise move every `khub mcp` fixture), and `TZ=UTC` (dates are the local civil
 date, OKF stamps UTC).
 
 `KHUB_ACTOR` is a seam because actor provenance is product behaviour, not test
@@ -125,7 +126,7 @@ a FAIL.
   via `go tool covdata`. The runner builds each child's environment from
   scratch, so the directory rides in through `-bin "env GOCOVERDIR=… khub-cover"`.
   The merged profile is byte-identical across runs, so `internal/cli` is
-  gated per PR against `parity/coverage-floor.txt` (84% from parity alone;
+  gated per PR against `parity/coverage-floor.txt` (87% from parity alone;
   the rest is OS-error and `viz --open` paths that differ by machine — a drop
   means per-type branching crept in). The nightly reports the union with the
   unit tests and both smokes, per package, with `cover.html`.

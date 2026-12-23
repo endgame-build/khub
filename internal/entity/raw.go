@@ -253,20 +253,20 @@ func importSlug(rtype *schema.ResolvedType, meta *omap.Map, stem string) (string
 	}
 	if rtype.Storage.Fmt == "ossie" {
 		// An Ossie item keeps its name as written: other tools name it in SQL.
-		slug, err := chooseSlug(rtype, meta, stem)
+		slug, err := chooseSlug(rtype, meta, stem, errs.Imported)
 		return slug, "", err
 	}
 	base, err := slugBase(stem)
 	if err != nil {
 		// A stem with no usable name mints from the title, as add does.
-		minted, merr := mintSlug(rtype, meta)
+		minted, merr := mintSlug(rtype, meta, errs.Imported)
 		return minted, "", merr
 	}
 	rest, conforms := base, true
 	if rtype.IDPrefix != nil {
 		prefix, ok := rtype.IDPrefix.Resolve(meta)
 		if !ok {
-			_, err := mintFrom(rtype, meta, base) // names the attribute that decides it
+			_, err := mintFrom(rtype, meta, base, errs.Imported) // names the attribute that decides it
 			return "", "", err
 		}
 		rest = strings.TrimPrefix(base, prefix+"-")
@@ -279,7 +279,7 @@ func importSlug(rtype *schema.ResolvedType, meta *omap.Map, stem string) (string
 	if conforms {
 		return base, "", nil
 	}
-	slug, err := mintFrom(rtype, meta, rest)
+	slug, err := mintFrom(rtype, meta, rest, errs.Imported)
 	if err != nil {
 		return "", "", err
 	}
@@ -294,17 +294,11 @@ func withPlanned(idx *index.Index, root string, items []RawEntity, metas []*omap
 		if r.Err != nil {
 			continue
 		}
-		node := index.Node{Type: items[i].Type, Slug: r.Slug}
-		view.Nodes[node] = true
-		view.Order = append(view.Order, node)
-		if view.TypesBySlug[r.Slug] == nil {
-			view.TypesBySlug[r.Slug] = map[string]bool{}
+		path := ""
+		if r.Path != "" {
+			path = relSlash(root, r.Path)
 		}
-		view.TypesBySlug[r.Slug][node.Type] = true
-		view.Meta[node] = metas[i]
-		if rel, err := filepath.Rel(root, r.Path); err == nil && r.Path != "" {
-			view.Paths[node] = filepath.ToSlash(rel)
-		}
+		view.Add(index.Node{Type: items[i].Type, Slug: r.Slug}, metas[i], path)
 	}
 	return view
 }

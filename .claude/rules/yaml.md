@@ -122,7 +122,7 @@ the whole document, merge expanded.
 ## Limits on what a document may cost
 
 `khub import` reads bundles an attacker can write, so loading is bounded.
-Both limits live in `internal/canon/limits.go` and refuse as
+The limits live in `internal/canon/limits.go` and refuse as
 `malformed_entity`, which a scan reports as a malformed file.
 
 - **`MaxAliasNodes` (100,000).** The loader shares an anchored value
@@ -132,8 +132,10 @@ Both limits live in `internal/canon/limits.go` and refuse as
   document past the budget. Flat documents never trip it.
 - **`MaxTextBytes` (4 MiB).** `ReadText`, `ReadTextIn`, `Parse` and
   `LoadCollection` refuse a larger text document.
+- **`MaxJSONDepth` (10,000).** The JSON decoder recurses, and Go cannot recover
+  from a stack overflow, so deeper nesting is refused.
 
-Neither limit moves a fixture or a corpus result. `TestAliasBombIsRefused`
+No limit moves a fixture or a corpus result. `TestAliasBombIsRefused`
 reads `internal/canon/testdata/alias-bomb.yaml`, which sits outside
 `parity/corpus` so yamlgate never loads it.
 

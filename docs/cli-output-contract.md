@@ -23,7 +23,9 @@ Exceptions, each of which the caller opts into or which is a human command:
 | The entity's file bytes, or its row | `get <id> --format raw` |
 | The review prompt | `review --format text`, given explicitly. Without the flag a pipe gets the JSON read; `review --record --format text` on a pipe is still JSON |
 | A text tree | `impact --format tree` |
+| A Markdown prompt | `schema scaffold --format text`, on any stream |
 | Prose | the operator commands `reindex`, `viz`, `backfill` and `wire`, which take no `--format`. A refusal from one of them is still the JSON envelope on a pipe. `serve` runs only on a terminal; on a pipe it prints only the `serve_needs_tty` refusal |
+| JSON-RPC messages | `mcp`, whose stdout is the [MCP protocol](cli.md#mcp-server). Its own refusals are prose on stderr |
 | A shell script | `completion <shell>`, which takes no `--format`. The hidden `__complete` it calls at TAB time prints cobra's line protocol (candidates, then `:<directive>`) |
 | The version number alone | `--version` |
 | Help text | `--help` |
@@ -91,7 +93,7 @@ stderr as a log.
 | Code | Meaning | What the caller does next |
 |---|---|---|
 | `0` | Success. For `validate` and `check`, the gate passed, perhaps with gaps that never fail it. | Continue. |
-| `1` | A gate ran and failed (`validate`, `check`, `reindex --check`, `doctor`). The workspace is wrong, not the call. stdout holds the full report (for `reindex --check`, the diff). `doctor` reports a missing workspace this way too, as a failed `workspace` check with the code `no_workspace`, where every other command refuses it with exit 2. | Fix what the report names, then run the gate again. |
+| `1` | A gate ran and failed (`validate`, `check`, `reindex --check`, `doctor`, `schema conform`). The workspace is wrong, not the call; for `schema conform`, the envelope it judged is. stdout holds the full report (for `reindex --check`, the diff). `doctor` reports a missing workspace this way too, as a failed `workspace` check with the code `no_workspace`, where every other command refuses it with exit 2. | Fix what the report names, then run the gate again. |
 | `2` | Refused: a usage error, a call the schema forbids, a workspace or schema that cannot be read, or an OS error. Nothing was written. | Correct the call or the configuration and retry. In JSON mode, `error.code` says which. |
 
 A broken schema is already exit 2, before any entity is examined. So a CI job
@@ -101,11 +103,15 @@ error, as some tools do: the corrective action is the same (fix the input and
 run again), and `error.code` carries the difference for anyone who needs it.
 A new exit code would need a different action to go with it.
 
-Two codes are refusals that are not clean "nothing was written" cases.
+`khub upgrade` and `khub layout migrate --execute` stopped by a signal put every
+file back, report `interrupted` and exit `130` (SIGINT), `143` (SIGTERM) or
+`129` (SIGHUP), as a process the signal ends would. The call was right: run it again.
+
+Three codes are refusals that are not clean "nothing was written" cases.
 `write_durability_uncertain` means the write or removal happened but could not
 be confirmed durable, so read the file before retrying. `upgrade_recovery_failed`
-means an upgrade's rollback needs a human to inspect the journal the message
-names.
+and `migrate_recovery_failed` mean an upgrade's or a `layout migrate`'s
+rollback needs a human to inspect the journal the message names.
 
 ## Refusals
 
@@ -172,6 +178,7 @@ Which codes carry which keys:
 | `unknown_type` | | the declared types, sorted | nearest type |
 | `unknown_preset` | | the shipped presets, sorted | nearest preset |
 | `bad_target` | | `claude`, `agents`, `both` | nearest target |
+| `migrate_target`, for an unknown `--layout` or `--to-format` | | the values the flag takes, in the message's order | nearest value |
 | `locked_removed` | | every locked element the upgrade removes, `type` or `type.predicate`, in the current schema's declaration order: the `--unlock` values the run takes | |
 | `unknown_saved_query`, when `.khub/queries.yaml` holds any | | the saved query names, in file order | nearest name |
 | `invalid_saved_query`, for a value in one definition | the definition key | | |

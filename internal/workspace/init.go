@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -66,6 +67,10 @@ type InitResult struct {
 	// them IS the override mechanism — so a re-scaffold reports them instead
 	// of silently restoring the preset's copy.
 	Preserved []string
+	// SampleCreated lists the sample files this run copied in, slash paths
+	// relative to the workspace root; nil when the run was not asked for the
+	// sample.
+	SampleCreated []string
 }
 
 // InitOptions carries init_workspace's keyword arguments. PresetSource "" is
@@ -75,6 +80,9 @@ type InitOptions struct {
 	PresetSource string
 	Name         string
 	Force        bool
+	// Sample copies the built-in preset's sample/ entities in after the
+	// scaffold. It excludes PresetSource.
+	Sample bool
 	// Tails runs after a successful scaffold, under the workspace lock, so the
 	// wire and index tails see the tree the scaffold committed and nothing a
 	// concurrent writer slipped in between. The callee must use the Held
@@ -92,7 +100,8 @@ const generatedIgnore = ".khub/generated/"
 // unknown preset, preset mismatch against an existing workspace, non-empty
 // target without Force. On failure
 // the .khub/ it created and the singletons it minted are removed; directories
-// and the .gitignore line may remain (harmless, idempotent on retry).
+// and the .gitignore line may remain (harmless, idempotent on retry), except
+// under Sample, which takes only an empty target and so must leave one.
 func Init(preset, path string, opt InitOptions) (*InitResult, error) {
 	if err := fsio.RefuseSyncedFolder(path); err != nil {
 		return nil, err
@@ -141,6 +150,9 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if opt.Sample && !presets.HasSample(preset) {
+		return nil, errs.NoSample(preset, presets.WithSample())
+	}
 	target := pyPath(filepath.ToSlash(path))
 
 	// Since 0.11.0 a re-init preserves the workspace's schema, so scaffolding a
@@ -155,6 +167,17 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 	empty, err := isEmptyDir(target)
 	if err != nil {
 		return nil, err
+	}
+	// The sample plants check findings, so it never lands beside existing
+	// files, whatever --force says. A fresh `git init` holds none.
+	if opt.Sample && !empty {
+		bare, err := holdsOnlyGit(target)
+		if err != nil {
+			return nil, err
+		}
+		if !bare {
+			return nil, errs.SampleNeedsEmptyTarget(target, preset)
+		}
 	}
 	if !empty && !opt.Force {
 		return nil, errs.TargetNotEmpty(target)
@@ -178,7 +201,11 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 	createdKhub := !pathExists(khubDir)
 	var createdSingletons []singleton
 	var writtenKhub []string
+	var sampled []string
 	wsName, preserved, err := scaffold(target, khubDir, preset, merged, source, opt, &createdSingletons, &writtenKhub)
+	if err == nil && opt.Sample {
+		err = copySample(target, preset, &sampled)
+	}
 	if err != nil {
 		// Best-effort unwind (not full atomicity — dirs/.gitignore may remain):
 		// drop the partial .khub/ we just created, any singleton files this run
@@ -188,7 +215,13 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 		for _, s := range createdSingletons {
 			_ = fsio.Remove(osPath(target), osPath(s.path), false)
 		}
+		for _, rel := range sampled {
+			_ = fsio.Remove(osPath(target), osPath(pyJoin(target, rel)), false)
+		}
 		cleanupInitFiles(osPath(target), osPath(khubDir), writtenKhub, createdKhub)
+		if opt.Sample {
+			emptySampleTarget(target)
+		}
 		return nil, err
 	}
 
@@ -217,7 +250,65 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 		SeededOverCorpus:    seededOverCorpus,
 		SingletonsCreated:   created,
 		Preserved:           preserved,
+		SampleCreated:       sampled,
 	}, nil
+}
+
+// emptySampleTarget takes back the directories and the .gitignore a failed
+// --sample run made. The target was empty, or held a fresh .git alone, so they
+// are this run's. A directory another writer put a file in stays.
+func emptySampleTarget(target string) {
+	root := osPath(target)
+	ignore := osPath(pyJoin(target, ".gitignore"))
+	if b, err := fsio.ReadFile(root, ignore); err == nil && string(b) == generatedIgnore+"\n" {
+		_ = fsio.Remove(root, ignore, false)
+	}
+	var dirs []string
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil || !d.IsDir() || p == root:
+			return nil
+		case d.Name() == ".git":
+			return fs.SkipDir
+		}
+		dirs = append(dirs, p)
+		return nil
+	})
+	for _, d := range slices.Backward(dirs) { // a directory follows its parent
+		_ = fsio.Remove(root, d, false)
+	}
+}
+
+// writeSample writes one sample file. A test makes it fail part way.
+var writeSample = fsio.WriteNewIn
+
+// copySample writes the preset's sample files into target after the scaffold,
+// each presets.SampleDate replaced by the init date, so the sample never starts
+// out stale. Each file written is appended to created, as a slash path relative
+// to target, so the caller can list or unwind it.
+func copySample(target, preset string, created *[]string) error {
+	files, err := presets.SampleFiles(preset)
+	if err != nil {
+		return err
+	}
+	today := clock.Today()
+	*created = []string{}
+	for _, rel := range files {
+		text, err := presets.ReadSample(preset, rel)
+		if err != nil {
+			return err
+		}
+		dest := pyJoin(target, rel)
+		if err := fsio.MkdirAll(osPath(target), osPath(pyParent(dest))); err != nil {
+			return err
+		}
+		text = strings.ReplaceAll(text, presets.SampleDate, today)
+		if err := writeSample(osPath(target), osPath(dest), []byte(text)); err != nil {
+			return err
+		}
+		*created = append(*created, rel)
+	}
+	return nil
 }
 
 // Cleanup never recursively removes .khub: a writer may have created a stable
@@ -330,6 +421,19 @@ func scaffold(
 		return "", nil, err
 	}
 
+	// Resolve the workspace that now exists on disk — written and preserved
+	// layer files alike, over the embedded base — and drive the tree and
+	// singleton passes off the RESOLVED types. The scaffold then matches what
+	// every later command scans by construction rather than by a hand-kept
+	// mirror of the resolver's defaults; and a schema that cannot resolve (a
+	// re-init preserving one generation's ontology beside another's storage)
+	// fails HERE, loudly, instead of minting a green init over a workspace no
+	// command can load.
+	resolved, err := introspect.LoadSchemaAnyVocabulary(osPath(target))
+	if err != nil {
+		return "", nil, err
+	}
+
 	// Flatten the preset's templates (if any) into the workspace-owned copy —
 	// the same editable-copy relationship the three layer files have with the
 	// preset.
@@ -340,7 +444,7 @@ func scaffold(
 		if err := fsio.MkdirAll(osPath(target), osPath(tplDir)); err != nil {
 			return "", nil, err
 		}
-		for _, tpl := range presets.Templates(preset, source) {
+		for _, tpl := range usableTemplates(preset, source, resolved) {
 			base := pyName(tpl)
 			dest := pyJoin(tplDir, base)
 			if pathExists(dest) {
@@ -358,18 +462,6 @@ func scaffold(
 		}
 	}
 
-	// Resolve the workspace that now exists on disk — written and preserved
-	// layer files alike, over the embedded base — and drive the tree and
-	// singleton passes off the RESOLVED types. The scaffold then matches what
-	// every later command scans by construction rather than by a hand-kept
-	// mirror of the resolver's defaults; and a schema that cannot resolve (a
-	// re-init preserving one generation's ontology beside another's storage)
-	// fails HERE, loudly, instead of minting a green init over a workspace no
-	// command can load.
-	resolved, err := introspect.LoadSchemaAnyVocabulary(osPath(target))
-	if err != nil {
-		return "", nil, err
-	}
 	if err := provision(target, resolved, created); err != nil {
 		return "", nil, err
 	}
@@ -546,6 +638,15 @@ func isEmptyDir(target string) (bool, error) {
 		return false, err
 	}
 	return len(entries) == 0, nil
+}
+
+// holdsOnlyGit reports a directory whose one entry is `.git`.
+func holdsOnlyGit(target string) (bool, error) {
+	entries, err := os.ReadDir(osPath(target))
+	if err != nil {
+		return false, fsio.DirInPath(err, osPath(target), osPath(target))
+	}
+	return len(entries) == 1 && entries[0].Name() == ".git", nil
 }
 
 // Entity-capable suffixes (canon.PerItem + .jsonl ahead of collections).
