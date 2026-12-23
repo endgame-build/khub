@@ -365,7 +365,7 @@ func sameFileState(a, b *FileState) bool {
 // replacement before the first byte lands. Each path is compared with its
 // staged original before it is touched, so a concurrent edit aborts the
 // publication; a failure restores what was applied and removes only what it
-// created. SIGINT and SIGTERM count as a failure: they are caught from the
+// created. SIGINT, SIGTERM and SIGHUP count as a failure: they are caught from the
 // first staged byte to the last published one and answered between two files,
 // so the run ends with the tree restored and errs.Interrupted. The caller holds
 // the workspace lock. Recovery that cannot be completed is reported under the

@@ -14,12 +14,13 @@ import (
 // watchSignals starts catching the signals that ask a run to stop. pending
 // answers the one that arrived, or nil, and never blocks; stop gives the
 // signals their usual effect back. A signal the process was started to ignore
-// stays ignored. On Windows os.Interrupt is Ctrl-C and Ctrl-Break, and SIGTERM
-// is the console closing, a logoff or a shutdown. A variable, so a test can
+// stays ignored, as SIGHUP is under nohup. On Windows os.Interrupt is Ctrl-C
+// and Ctrl-Break, SIGTERM is the console closing, a logoff or a shutdown, and
+// SIGHUP never arrives. A variable, so a test can
 // interrupt a publication at each step.
 var watchSignals = func() (pending func() os.Signal, stop func()) {
 	ch := make(chan os.Signal, 1)
-	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
 		if !signal.Ignored(s) {
 			signal.Notify(ch, s)
 		}
@@ -35,11 +36,14 @@ var watchSignals = func() (pending func() os.Signal, stop func()) {
 }
 
 // interrupted is the error a stopped publication reports once everything it
-// had written is put back.
+// had written is put back, with the exit code of a process the signal ends.
 func interrupted(s os.Signal, journal Journal) error {
 	exit := 130
-	if s == syscall.SIGTERM {
+	switch s {
+	case syscall.SIGTERM:
 		exit = 143
+	case syscall.SIGHUP:
+		exit = 129
 	}
 	return &errs.Interrupted{Exit: exit, Located: errs.New("interrupted", fmt.Sprintf(
 		"%s interrupted; the workspace is as it was before it started. Run it again", journal.Noun))}

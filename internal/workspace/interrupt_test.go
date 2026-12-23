@@ -31,7 +31,7 @@ func interruptAt(t *testing.T, n int, s os.Signal) *int {
 // Whenever a signal arrives, from the first staged file to the last published
 // one, the workspace is as it was and no journal is left.
 func TestInterruptedPublicationRestoresEverything(t *testing.T) {
-	signals := map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143}
+	signals := map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143, syscall.SIGHUP: 129}
 	for sig, exit := range signals {
 		for n := 1; ; n++ {
 			root := t.TempDir()

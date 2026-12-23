@@ -9,15 +9,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
 
-// A real SIGTERM or SIGINT part way through a migration ends the process with
-// the code a shell expects, every entity still in one place. Windows cannot
-// send either to one process; the steps are covered in internal/workspace.
+// A real SIGTERM, SIGINT or SIGHUP part way through a migration ends the
+// process with the code a shell expects, every entity still in one place. Under
+// nohup a SIGHUP changes nothing. Windows cannot send one to a single process;
+// the steps are covered in internal/workspace.
 func TestSignalRollsBackAMigration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts processes")
@@ -27,8 +29,18 @@ func TestSignalRollsBackAMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	const n = 250
-	for sig, exit := range map[syscall.Signal]int{syscall.SIGTERM: 143, syscall.SIGINT: 130} {
-		t.Run(sig.String(), func(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		sig  syscall.Signal
+		exit int // 0 when the migration finishes
+		argv []string
+	}{
+		{"SIGTERM", syscall.SIGTERM, 143, nil},
+		{"SIGINT", syscall.SIGINT, 130, nil},
+		{"SIGHUP", syscall.SIGHUP, 129, nil},
+		{"SIGHUP under nohup", syscall.SIGHUP, 0, []string{"nohup"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			ws := filepath.Join(t.TempDir(), "ws")
 			if r := runCLI(t, self, filepath.Dir(ws), false, "init", "build-hub", ws, "--no-wire"); r.code != 0 {
@@ -41,7 +53,8 @@ func TestSignalRollsBackAMigration(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command(self, "layout", "migrate", "repo", "--to-format", "json", "--execute")
+			argv := append(slices.Clone(c.argv), self, "layout", "migrate", "repo", "--to-format", "json", "--execute")
+			cmd := exec.Command(argv[0], argv[1:]...)
 			cmd.Dir, cmd.Env = ws, cliEnv(false)
 			var stdout bytes.Buffer
 			cmd.Stdout = &stdout
@@ -58,13 +71,19 @@ func TestSignalRollsBackAMigration(t *testing.T) {
 					t.Fatal("the migration published nothing in a minute")
 				}
 			}
-			if err := cmd.Process.Signal(sig); err != nil {
+			if err := cmd.Process.Signal(c.sig); err != nil {
 				t.Fatal(err)
 			}
 			err := cmd.Wait()
+			if c.exit == 0 {
+				if json, _ := filepath.Glob(filepath.Join(repos, "*.json")); err != nil || len(json) != n {
+					t.Fatalf("ended with %v and %d json files:\n%s", err, len(json), stdout.String())
+				}
+				return
+			}
 			var ended *exec.ExitError
-			if !errors.As(err, &ended) || ended.ExitCode() != exit || !strings.Contains(stdout.String(), `"code": "interrupted"`) {
-				t.Fatalf("ended with %v, want exit %d:\n%s", err, exit, stdout.String())
+			if !errors.As(err, &ended) || ended.ExitCode() != c.exit || !strings.Contains(stdout.String(), `"code": "interrupted"`) {
+				t.Fatalf("ended with %v, want exit %d:\n%s", err, c.exit, stdout.String())
 			}
 			md, _ := filepath.Glob(filepath.Join(repos, "*.md"))
 			json, _ := filepath.Glob(filepath.Join(repos, "*.json"))
