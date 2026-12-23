@@ -14,6 +14,11 @@ const MaxTextBytes = 4 << 20
 // render without end.
 const MaxAliasNodes = 100_000
 
+// MaxJSONDepth caps how deep a JSON document may nest, as encoding/json does. The
+// decoder recurses, and a few megabytes of brackets would overflow the stack,
+// which ends the process.
+const MaxJSONDepth = 10_000
+
 // checkSize refuses text past MaxTextBytes as a malformed document.
 func checkSize(text string) error {
 	if len(text) > MaxTextBytes {

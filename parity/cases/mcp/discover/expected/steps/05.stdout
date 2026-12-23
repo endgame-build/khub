@@ -1,0 +1,7 @@
+Usage: khub mcp [OPTIONS]
+
+Serve the read commands as MCP tools on stdio, for a host with no shell: khub -C <path> mcp.
+
+Options:
+  --help  Show this message and exit.
+

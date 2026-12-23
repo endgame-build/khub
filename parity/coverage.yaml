@@ -215,6 +215,9 @@ commands:
   params:
   - '--port'
   - '--aspect'
+# mcp takes no options. The mcp family drives it with JSON-RPC on stdin.
+- name: 'mcp'
+  params: []
 - name: 'backfill'
   params:
   - '--type'
@@ -291,6 +294,7 @@ error_codes:
 - import_type_map_invalid
 - inbound_edge_refusal
 - internal_path_error
+- invalid_argument
 - invalid_envelope
 - invalid_query_name
 - invalid_reply
@@ -305,6 +309,7 @@ error_codes:
 - lookup_error
 - malformed_entity
 - malformed_projection
+- mcp_needs_pipe
 - status_draft_conflict
 # missing_base: unreachable through the CLI since the ontology/policy/storage
 # split — LoadSchema always supplies the embedded base as the layered fallback,
@@ -339,6 +344,7 @@ error_codes:
 - template_invalid
 - template_required
 - type_field_forbidden
+- unknown_argument
 - unknown_predicate
 - unknown_preset
 - unknown_relation_target
@@ -356,4 +362,5 @@ modes:
 unreachable:  # documented, not fixture-coverable
 - fts_unavailable    # build-dependent: fires only when the sqlite build lacks FTS5
 - 'viz --open'       # opens a real browser; side effect excluded from fixtures
+- mcp_needs_pipe     # fires only with a terminal on stdin, and the refusal is prose with no code (TestMcpAtATerminal)
 - upgrade_conversion_mismatch  # an invariant: fires only if translating an ontology to Ossie changed its schema
