@@ -440,18 +440,43 @@ func flowList(src, key string) bool {
 }
 
 // flowItem reports whether a list item is written as a flow mapping,
-// `- {key: value, …}`.
+// `- {key: value, …}`. It reads each flow item of src back and compares it
+// with item, so a block item beside a flow one is told apart. A flow item that
+// does not read alone, such as one holding an alias, counts when it holds item's
+// first key and value.
 func flowItem(src string, item *omap.Map) bool {
 	if item.Len() == 0 {
 		return true // `{}`, the one way to write an empty mapping
 	}
-	first := item.Keys()[0] + ":"
-	for _, l := range strings.Split(src, "\n") {
-		if t := strings.TrimLeft(l, " "); strings.HasPrefix(t, "- {") && strings.Contains(t, first) {
+	first := fmt.Sprintf("%s: %v", item.Keys()[0], item.Value(item.Keys()[0]))
+	lines := strings.Split(src, "\n")
+	for i, l := range lines {
+		if !strings.HasPrefix(strings.TrimLeft(l, " "), "- {") {
+			continue
+		}
+		got, ok := firstItem(lines[i:])
+		if ok && canon.EqualValues(got, item) || !ok && strings.Contains(l, first) {
 			return true
 		}
 	}
 	return false
+}
+
+// firstItem reads the flow item lines open with, taking further lines until
+// the item closes. ok is false when it never reads alone.
+func firstItem(lines []string) (*omap.Map, bool) {
+	for n := 1; n <= min(len(lines), 50); n++ {
+		v, err := canon.LoadDoc(strings.Join(lines[:n], "\n") + "\n")
+		if err != nil {
+			continue
+		}
+		if list, _ := v.([]any); len(list) == 1 {
+			if m, isMap := list[0].(*omap.Map); isMap {
+				return m, true
+			}
+		}
+	}
+	return nil, false
 }
 
 // deepCopy copies a loaded value so a change to the copy leaves the source.
