@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":1,"result":{"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"khub","version":"0.38.0"}},"content":[{"type":"text","text":"Invalid value for '--days': -1 is not in the range x\u003e=0."}],"isError":true,"resultType":"complete"}}

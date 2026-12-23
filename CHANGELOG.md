@@ -6,6 +6,16 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ### Added
 
+- **`khub mcp`, a read-only MCP server over stdin and stdout.** It is for a host
+  that has no shell, such as the Claude Desktop chat. 20 read commands are
+  tools (`khub_query`, `khub_get`, `khub_check` and 17 more), generated from the
+  command tree and the workspace's schema. A call runs khub and returns the
+  command's JSON. No tool writes, and the server opens no socket. At most 8 calls
+  run at once, and an answer over 1 MiB is refused. It speaks MCP 2026-07-28 and
+  the `initialize` versions back to 2024-11-05, without batches. See
+  [MCP server](docs/cli.md#mcp-server).
+- Error codes `mcp_needs_pipe`, `unknown_argument`, `invalid_argument` and
+  `answer_too_large`, all from `khub mcp`.
 - **Extraction scaffold and conformance.** `khub schema scaffold [--type <t>]`
   emits the resolved schema as the contract an extractor outside khub fills in
   — every type's fields with kind, enum, pattern and required flag, the rule
@@ -39,6 +49,17 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   be new or empty (`sample_needs_empty_target`, even with `--force`), and a
   preset without a sample refuses with `no_sample`. `khub init --help` names
   the presets that have one.
+
+### Changed
+
+- A command prints its JSON as it encodes it, so `khub get` with many mentions of
+  one large entity holds that entity in memory once. The bytes are the same.
+
+### Fixed
+
+- A very deeply nested `.json` file no longer crashes the commands that read the
+  workspace. khub reads up to 10,000 levels and reports a deeper file as
+  malformed.
 
 ## [0.38.1] — 2026-12-22
 

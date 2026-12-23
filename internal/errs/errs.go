@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Located is core.errors.LocatedError: a schema error that names where it
@@ -859,6 +860,64 @@ func ServeNeedsTTY() *Located {
 	}
 }
 
+// McpNeedsPipe refuses `khub mcp` with a terminal on stdin. The server reads protocol
+// messages from stdin until it ends, so at a prompt it would only hang.
+func McpNeedsPipe() *Located {
+	return &Located{
+		Code: "mcp_needs_pipe",
+		Message: "khub mcp speaks JSON-RPC over a pipe and an MCP host starts it; " +
+			"stdin is a terminal. Add `khub -C <path> mcp` to the host's configuration",
+	}
+}
+
+// UnknownArgument is `unknown_argument`: an MCP call named an argument its tool
+// does not take. accepted is the tool's arguments in the order it lists them.
+func UnknownArgument(tool, name string, accepted []string) *Located {
+	name = shown(name)
+	message := fmt.Sprintf("%s takes no argument '%s'; it takes %s", tool, name, strings.Join(accepted, ", "))
+	if len(accepted) == 0 {
+		message = fmt.Sprintf("%s takes no arguments, and got '%s'", tool, name)
+	}
+	return &Located{
+		Code: "unknown_argument", Message: message,
+		Target: name, Field: name, Expected: accepted, Suggestion: Nearest(name, accepted),
+	}
+}
+
+// InvalidArgument is `invalid_argument`: an MCP argument that is missing or has
+// a shape no command line can spell. problem completes "Argument 'x' of <tool>".
+func InvalidArgument(tool, name, problem string) *Located {
+	name, problem = shown(name), shown(problem)
+	return &Located{
+		Code:    "invalid_argument",
+		Message: fmt.Sprintf("Argument '%s' of %s %s", name, tool, problem),
+		Target:  name, Field: name,
+	}
+}
+
+// shown is as much of a caller's text as a refusal repeats.
+func shown(text string) string {
+	const most = 200
+	if r := []rune(text); len(r) > most {
+		return string(r[:most]) + "..."
+	}
+	return text
+}
+
+// AnswerTooLarge is `answer_too_large`: an MCP call whose answer passes the
+// server's limit. narrows are the arguments that make its answer smaller, and
+// widens the ones the call gave that make it larger.
+func AnswerTooLarge(tool string, limit int, narrows, widens []string) *Located {
+	message := fmt.Sprintf("The answer of %s is larger than %d bytes", tool, limit)
+	if len(narrows) > 0 {
+		message += "; narrow the call with " + strings.Join(narrows, ", ")
+	}
+	if len(widens) > 0 {
+		message += "; leave out " + strings.Join(widens, ", ")
+	}
+	return &Located{Code: "answer_too_large", Message: message, Target: tool}
+}
+
 // PathFieldMissing is `path_field_missing`: a templated type cannot place a
 // new entity until the fields its path names are given. The message names the
 // flags that supply them.
@@ -1157,7 +1216,7 @@ func NearestAll(want string, candidates []string) []int {
 		if c == want {
 			continue
 		}
-		d := typoDistance(folded, strings.ToLower(c))
+		d := typoDistance(folded, strings.ToLower(c), limit)
 		switch {
 		case d > limit:
 		case best == nil || d < bestDist:
@@ -1191,31 +1250,42 @@ func EditDistance(a, b string) int {
 	return prev[len(br)]
 }
 
-// typoDistance is the optimal-string-alignment distance over runes: Levenshtein
-// plus one edit for swapping two adjacent characters, the commonest typo.
-func typoDistance(a, b string) int {
-	ar, br := []rune(a), []rune(b)
-	d := make([][]int, len(ar)+1)
-	for i := range d {
-		d[i] = make([]int, len(br)+1)
-		d[i][0] = i
+// typoDistance is the optimal string alignment distance (Levenshtein, with a swap
+// of two neighbours as one edit) up to limit, and limit+1 for anything past it. It
+// fills only the cells within limit of the diagonal, so its cost grows with the
+// length of the names and not with its square.
+func typoDistance(a, b string, limit int) int {
+	far := limit + 1
+	if gap := utf8.RuneCountInString(a) - utf8.RuneCountInString(b); gap > limit || -gap > limit {
+		return far
 	}
-	for j := range d[0] {
-		d[0][j] = j
+	ar, br := []rune(a), []rune(b)
+	before, prev, cur := make([]int, len(br)+1), make([]int, len(br)+1), make([]int, len(br)+1)
+	for j := range prev {
+		prev[j] = min(j, far)
 	}
 	for i := 1; i <= len(ar); i++ {
-		for j := 1; j <= len(br); j++ {
+		lo, hi := max(1, i-limit), min(len(br), i+limit)
+		cur[lo-1] = far
+		if lo == 1 {
+			cur[0] = min(i, far)
+		}
+		for j := lo; j <= hi; j++ {
 			cost := 1
 			if ar[i-1] == br[j-1] {
 				cost = 0
 			}
-			d[i][j] = min(min(d[i-1][j]+1, d[i][j-1]+1), d[i-1][j-1]+cost)
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost, far)
 			if i > 1 && j > 1 && ar[i-1] == br[j-2] && ar[i-2] == br[j-1] {
-				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+				cur[j] = min(cur[j], before[j-2]+1)
 			}
 		}
+		if hi < len(br) {
+			cur[hi+1] = far // the next row reads one cell further
+		}
+		before, prev, cur = prev, cur, before
 	}
-	return d[len(ar)][len(br)]
+	return prev[len(br)]
 }
 
 // --- lens review (`khub review --record`) ---------------------------------------
