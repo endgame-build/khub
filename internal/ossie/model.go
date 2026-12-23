@@ -79,7 +79,7 @@ func CheckModel(doc *omap.Map) error {
 			if err != nil {
 				return fmt.Errorf("%s[%d]: %s", list, i, err.Error())
 			}
-			folded := strings.ToLower(name)
+			folded := foldName(name)
 			if prior, dup := seen[folded]; dup {
 				return fmt.Errorf("%s holds '%s' and '%s', one name to Ossie, which compares names without case", list, prior, name)
 			}
@@ -550,4 +550,16 @@ func nonEmptyList(v any) bool {
 func heldNull(prior *omap.Map, k string) bool {
 	v, ok := prior.Get(k)
 	return ok && v == nil
+}
+
+// foldName is one key for every spelling strings.EqualFold takes as one name,
+// the comparison import and lookup make: the least rune each rune folds to.
+func foldName(name string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			least = min(least, f)
+		}
+		return least
+	}, name)
 }

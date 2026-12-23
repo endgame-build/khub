@@ -55,3 +55,26 @@ items:
 		}
 	}
 }
+
+func TestFlowListReadsTheListsOwnStyle(t *testing.T) {
+	const src = `a:
+  items: [{name: x}, {name: y}]
+b:
+  items:
+    - name: x
+    - name: z
+c:
+  items: [{name: p},
+    {name: q}]
+`
+	doc, _, err := canon.LoadDocMap(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]bool{"a": true, "b": false, "c": true} {
+		list := doc.Value(k).(*omap.Map).Value("items").([]any)
+		if got := flowList(src, "items", list); got != want {
+			t.Errorf("%s.items: flow = %v, want %v", k, got, want)
+		}
+	}
+}

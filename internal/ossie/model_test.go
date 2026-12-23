@@ -184,6 +184,7 @@ func TestCheckModelRefuses(t *testing.T) {
 		"no name":   {"version: 0.3.0.dev0\nname: m\ndatasets:\n- source: s\n", "no name"},
 		"slash":     {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a/b\n", "'/'"},
 		"case":      {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: Orders\n- name: orders\n", "without case"},
+		"sigma":     {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: σ\n- name: ς\n", "without case"},
 		"two khub":  {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a\n  nonportable_extensions:\n  - {vendor_name: KHUB, data: {}}\n  - {vendor_name: KHUB, data: {}}\n", "two KHUB"},
 		"collision": {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a\n  nonportable_extensions:\n  - {vendor_name: KHUB, data: {source: x}}\n", "'source'"},
 		"body":      {"version: 0.3.0.dev0\nname: m\ndatasets:\n- name: a\nmetrics:\n- name: b\n  nonportable_extensions:\n  - {vendor_name: KHUB, data: {body: 42}}\n", "metrics 'b': its 'body' is not text"},

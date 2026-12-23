@@ -418,7 +418,7 @@ func itemLists(src string, v any, path []step) [][]step {
 				maps = false
 			}
 		}
-		if maps && len(path) > 0 && !path[len(path)-1].item && !flowList(src, path[len(path)-1].key) {
+		if maps && len(path) > 0 && !path[len(path)-1].item && !flowList(src, path[len(path)-1].key, x) {
 			out = append(out, path)
 		}
 		for i, it := range x {
@@ -428,15 +428,38 @@ func itemLists(src string, v any, path []step) [][]step {
 	return out
 }
 
-// flowList reports whether the list under key is written in flow style.
-func flowList(src, key string) bool {
-	for _, l := range strings.Split(src, "\n") {
+// flowList reports whether list, the value of key, is written in flow style.
+// It reads each flow list under that key back and compares it with list, so a
+// block list under the same key elsewhere is told apart. One that does not read
+// alone counts for every list of the key.
+func flowList(src, key string, list []any) bool {
+	lines := strings.Split(src, "\n")
+	for i, l := range lines {
 		t := strings.TrimLeft(l, " -")
-		if strings.HasPrefix(t, key+":") && strings.Contains(t[len(key)+1:], "[") {
+		if !strings.HasPrefix(t, key+":") || !strings.Contains(t[len(key)+1:], "[") {
+			continue
+		}
+		got, ok := firstPair(append([]string{t}, lines[i+1:]...), key)
+		if !ok || canon.EqualValues(got, list) {
 			return true
 		}
 	}
 	return false
+}
+
+// firstPair reads the value of the pair lines open with, taking further lines
+// until it closes. ok is false when it never reads alone.
+func firstPair(lines []string, key string) (any, bool) {
+	for n := 1; n <= min(len(lines), 50); n++ {
+		v, err := canon.LoadDoc(strings.Join(lines[:n], "\n") + "\n")
+		if err != nil {
+			continue
+		}
+		if m, isMap := v.(*omap.Map); isMap && m.Len() == 1 {
+			return m.Get(key)
+		}
+	}
+	return nil, false
 }
 
 // flowItem reports whether a list item is written as a flow mapping,
