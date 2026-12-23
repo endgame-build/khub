@@ -307,10 +307,10 @@ func aiContext(rec, prior *omap.Map) (any, bool, error) {
 	ai, hasAI := rec.Get("ai_context")
 	aliases, hasAliases := rec.Get("aliases")
 	if !hasAliases || aliases == nil {
-		if !hasAI {
+		if ai == nil && !heldNull(prior, "ai_context") {
 			return nil, false, nil
 		}
-		return ai, true, nil
+		return ai, hasAI, nil
 	}
 	if _, isText := ai.(string); isText {
 		return nil, false, errAliasesOnText

@@ -81,6 +81,11 @@ func TestQualifiedNames(t *testing.T) {
 		{"COUNT(*)", nil},
 		{item("dialects", "not a list"), nil},
 		{"unterminated 'quote orders.x", nil},
+		{"SUM(orders.amount) -- customers.id", []string{"orders"}},
+		{"-- it's customers.id\nSUM(orders.amount)", []string{"orders"}},
+		{"/* it's customers.id */ SUM(orders.amount) /* refunds.x", []string{"orders"}},
+		{"orders.amount - refunds.total / customers.n", []string{"orders", "refunds", "customers"}},
+		{"'-- not a comment' || orders.x", []string{"orders"}},
 	} {
 		var got []string
 		for _, n := range QualifiedNames(c.expr) {

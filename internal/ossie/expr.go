@@ -202,8 +202,9 @@ func QualifiedNames(expr any) []Name {
 // on anything else, which sends the expression to Unevaluated.
 func lex(s string) ([]token, bool) { return lexAll(s, false) }
 
-// lexAll is lex, or with tolerant set, lex that skips every other byte and
-// stops at an unterminated quote, for reading names out of any expression.
+// lexAll is lex, or with tolerant set, lex that skips SQL comments and every
+// other byte and stops at an unterminated quote, for reading names out of any
+// expression.
 func lexAll(s string, tolerant bool) ([]token, bool) {
 	var out []token
 	for i := 0; i < len(s); {
@@ -211,6 +212,10 @@ func lexAll(s string, tolerant bool) ([]token, bool) {
 		switch {
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
 			i++
+		case tolerant && strings.HasPrefix(s[i:], "--"):
+			i = after(s, i+2, "\n")
+		case tolerant && strings.HasPrefix(s[i:], "/*"):
+			i = after(s, i+2, "*/")
 		case c == '(' || c == ')' || c == ',' || c == '.':
 			out = append(out, token{tPunct, string(c)})
 			i++
@@ -239,6 +244,14 @@ func lexAll(s string, tolerant bool) ([]token, bool) {
 		}
 	}
 	return out, true
+}
+
+// after is the index past the first end at or after s[i], or the end of s.
+func after(s string, i int, end string) int {
+	if n := strings.Index(s[i:], end); n >= 0 {
+		return i + n + len(end)
+	}
+	return len(s)
 }
 
 // quoted reads a quoted run opening at s[i]. A doubled quote is one quote.

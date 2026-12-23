@@ -553,23 +553,30 @@ func oneLineInserted(src, got, line string) string {
 	return ""
 }
 
-// oneLineChanged reports whether exactly one line changed, now holding value.
-func oneLineChanged(src, got, value string) string {
+// oneValueReplaced reports whether got is src with one pair's lines replaced
+// by a single line holding value. A pair whose value ran over several lines
+// loses the rest of them, each indented deeper than its key.
+func oneValueReplaced(src, got, value string) string {
 	o, e := strings.Split(src, "\n"), strings.Split(got, "\n")
-	if len(o) != len(e) {
+	cut := len(o) - len(e)
+	if cut < 0 {
 		return fmt.Sprintf("line count %d -> %d", len(o), len(e))
 	}
-	changed := -1
-	for i := range o {
-		if o[i] != e[i] {
-			if changed >= 0 {
-				return fmt.Sprintf("lines %d and %d both changed", changed+1, i+1)
-			}
-			changed = i
-		}
+	p := 0
+	for p < len(e) && o[p] == e[p] {
+		p++
 	}
-	if changed < 0 || !strings.Contains(e[changed], value) {
+	if p == len(e) || !strings.Contains(e[p], value) {
 		return "the edited line does not hold the new value"
+	}
+	if !slices.Equal(o[p+1+cut:], e[p+1:]) {
+		return fmt.Sprintf("more than one pair changed from line %d", p+1)
+	}
+	key := len(o[p]) - len(strings.TrimLeft(o[p], " -"))
+	for n, l := range o[p+1 : p+1+cut] {
+		if rest := strings.TrimLeft(l, " "); strings.TrimSpace(rest) != "" && len(l)-len(rest) <= key {
+			return fmt.Sprintf("line %d went with the edited pair: %q", p+2+n, l)
+		}
 	}
 	return ""
 }
@@ -610,7 +617,7 @@ func itemEditGate(src string) (string, string, int) {
 						w := deepCopy(have).(*omap.Map)
 						setAt(w, kp, "edited_value")
 						return w
-					}, func(got string) string { return oneLineChanged(src, got, "edited_value") }})
+					}, func(got string) string { return oneValueReplaced(src, got, "edited_value") }})
 				}
 				for _, c := range checks {
 					got, done, err := spliced(src, c.want())

@@ -148,6 +148,26 @@ func TestUnprojectAJoin(t *testing.T) {
 	}
 }
 
+func TestUnprojectDropsAClearedContext(t *testing.T) {
+	for _, c := range []struct {
+		prior any
+		held  bool
+	}{
+		{"Every order.", false},
+		{item("instructions", "hi"), false},
+		{nil, true}, // a null the file already holds stays as written
+	} {
+		prior := item("name", "orders", "source", "s", "ai_context", c.prior)
+		out, err := Unproject(Datasets, "orders", item("source", "s", "ai_context", nil), prior)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has(out, "ai_context") != c.held {
+			t.Errorf("ai_context %v cleared: keys = %v", c.prior, out.Keys())
+		}
+	}
+}
+
 func TestUnprojectRefusesAliasesOnTextContext(t *testing.T) {
 	rec := omap.New()
 	rec.Set("ai_context", "Every order.")

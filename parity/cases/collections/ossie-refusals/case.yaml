@@ -15,7 +15,7 @@ steps:
 - argv: ["add", "dataset", "--id", "Orders", "--source", "sales.public.orders_v2", "--format", "json"]
 - argv: ["edit", "orders", "--ai_context", "", "--format", "json"]
 - argv: ["remove", "orders", "--force", "--format", "json"]
-- sh: cat semantic.yaml
+- argv: ["get", "orders", "--format", "json"]
 - sh: |
     cat > semantic.yaml <<'MODEL'
     version: 0.3.0.dev0
