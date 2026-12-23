@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -26,7 +27,9 @@ const asCLI = "KHUB_TEST_RUN_AS_CLI"
 // must merge with this one, keeping the asCLI branch first.
 func TestMain(m *testing.M) {
 	if os.Getenv(asCLI) == "1" {
-		os.Exit(Execute(os.Args[1:]))
+		// os.Exit runs the coverage hooks, which add a warning to stderr when
+		// the suite measures coverage. The tests would read it as khub's.
+		syscall.Exit(Execute(os.Args[1:]))
 	}
 	os.Exit(m.Run())
 }
