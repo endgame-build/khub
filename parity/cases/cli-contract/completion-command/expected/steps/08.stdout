@@ -30,5 +30,6 @@ mcp	Serve the read commands as MCP tools on stdio, for a host with no shell: khu
 backfill	Backfill missing dates and frontmatter: khub backfill [--type T] [--infer-type] [--dry-run].
 wire	Wire the workspace into agent context files (CLAUDE.md gets ``@`` imports of the schema layer files; AGENTS.md gets a schema pointer). Bare ``wire`` updates whichever already exist.
 schema	Introspect the active schema.
+layout	Show where each type's entities land: khub layout [migrate].
 completion	Print a shell completion script: khub completion bash|zsh|fish|powershell.
 :4

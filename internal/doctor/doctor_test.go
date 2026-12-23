@@ -347,3 +347,36 @@ func TestUnreadableDirectoryFailsRead(t *testing.T) {
 		t.Fatal("doctor passed over a workspace check cannot read")
 	}
 }
+
+// A journal with a manifest is a publication that stopped part way: doctor
+// names each one and how to settle it. One without a manifest published
+// nothing.
+func TestLeftoverJournals(t *testing.T) {
+	ws := newWorkspace(t)
+	generated := filepath.Join(ws, ".khub", "generated")
+	for _, dir := range []string{"migrate-a", "upgrade-b", "migrate-staged"} {
+		if err := os.MkdirAll(filepath.Join(generated, dir), 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := find(t, doctor.Run(ws, nil), "journal"); c.Status != doctor.OK {
+		t.Fatalf("journal = %+v", c)
+	}
+	for _, dir := range []string{"migrate-a", "upgrade-b"} {
+		if err := os.WriteFile(filepath.Join(generated, dir, "manifest.yaml"), []byte("files: []\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := doctor.Run(ws, nil)
+	var got []string
+	for _, c := range r.Checks {
+		if c.Name == "journal" {
+			got = append(got, c.Status+" "+c.Code+" "+c.Message)
+		}
+	}
+	if len(got) != 2 || r.Passed() ||
+		!strings.Contains(got[0], "fail journal_present Migration stopped") || !strings.Contains(got[0], ".khub/generated/migrate-a") ||
+		!strings.Contains(got[1], "Upgrade stopped") || !strings.Contains(got[1], "remove the directory") {
+		t.Fatalf("journal rows: %q", got)
+	}
+}

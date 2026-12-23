@@ -48,6 +48,7 @@ Commands:
   wire  Wire the workspace into agent context files (CLAUDE.md gets ``@`` imports of the
 schema layer files; AGENTS.md gets a schema pointer). Bare ``wire`` updates whichever already exist.
   schema  Introspect the active schema.
+  layout  Show where each type's entities land: khub layout [migrate].
   completion  Print a shell completion script: khub completion bash|zsh|fish|powershell.
 
 ```
@@ -86,7 +87,7 @@ Usage: khub upgrade [OPTIONS]
 
 Refresh an existing workspace: the shipped schema and templates, new scaffolds, the wire block.
 
-Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
+Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; keeps each type where this workspace stores it and names the ones the preset stores elsewhere; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
 
 Options:
   --dry-run  Preview core and tail outcomes without changing the workspace.
@@ -778,6 +779,46 @@ Arguments:
 
 Options:
   --format <str>  text (Rich on a TTY) or json. [default: text]
+  --help  Show this message and exit.
+
+```
+
+## khub layout
+
+```console
+$ khub layout --help
+Usage: khub layout [OPTIONS] COMMAND [ARGS]...
+
+Show where each type's entities land: khub layout [migrate].
+
+Options:
+  --format <str>  text (Rich table on a TTY) or json. [default: text]
+  --help  Show this message and exit.
+
+Commands:
+  migrate  Move a type's entities to another layout, format or path: khub layout migrate repo --layout collection --to-format jsonl.
+
+```
+
+## khub layout migrate
+
+```console
+$ khub layout migrate --help
+Usage: khub layout migrate [OPTIONS] {type}
+
+Move a type's entities to another layout, format or path: khub layout migrate repo --layout collection --to-format jsonl.
+
+A dry run by default: the plan is printed and nothing is written. --execute performs it under the workspace lock, journaled like ``khub upgrade``, then regenerates index.md. Every file in an entity's folder moves with it. The plan refuses a destination that exists, a file in the type's storage that has no entity folder to move with, and a move the schema would not resolve. A move out of md removes the type's body template and keeps an edited one as .bak.
+
+Arguments:
+  type <str>  Type name. [required]
+
+Options:
+  --layout <str>  Destination layout: file, folder or collection (default: unchanged).
+  --to-format <str>  Destination storage format: md, json, yaml, or jsonl for a collection (default: unchanged).
+  --path <str>  Destination directory or collection file (default: the current path, with the extension a collection needs).
+  --execute  Perform the migration (default: dry run).
+  --format <str>  text (default) or json (emits the plan and what ran). [default: text]
   --help  Show this message and exit.
 
 ```

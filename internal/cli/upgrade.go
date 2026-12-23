@@ -129,6 +129,14 @@ func registerUpgrade(root *cobra.Command) {
 						for _, d := range result.Dropped {
 							fmt.Printf("dropped %s %s.%s from your workspace: %s\n", d.File, d.Type, d.Key, d.Reason)
 						}
+						for _, l := range result.LocationsKept {
+							fmt.Printf("%s stays at %s; the preset ships %s\n", l.Type, locationText(l.Kept), locationText(l.Shipped))
+							if follow := followCommand(l); follow != "" {
+								fmt.Println("  to follow the preset: " + follow)
+							} else {
+								fmt.Printf("  to follow the preset, move the files and edit storage.%s by hand\n", l.Type)
+							}
+						}
 						if len(result.SingletonsCreated) > 0 {
 							fmt.Println("created singletons: " + strings.Join(result.SingletonsCreated, ", "))
 						}
@@ -178,6 +186,7 @@ func registerUpgrade(root *cobra.Command) {
 	cmd.Args = clickArity(0)
 	cmd.Long = cmd.Short + "\n\nReplaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from " +
 		"the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; " +
+		"keeps each type where this workspace stores it and names the ones the preset stores elsewhere; " +
 		"converts an ontology written in khub's own vocabulary to an Ossie ontology; " +
 		"migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; " +
 		"preflights the candidate schema and scaffolds before publishing, then re-wires the agent " +
@@ -280,7 +289,40 @@ func upgradePayload(
 		reread = append(reread, changeRecord(e))
 	}
 	payload.Set("reread", reread)
+	locations := make([]any, 0, len(result.LocationsKept))
+	for _, l := range result.LocationsKept {
+		record := omap.New()
+		record.Set("type", l.Type)
+		record.Set("kept", storageRecord(l.Kept))
+		record.Set("shipped", storageRecord(l.Shipped))
+		record.Set("command", nullable(followCommand(l)))
+		locations = append(locations, record)
+	}
+	payload.Set("locations_kept", locations)
 	return payload
+}
+
+// locationText is a location as the text report prints it, the way `khub
+// layout migrate` prints its own.
+func locationText(l workspace.Location) string {
+	return fmt.Sprintf("%s (%s/%s)", l.Path, l.Layout, l.Format)
+}
+
+// followCommand is the call that moves a kept type to the shipped location, as
+// a line to paste, or "" where the migration cannot. It is a dry run: the plan
+// comes first.
+func followCommand(l workspace.KeptLocation) string {
+	flags := workspace.MigrateFlags(l.Kept, l.Shipped)
+	if flags == nil {
+		return ""
+	}
+	words := append([]string{"khub", "layout", "migrate", l.Type}, flags...)
+	for i, w := range words {
+		if !strings.HasPrefix(w, "--") {
+			words[i] = shellQuote(w)
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // changeRecord is one entity's `id`, `path` and `changes`.

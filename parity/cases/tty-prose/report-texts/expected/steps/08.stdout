@@ -1,0 +1,134 @@
+# khub extraction contract: build-hub@0.7.0
+
+Extract every record the source supports into the envelope below.
+
+- Return one JSON document in the envelope shape and nothing else.
+- Use only the types listed, spelled exactly; put each extracted record in entities with its type.
+- Fill a field only when the source states it. Leave a field out rather than guess: never invent a value, never write an empty string.
+- An enum field takes exactly one of its listed values; a pattern field must match its pattern; each item of a list keeps the rule its row gives for items; a many relation takes a list, a single one takes one target.
+- A list item holds no comma: khub splits a list on commas.
+- Spell a field as its row does. khub stores an unlisted key as text and reports it as undeclared.
+- khub mints an entry's id from its name, else its title. Give every entry one of the two, even when its row is not required; only a singleton needs neither.
+- A relation target is the id or an alias of an entity the workspace already holds, from the ids given to you with this contract, or of an earlier entry in entities. Write it as type/slug when two entities share the slug. khub resolves it exactly and reports what it cannot, never linking by resemblance; never invent an id or guess one from a name.
+- Never set the fields listed as supplied: khub writes them, and the add that captures a record sets its status and author.
+- Quote the passage a record came from in source. Give confidence from 0 to 1 when a value is uncertain.
+- A type that lists body sections takes its prose as Markdown under those ## headings, in that order.
+
+Supplied by khub, never filled: type, created, updated, generated, status, author.
+
+## Envelope
+
+```json
+{"entities": [{"type": "<type>", "fields": {"<field>": "<value>"}, "relations": {"<predicate>": ["<target>"]}, "body": "<markdown>", "source": "<the passage this came from>", "confidence": 1.0}]}
+```
+
+## adr
+
+When: a choice is made, rejected, or revisited between real alternatives — product or technical, including "we considered X and are not doing it". Capture the reasoning while it is still known
+
+Id: minted by khub as `ad-YYYY-MM-DD-slug` from the name, else the title; never set it.
+
+| field | kind | required | allowed |
+|---|---|---|---|
+| title | text | ✓ |  |
+| description | text |  |  |
+| resource | text |  |  |
+| tags | list |  |  |
+| aliases | list |  |  |
+| stale_after | datetime |  | matches `\d{4}-\d{2}-\d{2}([Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]\|[+-]\d{2}:\d{2}))?` |
+| decision | text | ✓ | one of proposed, accepted, rejected |
+
+| relation | to | many | required |
+|---|---|---|---|
+| related | any | ✓ |  |
+| references | any | ✓ |  |
+| depends_on | any | ✓ |  |
+| supersedes | adr |  |  |
+| affects | any | ✓ |  |
+
+Body sections (template adr), in order:
+
+- ## Context: the forces; the constraint requirements (req- slugs) that bind this [at least 25 words]
+- ## Alternatives (optional): what else was on the table, and what each would have cost — including doing nothing
+- ## Decision: one paragraph, active voice [at least 15 words; must not say /\b(tbd|to be decided|we should consider|still deciding)\b/]
+- ## Consequences: what gets easier, what gets harder; what this forecloses [at least 20 words]
+- ## Prevents (optional): the divergence this stops — what someone would otherwise reasonably have done
+
+## prd
+
+When: someone states what the product is for, who it serves, or what is deliberately out of scope
+
+Id: a singleton; the workspace holds at most one.
+
+| field | kind | required | allowed |
+|---|---|---|---|
+| title | text | ✓ |  |
+| description | text |  |  |
+| resource | text |  |  |
+| tags | list |  |  |
+| aliases | list |  |  |
+| stale_after | datetime |  | matches `\d{4}-\d{2}-\d{2}([Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]\|[+-]\d{2}:\d{2}))?` |
+
+| relation | to | many | required |
+|---|---|---|---|
+| related | any | ✓ |  |
+| references | any | ✓ |  |
+| depends_on | any | ✓ |  |
+| supersedes | any | ✓ |  |
+
+Body sections (template prd), in order:
+
+- ## Document Purpose (optional): two or three sentences - what this document decides, for whom, and the verdict in one breath
+- ## Vision: the problem and why now - every factual claim cited, every guess marked as one [25 to 200 words]
+- ## Target Users: who this serves, in their words - the jobs they are hiring it for, who it deliberately does not serve, and the journeys they actually narrated
+- ## Glossary: the ubiquitous language - term, one line each; a synonym introduced downstream is a defect
+- ## Features: what the product does and how you would know it works - group by capability under sub-headings, never by how it is built; link requirement ids (req- slugs) inline, coverage is a graph check
+- ## Non-Goals: what this deliberately does not do, each with the reason - the "let me also add this nearby thing" firewall
+- ## Deferred (optional): not in this version, and what would bring it back - distinct from a permanent non-goal
+- ## Success Metrics: how we know it worked - a baseline, a target, a date and the source someone queries; and what must NOT worsen while they move
+- ## Roadmap (optional): what lands in what order, and what each order buys - omit it where a separate plan owns sequencing
+- ## Alternatives & Recommendation (optional): what else was on the table and what each would cost, then the verdict and what would disconfirm it
+- ## Open Questions (optional): known unknowns, each with who would answer it and what it blocks
+- ## Assumptions Index (optional): every assumption this document proceeds on, and the consequence if it is wrong
+- ## Grounding Evidence (optional): the audit appendix - what was read to write this, and when
+
+## arc42
+
+When: the shape of the system is described or changes — context, building blocks, data model, a crosscutting concern
+
+Id: a singleton; the workspace holds at most one.
+
+| field | kind | required | allowed |
+|---|---|---|---|
+| title | text | ✓ |  |
+| description | text |  |  |
+| resource | text |  |  |
+| tags | list |  |  |
+| aliases | list |  |  |
+| stale_after | datetime |  | matches `\d{4}-\d{2}-\d{2}([Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]\|[+-]\d{2}:\d{2}))?` |
+
+| relation | to | many | required |
+|---|---|---|---|
+| related | any | ✓ |  |
+| references | any | ✓ |  |
+| depends_on | any | ✓ |  |
+| supersedes | any | ✓ |  |
+
+Body sections (template arc42), in order:
+
+- ## Introduction and Goals (optional): what this system is for, and the one or two decisions that matter most
+- ## Architecture Constraints (optional): forces from outside the design space - platform, budget, org boundary, compliance
+- ## Context and Scope: the system boundary - the systems and people outside it, named, and what crosses the line
+- ## Solution Strategy: the shape and why - one paragraph per big call, each stating the choice and its cost; a pinned stack, with versions, earns a table here
+- ## Building Block View: each part by name and what it owns, one line each; the diagram below carries the direction [at least 1 mermaid block(s)]
+- ## Runtime View (optional): only the interactions a quality target stresses - a numbered walk or a sequence, at component altitude
+- ## Deployment View (optional): the runtime nodes and environments, and the structural reason they are separate
+- ## Crosscutting Concepts: auth, errors, logging, config, naming - the rules that hold everywhere; the domain data model belongs here too, as an ERD
+- ## Architecture Decisions: one line per decision - what was chosen and why it still holds; full records in knowledge/decisions/
+- ## Quality Requirements (optional): the measurable targets - a number, a unit, and the point it is measured at
+- ## Risks and Technical Debt
+- ## Glossary (optional): the ubiquitous language - term, one line each
+- ## Deferred Decisions (optional): decisions pushed down on purpose, each with the event that reopens it
+- ## Open Questions (optional): what only a human can settle, each with who answers it and what it blocks
+- ## Assumptions Index (optional): every assumption this record proceeds on, and the consequence if it is wrong
+- ## Grounding Evidence (optional): the audit appendix - what was read to write this, and when

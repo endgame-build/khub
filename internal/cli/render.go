@@ -134,6 +134,11 @@ func Guard(fmt_ string, fn func() error) error {
 	if errors.As(err, &exitErr) {
 		return exitErr
 	}
+	var stopped *errs.Interrupted
+	if errors.As(err, &stopped) {
+		_ = FailLocated(stopped.Located, fmt_)
+		return &ExitError{Code: stopped.Exit}
+	}
 	var located *errs.Located
 	if errors.As(err, &located) {
 		return FailLocated(located, fmt_)

@@ -1,0 +1,8 @@
+dossier: folder/md at dossiers -> folder/md at archive/dossiers (1 entities)
+create archive/dossiers/deal/_index.md
+remove dossiers/deal/_index.md
+move dossiers/deal/scan.pdf -> archive/dossiers/deal/scan.pdf
+rewrite .khub/storage.yaml (storage.dossier)
+drop from .khub/storage.yaml: # one folder per deal
+moved link dossier/deal: '../../TERMS.md' names TERMS.md today and archive/TERMS.md after the move
+dry run — nothing written; pass --execute to migrate

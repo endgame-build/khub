@@ -421,6 +421,19 @@ func scaffold(
 		return "", nil, err
 	}
 
+	// Resolve the workspace that now exists on disk — written and preserved
+	// layer files alike, over the embedded base — and drive the tree and
+	// singleton passes off the RESOLVED types. The scaffold then matches what
+	// every later command scans by construction rather than by a hand-kept
+	// mirror of the resolver's defaults; and a schema that cannot resolve (a
+	// re-init preserving one generation's ontology beside another's storage)
+	// fails HERE, loudly, instead of minting a green init over a workspace no
+	// command can load.
+	resolved, err := introspect.LoadSchemaAnyVocabulary(osPath(target))
+	if err != nil {
+		return "", nil, err
+	}
+
 	// Flatten the preset's templates (if any) into the workspace-owned copy —
 	// the same editable-copy relationship the three layer files have with the
 	// preset.
@@ -431,7 +444,7 @@ func scaffold(
 		if err := fsio.MkdirAll(osPath(target), osPath(tplDir)); err != nil {
 			return "", nil, err
 		}
-		for _, tpl := range presets.Templates(preset, source) {
+		for _, tpl := range usableTemplates(preset, source, resolved) {
 			base := pyName(tpl)
 			dest := pyJoin(tplDir, base)
 			if pathExists(dest) {
@@ -449,18 +462,6 @@ func scaffold(
 		}
 	}
 
-	// Resolve the workspace that now exists on disk — written and preserved
-	// layer files alike, over the embedded base — and drive the tree and
-	// singleton passes off the RESOLVED types. The scaffold then matches what
-	// every later command scans by construction rather than by a hand-kept
-	// mirror of the resolver's defaults; and a schema that cannot resolve (a
-	// re-init preserving one generation's ontology beside another's storage)
-	// fails HERE, loudly, instead of minting a green init over a workspace no
-	// command can load.
-	resolved, err := introspect.LoadSchemaAnyVocabulary(osPath(target))
-	if err != nil {
-		return "", nil, err
-	}
 	if err := provision(target, resolved, created); err != nil {
 		return "", nil, err
 	}

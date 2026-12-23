@@ -258,6 +258,17 @@ commands:
   params:
   - 'arg:file'
   - '--format'
+- name: 'layout'
+  params:
+  - '--format'
+- name: 'layout migrate'
+  params:
+  - 'arg:type'
+  - '--layout'
+  - '--to-format'
+  - '--path'
+  - '--execute'
+  - '--format'
 - name: 'completion'
   params:
   - 'arg:shell'
@@ -305,12 +316,22 @@ error_codes:
 - invalid_snapshot
 - invalid_verdict
 - lens_not_applicable
+- location_conflict
 - locked_removed
 - locks_unreadable
 - lookup_error
 - malformed_entity
 - malformed_projection
 - mcp_needs_pipe
+- migrate_check
+- migrate_invalid
+- migrate_journal_present
+- migrate_lossy
+- migrate_singleton
+- migrate_target
+- migrate_target_exists
+- migrate_unchanged
+- migrate_unclean
 - status_draft_conflict
 # missing_base: unreachable through the CLI since the ontology/policy/storage
 # split — LoadSchema always supplies the embedded base as the layered fallback,

@@ -23,6 +23,7 @@ COMMANDS=(
   history validate check stale recent reindex export import viz serve backfill wire schema
   "schema types" "schema show" "schema edges" "schema base" "schema snapshot" "schema diff"
   "schema scaffold" "schema conform"
+  layout "layout migrate"
   completion
 )
 

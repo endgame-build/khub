@@ -7,8 +7,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 ### Added
 
 - **`khub mcp`, a read-only MCP server over stdin and stdout.** It is for a host
-  that has no shell, such as the Claude Desktop chat. 20 read commands are
-  tools (`khub_query`, `khub_get`, `khub_check` and 17 more), generated from the
+  that has no shell, such as the Claude Desktop chat. 21 read commands are
+  tools (`khub_query`, `khub_get`, `khub_check` and 18 more), generated from the
   command tree and the workspace's schema. A call runs khub and returns the
   command's JSON. No tool writes, and the server opens no socket. At most 8 calls
   run at once, and an answer over 1 MiB is refused. It speaks MCP 2026-07-28 and
@@ -49,9 +49,58 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   be new or empty (`sample_needs_empty_target`, even with `--force`), and a
   preset without a sample refuses with `no_sample`. `khub init --help` names
   the presets that have one.
+- **`khub layout migrate`.** A type's `layout`/`format`/`path` is config in
+  `.khub/storage.yaml`, and now a verb moves a live type with it:
+  `khub layout migrate repo --layout collection --to-format jsonl` turns a
+  directory of md files into one collection file, `--to-format json` changes
+  a format, `--layout file` unpacks a collection, `--path` moves a type. A dry
+  run by default; `--execute` performs it under the workspace lock, staged and
+  journaled like `upgrade`, then regenerates `index.md`. The whole set is
+  validated on a copy of the workspace first — the schema must resolve, the
+  scan must find the same entities, `validate` must gain no error, `check`
+  no finding — and the plan refuses a destination that exists, a storage
+  tree holding what is not the type's entities, a singleton, a path
+  template, a leftover journal, and every value that would not survive the
+  move (a float json cannot hold, a `slug` field that disagrees), named field
+  by field. A folder moves with every file in it (`attachments`) and keeps its
+  permissions, and a file with no folder to go to refuses the move and is
+  named. A `.DS_Store` or `.gitkeep` with no folder to go to stays where it is.
+  A move out of md removes the type's body template (`template_removed`), keeps
+  an edited one as `.bak`, and `upgrade` brings the shipped one back once the
+  type is md again. A same-format move copies
+  bytes, so hand comments survive and git pairs the rename; the plan makes the
+  return trip and lists every file it would not reproduce byte for byte
+  (`rewritten`), the body links the move breaks (`dead_links`) or points at
+  another file (`moved_links`), the comments `storage.yaml` loses
+  (`storage_dropped`) and the undated entities whose git date it resets
+  (`stale_reset`). Reviews keep counting: a move that would void one
+  refuses and names it. A declared date or
+  datetime read back from json (`created`, `generated.at`, `verified[].at`)
+  is a plain scalar again in md or yaml; a migration stamps nothing and
+  leaves `status` as it is. `storage.yaml` keeps
+  every other byte: the type's entry is spliced in place, CRLF included.
+  `khub layout` lists where every type lands, and is the `khub_layout` tool of
+  `khub mcp`. The migration writes, so it is no tool.
+- **`khub upgrade` names every type the preset stores elsewhere.**
+  `locations_kept` gives the kept and the shipped location, and the
+  `khub layout migrate` command that follows the preset.
+- **Interrupting `khub upgrade` or `layout migrate --execute` puts everything
+  back.** SIGINT, SIGTERM and SIGHUP restore every file, report `interrupted`
+  and exit 130, 143 or 129. `khub doctor` has a `journal` check that names the journal a kill
+  or a power loss left, and how to settle it.
+- The Claude Code plugin (0.1.17) reads `khub layout migrate --execute` as a
+  write, so the band refreshes after a migration.
 
 ### Changed
 
+- **`khub upgrade` leaves every type where the workspace stores it.** A type's
+  `layout`, `format` and `path` are kept together at any preset version,
+  whether they came from a migration, a hand edit or an earlier preset. Before,
+  a new preset version put the shipped location back, and entities stored
+  elsewhere vanished from every read while `check` passed. A preset can still
+  ship a new location; an existing workspace follows it when the user runs the
+  command the upgrade prints. A location the new schema cannot hold refuses the
+  upgrade (`location_conflict`, exit 2) with nothing written.
 - A command prints its JSON as it encodes it, so `khub get` with many mentions of
   one large entity holds that entity in memory once. The bytes are the same.
 - An option given a value of the wrong type says `must be an integer` or

@@ -1,0 +1,11 @@
+dry run — would write 5 concepts and 4 index files to bundle
+  knowledge/prd.md
+  knowledge/arc42.md
+  knowledge/requirements/req-invoice-totals.md
+  knowledge/components/cmp-api.md
+  knowledge/components/cmp-auth.md
+  index.md
+  knowledge/index.md
+  knowledge/components/index.md
+  knowledge/requirements/index.md
+  ontology.yaml

@@ -154,6 +154,14 @@ var readCalls = map[string][][]string{
 	// over ties: the twelve-way `twin` ambiguity, an unresolved target, a
 	// gap, an id an earlier entry minted, and an undeclared type.
 	"schema conform": {{"schema", "conform", "envelope.json"}, {"schema", "conform", "envelope.json", "--format", "json"}},
+	"layout":         {{"layout"}, {"layout", "--format", "json"}},
+	// A dry run is layout migrate's default: it plans the move of thirty
+	// components and writes nothing.
+	"layout migrate": {
+		{"layout", "migrate", "component", "--layout", "folder"},
+		{"layout", "migrate", "component", "--path", "knowledge/comps", "--format", "json"},
+		{"layout", "migrate", "component", "--to-format", "json"},
+	},
 	// A dry run writes nothing and takes no lock, so it repeats as a read. The
 	// forced remove previews cmp-c00's inbound edges, a tie of nine or more.
 	"add":    {{"add", "component", "--title", "Fresh", "--kind", "service", "--system", "sys-core", "--dry-run"}},
@@ -194,6 +202,8 @@ var refusalCalls = [][]string{
 	{"query", "--count", "bogus>=1"},
 	{"recent", "--days", "-1"},
 	{"remove", "cmp-c00", "--dry-run"},
+	{"layout", "migrate", "bogus", "--layout", "folder"},
+	{"layout", "migrate", "component", "--to-format", "jsonl"},
 	{"run", "nope"},
 }
 

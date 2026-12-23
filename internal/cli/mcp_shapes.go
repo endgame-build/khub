@@ -123,6 +123,8 @@ var mcpSpecs = map[string]mcpSpec{
 		"age", jsType("integer", "null"), "source", jsType("string"), "reason", jsType("string"))))},
 	"recent": {narrows: []string{"limit", "days"}, output: fixedShape(jsList(jsNode("title", jsType("string"), "draft", jsType("boolean"),
 		"effective_date", jsType("string"), "age", jsType("integer"), "source", jsType("string"))))},
+	"layout": {output: fixedShape(jsList(jsObject("type", jsType("string"), "layout", jsType("string"),
+		"format", jsType("string"), "path", jsType("string"))))},
 	"schema": {output: fixedShape(jsWithDefs(jsObject(
 		"provenance", jsType("object"),
 		"types", jsList(jsTypeView()),

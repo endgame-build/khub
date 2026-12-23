@@ -35,7 +35,7 @@ import (
 // passes its result as a file. doctor writes a probe file on Windows.
 var notMcpTools = []string{
 	"init", "upgrade", "add", "edit", "link", "unlink", "remove", "verify", "import", "schema snapshot", "schema scaffold", "schema conform",
-	"reindex", "export", "viz", "serve", "mcp", "doctor", "backfill", "wire", "completion",
+	"layout migrate", "reindex", "export", "viz", "serve", "mcp", "doctor", "backfill", "wire", "completion",
 }
 
 func TestMcpExposesEachReadCommand(t *testing.T) {
@@ -423,6 +423,7 @@ func TestMcpAnswersWithTheCLIsBytes(t *testing.T) {
 		{"khub_check", `{"strict":true}`, []string{"check", "--strict"}},
 		{"khub_stale", `{}`, []string{"stale"}},
 		{"khub_recent", `{"days":10000,"limit":12}`, []string{"recent", "--days", "10000", "--limit", "12"}},
+		{"khub_layout", `{}`, []string{"layout"}},
 		{"khub_schema", `{}`, []string{"schema"}},
 		{"khub_schema_types", `{}`, []string{"schema", "types"}},
 		{"khub_schema_show", `{"type":"component"}`, []string{"schema", "show", "component"}},
