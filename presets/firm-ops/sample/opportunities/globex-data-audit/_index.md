@@ -1,0 +1,11 @@
+---
+type: opportunity
+created: {{today}}
+updated: {{today}}
+name: Globex Data Audit
+stage: proposal-sent
+source: inbound
+client: globex
+---
+Proposal sent. Nobody owns the follow-up yet, and `owner` is required:
+the sample's `incomplete` finding.

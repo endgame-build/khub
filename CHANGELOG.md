@@ -41,6 +41,14 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   document-to-entities ask through it. The alignment ladder and the conflict
   policy stay design notes (`docs/ingestion-alignment.md`,
   `docs/ingestion-conflicts.md`).
+- **`khub init --sample`.** Writes a built-in preset's sample workspace after
+  the scaffold, dated the day it runs, and lists the files as `sample` in the
+  JSON payload. `firm-ops` ships one: fourteen entities around Acme, Globex and
+  Initech, with five graph findings planted for `check` (one each in
+  `incomplete`, `orphans`, `dangling`, `strays` and `cycles`). The target must
+  be new or empty (`sample_needs_empty_target`, even with `--force`), and a
+  preset without a sample refuses with `no_sample`. `khub init --help` names
+  the presets that have one.
 - **`khub layout migrate`.** A type's `layout`/`format`/`path` is config in
   `.khub/storage.yaml`, and now a verb moves a live type with it:
   `khub layout migrate repo --layout collection --to-format jsonl` turns a
@@ -91,9 +99,6 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   ship a new location; an existing workspace follows it when the user runs the
   command the upgrade prints. A location the new schema cannot hold refuses the
   upgrade (`location_conflict`, exit 2) with nothing written.
-
-### Changed
-
 - A command prints its JSON as it encodes it, so `khub get` with many mentions of
   one large entity holds that entity in memory once. The bytes are the same.
 
