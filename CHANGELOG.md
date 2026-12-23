@@ -103,12 +103,19 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   upgrade (`location_conflict`, exit 2) with nothing written.
 - A command prints its JSON as it encodes it, so `khub get` with many mentions of
   one large entity holds that entity in memory once. The bytes are the same.
+- An option given a value of the wrong type says `must be an integer` or
+  `must be true or false`, where it printed Go's parse error
+  (`strconv.ParseInt: parsing "x": invalid syntax`). The exit code and the values
+  an option takes are the same.
 
 ### Fixed
 
 - A very deeply nested `.json` file no longer crashes the commands that read the
   workspace. khub reads up to 10,000 levels and reports a deeper file as
   malformed.
+- `khub serve` shows a block that opens with a lone `</script>`, `</style>` or
+  `</pre>` as raw HTML text with its line breaks, as CommonMark reads it. It was
+  drawn as a paragraph and could stand as the entity's summary.
 
 ## [0.38.1] — 2026-12-22
 
