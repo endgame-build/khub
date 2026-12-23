@@ -1,0 +1,45 @@
+# The storage rules of a `format: ossie` collection. `rows` names a list of
+# the model and applies to that format alone; the path is a .yaml model; two
+# types never read one list; and every such type names the one model file.
+steps:
+- argv: ["init", "preset-semantic", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- sh: |
+    cat > .khub/storage.yaml <<'STORAGE'
+    storage:
+      dataset: { layout: collection, format: ossie, path: semantic.yaml, rows: tables }
+      metric: { layout: collection, format: ossie, path: semantic.yaml, rows: metrics }
+      join: { layout: collection, format: ossie, path: semantic.yaml, rows: relationships }
+    STORAGE
+- argv: ["status", "--format", "json"]
+- sh: |
+    cat > .khub/storage.yaml <<'STORAGE'
+    storage:
+      dataset: { layout: collection, format: ossie, path: semantic.yaml, rows: metrics }
+      metric: { layout: collection, format: ossie, path: semantic.yaml, rows: metrics }
+      join: { layout: collection, format: ossie, path: semantic.yaml, rows: relationships }
+    STORAGE
+- argv: ["status", "--format", "json"]
+- sh: |
+    cat > .khub/storage.yaml <<'STORAGE'
+    storage:
+      dataset: { layout: collection, format: ossie, path: model.yaml, rows: datasets }
+      metric: { layout: collection, format: ossie, path: semantic.yaml, rows: metrics }
+      join: { layout: collection, format: ossie, path: semantic.yaml, rows: relationships }
+    STORAGE
+- argv: ["status", "--format", "json"]
+- sh: |
+    cat > .khub/storage.yaml <<'STORAGE'
+    storage:
+      dataset: { layout: collection, format: ossie, path: semantic.json, rows: datasets }
+      metric: { layout: collection, format: ossie, path: semantic.yaml, rows: metrics }
+      join: { layout: collection, format: ossie, path: semantic.yaml, rows: relationships }
+    STORAGE
+- argv: ["status", "--format", "json"]
+- sh: |
+    cat > .khub/storage.yaml <<'STORAGE'
+    storage:
+      dataset: { layout: collection, format: yaml, path: datasets.yaml, rows: datasets }
+      metric: { layout: collection, format: ossie, path: semantic.yaml, rows: metrics }
+      join: { layout: collection, format: ossie, path: semantic.yaml, rows: relationships }
+    STORAGE
+- argv: ["status", "--format", "json"]

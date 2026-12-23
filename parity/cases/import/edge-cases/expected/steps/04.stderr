@@ -1,5 +1,5 @@
 Usage: khub import [OPTIONS]
 Try 'khub import --help' for help.
 ╭─ Error ──────────────────────────────────────────────────────────────────────╮
-│ Missing option '--okf'.                                                      │
+│ Missing option '--okf' or '--ossie'.                                         │
 ╰──────────────────────────────────────────────────────────────────────────────╯

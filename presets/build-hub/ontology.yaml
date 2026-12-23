@@ -1,7 +1,7 @@
 # build-hub/ontology.yaml — the domain model of a build project's knowledge hub.
 #
-# 11 entity types; 12 relation predicates beyond the universal four from core
-# (12 declarations). One preset: 0.6.0 merged the seventeen-type build-hub and
+# 14 entity types; 15 relation predicates beyond the universal four from core
+# (15 declarations). One preset: 0.6.0 merged the seventeen-type build-hub and
 # the six-type build-lite (`build-lite` still resolves, as an alias). A type
 # earns a slot here only if it is referenced by id from elsewhere, walked as a
 # graph, or gated by `check`. Prose a human reads start to finish is a body; a
@@ -19,6 +19,13 @@
 # that runs the build owns specs, and an external spec points IN through its
 # own frontmatter (`use_cases: [uc-…]`, `requirements: [req-…]`); khub neither
 # scans it nor resolves those ids.
+#
+# Three more hold the semantic layer (dataset, join, metric): the datasets,
+# joins and top-level metrics of the workspace's Apache Ossie semantic model,
+# knowledge/semantic.yaml. Each is an item of that one file, kept as Ossie
+# writes it, with khub's own fields in the item's KHUB entry. A metric is
+# computed over datasets and a join joins two of them; a dataset's fields and
+# its own metrics are part of it, so a review covers the dataset whole.
 #
 # Every stored edge points UP the durability ladder and lives on the entity
 # being born; the inverse of each is computed at read time, never written.
@@ -445,6 +452,140 @@ ontology:
   annotations:
     khub:
       when: a codebase is named that holds part of this system — a service's repo, a shared library, a monorepo group
+- concept: dataset
+  type: EntityType
+  requires:
+  - dataset.source
+  relationships:
+  - name: created
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{dataset} was recorded on {Date}'
+  - name: source
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{dataset} reads from {String}'
+  - name: primary_key
+    roles:
+    - concept: String
+    verbalizes:
+    - '{dataset} is keyed by {String}'
+  - name: unique_keys
+    roles:
+    - concept: String
+    verbalizes:
+    - '{dataset} is also unique by {String}'
+  - name: ai_context
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{dataset} is explained to an agent as {String}'
+  - name: fields
+    roles:
+    - concept: String
+    verbalizes:
+    - '{dataset} has the field {String}'
+  - name: metrics
+    roles:
+    - concept: String
+    verbalizes:
+    - '{dataset} defines the metric {String}'
+  annotations:
+    khub:
+      when: a table or view the business reads is named — its source, its keys, its fields and the metrics defined on it
+      optional:
+      - created
+- concept: metric
+  type: EntityType
+  requires:
+  - metric.expression
+  relationships:
+  - name: created
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{metric} was recorded on {Date}'
+  - name: expression
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{metric} is computed as {String}'
+  - name: datatype
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{metric} is a value of type {String}'
+  - name: ai_context
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{metric} is explained to an agent as {String}'
+  - name: computed_over
+    roles:
+    - concept: dataset
+    verbalizes:
+    - '{metric} is computed over {dataset}'
+  annotations:
+    khub:
+      when: a number the business tracks is defined — how it is computed and over which datasets
+      optional:
+      - created
+- concept: join
+  type: EntityType
+  requires:
+  - join.from_columns
+  - join.to_columns
+  - join."from"
+  - join.to
+  relationships:
+  - name: created
+    roles:
+    - concept: Date
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{join} was recorded on {Date}'
+  - name: from_columns
+    roles:
+    - concept: String
+    verbalizes:
+    - '{join} joins from the column {String}'
+  - name: to_columns
+    roles:
+    - concept: String
+    verbalizes:
+    - '{join} joins to the column {String}'
+  - name: ai_context
+    roles:
+    - concept: String
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{join} is explained to an agent as {String}'
+  - name: from
+    roles:
+    - concept: dataset
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{join} joins from {dataset}, the many side'
+  - name: to
+    roles:
+    - concept: dataset
+    multiplicity: ManyToOne
+    verbalizes:
+    - '{join} joins to {dataset}, the one side'
+  annotations:
+    khub:
+      when: two datasets are said to join — which columns of the one match which of the other
+      optional:
+      - created
 annotations:
   khub:
-    version: 0.7.0
+    version: 0.8.0

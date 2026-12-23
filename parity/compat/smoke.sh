@@ -295,7 +295,15 @@ backward() {
   local wants_conversion='[]'
   grep -qE '^ontology:$' .khub/ontology.yaml && grep -qE '^  entities:' .khub/ontology.yaml &&
     wants_conversion='[{"name":".khub/ontology.yaml","action":"converted","backup":'"$backup"'}]'
-  jq_eq "--no-schema reports no drift (same preset types)" '.schema_drift' '[]'
+  # --no-schema reports the types NEW's preset ships that this tree lacks, so a
+  # preset that gained types since OLD drifts by exactly those. Both sides are
+  # asked of the binaries, never spelled here.
+  local shipped have want_drift
+  shipped=$("$NEW" init "$preset" "$WORK/shipped-$preset" "$@" >/dev/null 2>&1 &&
+    cd "$WORK/shipped-$preset" && "$NEW" schema --format json | jq -c '[.types[].name]')
+  have=$("$OLD" schema --format json 2>/dev/null | jq -c '[.types[].name]')
+  want_drift=$(jq -cn --argjson s "$shipped" --argjson h "$have" '$s - $h')
+  jq_eq "--no-schema reports the shipped types this tree lacks" '.schema_drift' "$want_drift"
   jq_eq "--no-schema converts the ontology's language and replaces no layer file" '[.config[]|select(.action!="renamed")]' "$wants_conversion"
 
   # ---- the upgrade

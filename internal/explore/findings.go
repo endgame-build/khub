@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/collection"
 	"github.com/endgame-build/khub/internal/integrity"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
@@ -157,10 +158,11 @@ func parseAs(resolved *schema.ResolvedSchema, path, text, format string) error {
 	for _, name := range resolved.Types.Keys() {
 		rtype, _ := resolved.Types.Get(name)
 		if rtype.Storage.Layout == schema.LayoutCollection && filepath.ToSlash(rtype.CollectionRelpath()) == path {
-			rows, err := canon.LoadCollection(text, rtype.Storage.Fmt)
+			doc, err := collection.Load(text, rtype)
 			if err != nil {
 				return err
 			}
+			rows := doc.Rows(rtype)
 			for _, slug := range rows.Keys() {
 				raw, _ := rows.Get(slug)
 				row, ok := raw.(*omap.Map)

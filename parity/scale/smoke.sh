@@ -179,7 +179,8 @@ printf '  ..   %s entities, %s orphan gaps, %s stale past 90 days\n' \
   "$M_TOTAL" "$M_ORPHAN_N" "$M_STALE90"
 
 files() { find "$WORK/knowledge" "$WORK/specs" -name '*.md' 2>/dev/null; }
-same "one file per entity on disk" "$(files | wc -l | tr -d ' ')" "$M_TOTAL"
+M_ROWS=$(field rows)
+same "one file per entity on disk, collection rows aside" "$(files | wc -l | tr -d ' ')" "$((M_TOTAL - M_ROWS))"
 
 # ---------------------------------------------------------------------- the gate
 say "gates"

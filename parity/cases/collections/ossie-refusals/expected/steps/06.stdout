@@ -1,0 +1,1 @@
+{"error": {"code": "invalid_value", "message": "Refusing to write the semantic model: datasets holds 'orders' and 'Orders', one name to Ossie, which compares names without case"}}

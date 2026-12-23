@@ -203,6 +203,11 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 			"'%s' is a singleton: one fixed file at %s, which has no layout to migrate. "+
 				"Move the file by hand and edit storage.%s.path", typeName, from.Path, typeName))
 	}
+	if from.Format == "ossie" {
+		return nil, errs.New("migrate_target", fmt.Sprintf(
+			"'%s' is one list of the semantic model at %s, which a migration cannot move or convert. "+
+				"To move the model, move the file and edit storage.<type>.path of every type it holds", typeName, from.Path))
+	}
 	to, err := resolveTarget(rtype, target)
 	if err != nil {
 		return nil, err

@@ -12,7 +12,7 @@ The schema is imported below, so it loads into context even without running the 
 
 @.khub/storage.yaml
 
-Schema files: [`.khub/ontology.yaml`](.khub/ontology.yaml) (the domain model), [`.khub/policy.yaml`](.khub/policy.yaml), [`.khub/storage.yaml`](.khub/storage.yaml). Preset: `build-hub@0.7.0`. Entity types: `prd`, `arc42`, `capability`, `actor`, `use-case`, `requirement`, `adr`, `system`, `component`, `api`, `repo`.
+Schema files: [`.khub/ontology.yaml`](.khub/ontology.yaml) (the domain model), [`.khub/policy.yaml`](.khub/policy.yaml), [`.khub/storage.yaml`](.khub/storage.yaml). Preset: `build-hub@0.8.0`. Entity types: `prd`, `arc42`, `capability`, `actor`, `use-case`, `requirement`, `adr`, `system`, `component`, `api`, `repo`, `dataset`, `metric`, `join`.
 
 Record as you go — when one of these moments occurs, capture it:
 
@@ -27,6 +27,9 @@ Record as you go — when one of these moments occurs, capture it:
 - `component` — a part of the system is named as a thing that can break, be owned, or be swapped — a service, a library of ours, or a vendor dependency we sit on
 - `api` — an interface is agreed, published, or versioned — a REST or GraphQL surface, a gRPC service, an event stream, a data feed
 - `repo` — a codebase is named that holds part of this system — a service's repo, a shared library, a monorepo group
+- `dataset` — a table or view the business reads is named — its source, its keys, its fields and the metrics defined on it
+- `metric` — a number the business tracks is defined — how it is computed and over which datasets
+- `join` — two datasets are said to join — which columns of the one match which of the other
 
 A stated fact about the system is a capture request, whatever the wording. "note it", "write it down", "log it", "FYI", "heads up", "for the record" — and a bare statement with no instruction at all — all mean record it. Do that, then say what you recorded and its id. Answering "Noted." without a record does not complete the task, and neither does asking which file to write to: entities are written with `khub add`, never by choosing a path.
 
@@ -50,7 +53,7 @@ This repository is a [khub](https://github.com/endgame-build/khub) workspace: it
 
 The ontology is defined in the schema files below; read them to work in this model, even without running the khub CLI:
 
-Schema files: [`.khub/ontology.yaml`](.khub/ontology.yaml) (the domain model), [`.khub/policy.yaml`](.khub/policy.yaml), [`.khub/storage.yaml`](.khub/storage.yaml). Preset: `build-hub@0.7.0`. Entity types: `prd`, `arc42`, `capability`, `actor`, `use-case`, `requirement`, `adr`, `system`, `component`, `api`, `repo`.
+Schema files: [`.khub/ontology.yaml`](.khub/ontology.yaml) (the domain model), [`.khub/policy.yaml`](.khub/policy.yaml), [`.khub/storage.yaml`](.khub/storage.yaml). Preset: `build-hub@0.8.0`. Entity types: `prd`, `arc42`, `capability`, `actor`, `use-case`, `requirement`, `adr`, `system`, `component`, `api`, `repo`, `dataset`, `metric`, `join`.
 
 Record as you go — when one of these moments occurs, capture it:
 
@@ -65,6 +68,9 @@ Record as you go — when one of these moments occurs, capture it:
 - `component` — a part of the system is named as a thing that can break, be owned, or be swapped — a service, a library of ours, or a vendor dependency we sit on
 - `api` — an interface is agreed, published, or versioned — a REST or GraphQL surface, a gRPC service, an event stream, a data feed
 - `repo` — a codebase is named that holds part of this system — a service's repo, a shared library, a monorepo group
+- `dataset` — a table or view the business reads is named — its source, its keys, its fields and the metrics defined on it
+- `metric` — a number the business tracks is defined — how it is computed and over which datasets
+- `join` — two datasets are said to join — which columns of the one match which of the other
 
 A stated fact about the system is a capture request, whatever the wording. "note it", "write it down", "log it", "FYI", "heads up", "for the record" — and a bare statement with no instruction at all — all mean record it. Do that, then say what you recorded and its id. Answering "Noted." without a record does not complete the task, and neither does asking which file to write to: entities are written with `khub add`, never by choosing a path.
 

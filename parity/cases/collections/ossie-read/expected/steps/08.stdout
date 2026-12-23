@@ -1,0 +1,1 @@
+[{"id": "metric/revenue", "type": "metric", "slug": "revenue", "title": "revenue", "draft": true, "orphan": false, "stale": false, "score": -1.6466919548161203, "snippet": "revenue", "path": "semantic.yaml", "locator": "semantic.yaml#metrics/revenue", "edges": {"out": {"computed_over": 1}, "in": {}}, "trust": "unverified"}]

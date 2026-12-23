@@ -771,3 +771,23 @@ func TestConformPlacesAPathAnEarlierEntryFills(t *testing.T) {
 		t.Errorf("templated path through an earlier entry: %+v", cs)
 	}
 }
+
+// A model holds a dataset before anything else, so a metric that comes first is
+// refused as add refuses it, and one after a dataset conforms.
+func TestConformHoldsAModelsRules(t *testing.T) {
+	const metric = `{"type": "metric", "fields": {"title": "Revenue"}}`
+	root := wsFor(t, "build-hub")
+	report := conform(t, root, `{"entities": [`+metric+`, {"type": "dataset", "fields": {"title": "Orders"}}, `+
+		`{"type": "metric", "fields": {"title": "Net Revenue"}, "relations": {"computed_over": ["orders"]}}]}`)
+	first := report.Entities[0]
+	if first.OK || len(first.Errors) != 1 || first.Errors[0].Field != "id" || !strings.Contains(first.Errors[0].Reason, "at least one dataset") {
+		t.Errorf("a metric before any dataset: %+v", first)
+	}
+	if last := report.Entities[2]; !last.OK || last.ID != "metric/net_revenue" {
+		t.Errorf("a metric after a dataset: %+v", last)
+	}
+	create(t, root, "dataset", "title", "Orders")
+	if report := conform(t, root, `{"entities": [`+metric+`]}`); !report.OK() {
+		t.Errorf("a metric in a model that holds a dataset: %+v", report.Entities[0])
+	}
+}

@@ -1,0 +1,51 @@
+# An Apache Ossie semantic model as a workspace's datasets, joins and metrics.
+# Three collection types read the lists of one file: each item is an entity
+# whose id is its name, its Ossie keys are its fields, `ai_context.synonyms`
+# are its aliases, and the data of its KHUB entry joins them. A join's `from`
+# and `to` and a metric's `computed_over` are edges. `get --format raw` prints
+# the item as the model holds it, a locator names the list, and export writes
+# one concept per item under the list's name.
+steps:
+- argv: ["init", "preset-semantic", "hub", "--no-wire", "--preset-source", "PRESETSRC"]
+- sh: |
+    cat > hub/semantic.yaml <<'MODEL'
+    # Kept by hand and by tools.
+    version: 0.3.0.dev0
+    name: acme
+    datasets:
+      - name: orders   # main table
+        source: sales.public.orders
+        description: One row per placed order.
+        primary_key: [order_id]
+        ai_context:
+          synonyms: [purchases]
+        fields:
+          - name: amount
+            expression: {sql: amount}
+      - name: customers
+        source: sales.public.customers
+    relationships:
+      - name: orders_to_customers
+        from: orders
+        to: customers
+        from_columns: [customer_id]
+        to_columns: [id]
+    metrics:
+      - name: revenue
+        expression: {sql: SUM(orders.amount)}
+        nonportable_extensions:
+          - vendor_name: KHUB
+            data:
+              status: draft
+              computed_over: [orders]
+    MODEL
+- argv: ["-C", "hub", "query", "--format", "json"]
+- argv: ["-C", "hub", "get", "purchases", "--edges", "--format", "json"]
+- argv: ["-C", "hub", "get", "revenue", "--format", "raw"]
+- argv: ["-C", "hub", "neighbors", "customers", "--format", "json"]
+- argv: ["-C", "hub", "validate", "--format", "json"]
+- argv: ["-C", "hub", "check", "--format", "json"]
+- argv: ["-C", "hub", "search", "revenue", "--format", "json"]
+- argv: ["-C", "hub", "get", "--path", "hub/semantic.yaml", "--format", "json"]
+- argv: ["-C", "hub", "export", "--okf", "bundle", "--format", "json"]
+- sh: find bundle -type f | sort

@@ -1,0 +1,37 @@
+# preset-semantic — parity-corpus preset for an Apache Ossie semantic model.
+# Datasets, top-level metrics and relationships (joins) of one model file are
+# three collection types. Every key an Ossie item holds is declared, so a
+# review covers the item whole. Not a product preset.
+version: "0.1.0"
+
+ontology:
+  entities:
+    dataset:
+      when: a table or view the business reads
+      attributes:
+        created: { required: false }
+        source: { required: true }
+        primary_key: { type: list }
+        unique_keys: { type: list }
+        ai_context: {}
+        fields: { type: list }
+        metrics: { type: list }
+    metric:
+      when: a number the business computes from datasets
+      attributes:
+        created: { required: false }
+        expression: { required: true }
+        datatype: {}
+        ai_context: {}
+      relations:
+        computed_over: { to: dataset, many: true }
+    join:
+      when: how two datasets join
+      attributes:
+        created: { required: false }
+        from_columns: { type: list, required: true }
+        to_columns: { type: list, required: true }
+        ai_context: {}
+      relations:
+        from: { to: dataset, required: true }
+        to: { to: dataset, required: true }

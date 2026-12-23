@@ -120,6 +120,12 @@ var reqQualifiers = []string{
 	"under a signed contract", "at least once", "exactly once",
 }
 
+// tables and measures name the semantic model's datasets and metrics, drawn
+// with areas as titles are.
+var tables = []string{"entries", "batches", "events", "snapshots", "requests", "files", "lines", "records"}
+
+var measures = []string{"count", "total", "average", "peak", "share", "backlog"}
+
 var adrMoves = []string{"Use", "Adopt", "Standardise on", "Retire", "Split out", "Consolidate on", "Defer"}
 
 var adrSubjects = []string{
@@ -501,7 +507,7 @@ func titles(r *rand.Rand, count int, join func([]string) string, pools ...[]stri
 // Counts is the per-type mix from one knob; requirements take the remainder
 // so the total is exact. Exported so the bench can name a corpus before it
 // builds one.
-type Counts struct{ Repo, Component, Adr, Requirement int }
+type Counts struct{ Repo, Component, Adr, Requirement, Dataset, Metric, Join int }
 
 // Plan returns the mix for a scale, or an error when the scale cannot hold a
 // corpus.
@@ -510,8 +516,11 @@ func Plan(scale int) (Counts, error) {
 		Repo:      max(6, roundInt(float64(scale)*0.08)),
 		Component: max(12, roundInt(float64(scale)*0.20)),
 		Adr:       max(8, roundInt(float64(scale)*0.24)),
+		Dataset:   max(3, roundInt(float64(scale)*0.03)),
+		Metric:    max(3, roundInt(float64(scale)*0.03)),
+		Join:      max(2, roundInt(float64(scale)*0.02)),
 	}
-	c.Requirement = scale - 2 - c.Repo - c.Component - c.Adr // 2 = the prd/arc42 singletons
+	c.Requirement = scale - 2 - c.Repo - c.Component - c.Adr - c.Dataset - c.Metric - c.Join // 2 = the prd/arc42 singletons
 	if c.Requirement < 10 {
 		return c, fmt.Errorf("scale %d is too small to hold a corpus", scale)
 	}
@@ -766,6 +775,84 @@ func (w *world) makeAdrs(k *khub, count int, targets []string) (ids, chain []str
 	return ids, chain, nil
 }
 
+// makeSemantic writes the semantic model: datasets first, since an Ossie
+// model holds one before anything else, then metrics, each computed over one
+// dataset its expression names, then joins chaining each dataset to the next.
+// They land in one model file and are entities like any other here.
+func (w *world) makeSemantic(k *khub, c Counts) error {
+	names, err := titles(w.r, c.Dataset, func(p []string) string { return p[0] + " " + p[1] }, areas, tables)
+	if err != nil {
+		return err
+	}
+	var datasets []string
+	for _, name := range names {
+		d := w.age()
+		tags := w.sample(Tags, 1)
+		after := w.nextStaleAfter()
+		slug, err := k.add("dataset",
+			field{"title", titleCase(strings.ReplaceAll(name, " ", "-"))},
+			field{"source", "warehouse." + strings.ReplaceAll(name, " ", "_")},
+			field{"tags", strings.Join(tags, ",")},
+			field{"created", iso(d.created)}, field{"updated", iso(d.updated)},
+			field{"stale_after", after},
+		)
+		if err != nil {
+			return err
+		}
+		if err := w.born(slug, "dataset", nil, d, tags, false, name, after); err != nil {
+			return err
+		}
+		datasets = append(datasets, slug)
+	}
+
+	names, err = titles(w.r, c.Metric, func(p []string) string { return p[0] + " " + p[1] }, areas, measures)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		d := w.age()
+		tags := w.sample(Tags, 1)
+		over := w.pick(datasets)
+		after := w.nextStaleAfter()
+		slug, err := k.add("metric",
+			field{"title", titleCase(strings.ReplaceAll(name, " ", "-"))},
+			field{"expression", "SUM(" + over + ".amount)"},
+			field{"computed_over", over},
+			field{"tags", strings.Join(tags, ",")},
+			field{"created", iso(d.created)}, field{"updated", iso(d.updated)},
+			field{"stale_after", after},
+		)
+		if err != nil {
+			return err
+		}
+		if err := w.born(slug, "metric", []edge{{"computed_over", over}}, d, tags, false, name, after); err != nil {
+			return err
+		}
+	}
+
+	for i := range c.Join {
+		from, to := datasets[i%len(datasets)], datasets[(i+1)%len(datasets)]
+		d := w.age()
+		tags := w.sample(Tags, 1)
+		after := w.nextStaleAfter()
+		slug, err := k.add("join",
+			field{"id", from + "_to_" + to},
+			field{"from", from}, field{"to", to},
+			field{"from_columns", "id"}, field{"to_columns", from + "_id"},
+			field{"tags", strings.Join(tags, ",")},
+			field{"created", iso(d.created)}, field{"updated", iso(d.updated)},
+			field{"stale_after", after},
+		)
+		if err != nil {
+			return err
+		}
+		if err := w.born(slug, "join", []edge{{"from", from}, {"to", to}}, d, tags, false, slug, after); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // reviewAll records reviews through `khub verify`, by position and past the
 // entities in skip: one in eight reviewed by a human, one in eight by a
 // machine, one in sixteen by a machine and then a human (the human wins). One
@@ -895,11 +982,14 @@ func boolFlag(b bool) string {
 // Manifest is the ground truth `smoke.sh` and the bench read. Field order is
 // the JSON key order; every map is emitted with sorted keys by encoding/json.
 type Manifest struct {
-	Generated Generated      `json:"generated"`
-	Total     int            `json:"total"`
-	PerType   map[string]int `json:"per_type"`
-	Orphans   []string       `json:"orphans"`
-	Drafts    int            `json:"drafts"`
+	Generated Generated `json:"generated"`
+	Total     int       `json:"total"`
+	// Rows counts the entities stored as rows of a collection file, which have
+	// no file of their own.
+	Rows    int            `json:"rows"`
+	PerType map[string]int `json:"per_type"`
+	Orphans []string       `json:"orphans"`
+	Drafts  int            `json:"drafts"`
 	// Requirements written without `realized_in` — the orphan gap by design.
 	MissingRealizedIn int `json:"missing_realized_in"`
 	// Stale is past the age threshold only, as `status` counts it;
@@ -1001,7 +1091,7 @@ type Probes struct {
 	LinkTarget string `json:"link_target"`
 }
 
-func (w *world) manifest(scale int, seed uint64, version string, typeNames []string, exempt, singleton map[string]bool,
+func (w *world) manifest(scale int, seed uint64, version string, typeNames []string, exempt, singleton, rows map[string]bool,
 	chain []string, unlinked map[string]bool, needleID string) *Manifest {
 	w.index()
 
@@ -1039,8 +1129,12 @@ func (w *world) manifest(scale int, seed uint64, version string, typeNames []str
 	for _, t := range typeNames {
 		perType[t] = 0
 	}
+	nRows := 0
 	for _, slug := range w.order {
 		perType[w.types[slug]]++
+		if rows[w.types[slug]] {
+			nRows++
+		}
 	}
 
 	tagCounts := map[string]int{}
@@ -1119,6 +1213,7 @@ func (w *world) manifest(scale int, seed uint64, version string, typeNames []str
 	return &Manifest{
 		Generated:         Generated{Scale: scale, Seed: seed, Today: iso(w.today), Preset: Preset, KhubVersion: version},
 		Total:             len(w.order),
+		Rows:              nRows,
 		PerType:           perType,
 		Orphans:           w.orphans(exempt),
 		Drafts:            len(w.drafts),
@@ -1261,6 +1356,10 @@ func Build(o Options) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
+	say("  semantic     %d datasets, %d metrics, %d joins", plan.Dataset, plan.Metric, plan.Join)
+	if err := w.makeSemantic(k, plan); err != nil {
+		return nil, err
+	}
 	say("  reviews")
 	if err := w.reviewAll(k, scaffolded); err != nil {
 		return nil, err
@@ -1272,11 +1371,11 @@ func Build(o Options) (*Manifest, error) {
 
 	// Declared configuration, read from khub because it is authored input the
 	// generator must agree with, not an answer it is checking.
-	typeNames, exempt, singleton, err := schemaTypes(k)
+	typeNames, exempt, singleton, rows, err := schemaTypes(k)
 	if err != nil {
 		return nil, err
 	}
-	m := w.manifest(o.Scale, o.Seed, version, typeNames, exempt, singleton, chain, unlinked, needleID)
+	m := w.manifest(o.Scale, o.Seed, version, typeNames, exempt, singleton, rows, chain, unlinked, needleID)
 	payload, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return nil, err
@@ -1297,33 +1396,35 @@ func Build(o Options) (*Manifest, error) {
 }
 
 // schemaTypes reads the declared type list, each type's `orphan` exemption,
-// and which types are singletons.
-func schemaTypes(k *khub) ([]string, map[string]bool, map[string]bool, error) {
+// which types are singletons, and which store their entities as collection
+// rows.
+func schemaTypes(k *khub) ([]string, map[string]bool, map[string]bool, map[string]bool, error) {
 	out, err := k.run("schema", "types", "--format", "json")
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	var names []string
 	if err := json.Unmarshal(out, &names); err != nil {
-		return nil, nil, nil, fmt.Errorf("khub schema types: unreadable payload %q: %w", out, err)
+		return nil, nil, nil, nil, fmt.Errorf("khub schema types: unreadable payload %q: %w", out, err)
 	}
-	exempt, singleton := map[string]bool{}, map[string]bool{}
+	exempt, singleton, rows := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, name := range names {
 		out, err := k.run("schema", "show", name, "--format", "json")
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		var view struct {
 			Orphan bool   `json:"orphan"`
 			Layout string `json:"layout"`
 		}
 		if err := json.Unmarshal(out, &view); err != nil {
-			return nil, nil, nil, fmt.Errorf("khub schema show %s: unreadable payload: %w", name, err)
+			return nil, nil, nil, nil, fmt.Errorf("khub schema show %s: unreadable payload: %w", name, err)
 		}
 		exempt[name] = view.Orphan
 		singleton[name] = view.Layout == "singleton"
+		rows[name] = view.Layout == "collection"
 	}
-	return names, exempt, singleton, nil
+	return names, exempt, singleton, rows, nil
 }
 
 // Read loads a manifest written beside a workspace.

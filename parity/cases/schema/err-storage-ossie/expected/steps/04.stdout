@@ -1,0 +1,1 @@
+{"error": {"code": "invalid_schema", "message": "Types 'dataset' and 'metric' read Ossie models at 'model.yaml' and 'semantic.yaml'; a workspace holds one semantic model, so give every `format: ossie` type the same path"}}

@@ -40,6 +40,7 @@ type typeDef struct {
 	Layout    string          `json:"layout"`
 	Format    string          `json:"format"`
 	Path      *string         `json:"path"`
+	Rows      string          `json:"rows"`
 	Paths     []string        `json:"paths"`
 	IDPrefix  json.RawMessage `json:"id_prefix"`
 	IDDate    bool            `json:"id_date"`

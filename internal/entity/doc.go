@@ -6,11 +6,11 @@ package entity
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"path/filepath"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/collection"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/index"
@@ -64,10 +64,7 @@ func collectionFile(root string, rtype *schema.ResolvedType) string {
 // locator is the row address `path#slug` for a collection row; "" for per-item
 // layouts (Python's None).
 func locator(rtype *schema.ResolvedType, slug string) string {
-	if rtype.Storage.Layout != schema.LayoutCollection {
-		return ""
-	}
-	return rtype.CollectionRelpath() + "#" + slug
+	return rtype.RowLocator(slug)
 }
 
 // sink is where a write verb's publication goes. The real one writes through
@@ -129,46 +126,44 @@ func mutateCollection(
 	root string, rtype *schema.ResolvedType, out sink, mutate func(rows *omap.Map) (bool, error),
 ) (bool, error) {
 	path := collectionFile(root, rtype)
-	text, rows, err := readCollection(root, rtype)
+	doc, err := readCollection(root, rtype)
 	if err != nil {
 		return false, err
 	}
-	write, err := mutate(rows)
+	write, err := mutate(doc.Rows(rtype))
 	if err != nil {
 		return false, err
 	}
 	if !write { // no-op: leave the file untouched (no spurious rewrite)
 		return false, nil
 	}
-	// Comment-preserving write first: a hand-maintained yaml collection
-	// carries a header, inter-row and trailing comments that ruamel keeps
-	// across an edit (docs/collections-design.md). A change not expressible
-	// in place re-emits the whole file, which is byte-correct but drops the
-	// comments.
-	dumped, dumpErr := canon.SpliceOrDumpCollection(text, rows, rtype.Storage.Fmt)
+	// A hand-maintained yaml collection carries a header, inter-row and
+	// trailing comments that survive an edit (docs/collections-design.md). A
+	// change not expressible in place re-emits the whole file, which is
+	// byte-correct but drops the comments.
+	dumped, _, dumpErr := doc.Render()
 	if dumpErr != nil {
 		return false, dumpErr
 	}
 	if err := out.mkdirAll(root, filepath.Dir(path)); err != nil {
 		return false, err
 	}
-	return dumped != text, out.publish(root, path, []byte(dumped), false)
+	return dumped != doc.Text(), out.publish(root, path, []byte(dumped), false)
 }
 
-// readCollection is the collection file's text and rows as a write reads them;
-// a missing file is zero rows, one khub cannot round-trip refuses.
-func readCollection(root string, rtype *schema.ResolvedType) (string, *omap.Map, error) {
+// readCollection is the collection file as a write reads it; a missing file is
+// zero rows, one khub cannot round-trip refuses.
+func readCollection(root string, rtype *schema.ResolvedType) (*collection.Doc, error) {
 	path := collectionFile(root, rtype)
 	text, err := canon.ReadTextIn(root, path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", nil, err
+		return nil, err
 	}
-	rows, err := canon.LoadCollection(text, rtype.Storage.Fmt)
+	doc, err := collection.Load(text, rtype)
 	if err != nil {
-		return "", nil, errs.New("malformed_entity", fmt.Sprintf(
-			"Refusing to write %s: cannot round-trip it (%s)", filepath.Base(path), err.Error()))
+		return nil, errs.CannotRoundTrip(filepath.Base(path), err.Error())
 	}
-	return text, rows, nil
+	return doc, nil
 }
 
 // writeNew writes a brand-new entity file exclusively (O_EXCL): fs.ErrExist if

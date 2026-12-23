@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/endgame-build/khub/internal/collection"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/omap"
@@ -199,9 +200,11 @@ func PlanSlug(rtype *schema.ResolvedType, meta *omap.Map, idx *index.Index) (slu
 	if collection {
 		rows := idx.Collections[rtype.Name] // the scan holds the rows of a file that parsed
 		if rows == nil {
-			if _, rows, err = readCollection(idx.Root, rtype); err != nil {
+			doc, err := readCollection(idx.Root, rtype)
+			if err != nil {
 				return "", "", err
 			}
+			rows = doc.Rows(rtype)
 		}
 		if _, taken := rows.Get(slug); taken {
 			return "", "", errs.SlugTaken(slug, rtype.Name, errs.Extracted)
@@ -224,4 +227,40 @@ func PlanSlug(rtype *schema.ResolvedType, meta *omap.Map, idx *index.Index) (slu
 		return slug, "", nil
 	}
 	return slug, relSlash(idx.Root, file), nil
+}
+
+// ModelPlan is the semantic models of a workspace as a run of creates would
+// leave them, with nothing written.
+type ModelPlan struct {
+	root string
+	docs map[string]*collection.Doc // by workspace-relative path
+}
+
+// NewModelPlan is the models as the workspace holds them.
+func NewModelPlan(root string) *ModelPlan {
+	return &ModelPlan{root: root, docs: map[string]*collection.Doc{}}
+}
+
+// Add puts a new item in its model, or returns the refusal create would raise
+// for it and leaves the model as it was. A type no model stores passes.
+func (p *ModelPlan) Add(rtype *schema.ResolvedType, slug string, meta *omap.Map, body string) error {
+	if rtype.Storage.Fmt != "ossie" {
+		return nil
+	}
+	rel := rtype.CollectionRelpath()
+	doc := p.docs[rel]
+	if doc == nil {
+		var err error
+		if doc, err = readCollection(p.root, rtype); err != nil {
+			return err
+		}
+		p.docs[rel] = doc
+	}
+	rows := doc.Rows(rtype)
+	rows.Set(slug, newRow(meta, body))
+	if err := doc.Check(); err != nil {
+		rows.Delete(slug)
+		return err
+	}
+	return nil
 }

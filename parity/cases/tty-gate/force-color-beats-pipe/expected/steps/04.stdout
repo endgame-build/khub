@@ -13,6 +13,9 @@
 │ component                    │ 1         │
 │ api                          │ 0         │
 │ repo                         │ 0         │
+│ dataset                      │ 0         │
+│ metric                       │ 0         │
+│ join                         │ 0         │
 │ draft / active               │ 0 / 3     │
 │ orphan                       │ 1         │
 │ stale                        │ 0         │

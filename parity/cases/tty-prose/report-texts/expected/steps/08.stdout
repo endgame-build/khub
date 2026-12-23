@@ -1,4 +1,4 @@
-# khub extraction contract: build-hub@0.7.0
+# khub extraction contract: build-hub@0.8.0
 
 Extract every record the source supports into the envelope below.
 

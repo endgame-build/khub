@@ -71,6 +71,8 @@ func TestUpgradeKeepsLocationsAcrossVersions(t *testing.T) {
 			Location{"file", "md", "notes"}, Location{"file", "json", "notes"}, []string{"format"}},
 		{"a changed shipped layout", shipped, "  note: {layout: collection, format: jsonl, path: notes.jsonl}\n",
 			Location{"file", "md", "notes"}, Location{"collection", "jsonl", "notes.jsonl"}, []string{"layout", "format", "path"}},
+		{"a type shipped into a semantic model", shipped, "  note: {layout: collection, format: ossie, rows: datasets, path: model.yaml}\n",
+			Location{"file", "md", "notes"}, Location{"collection", "ossie", "model.yaml"}, []string{"layout", "format", "path", "rows"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src, root := locationWorkspace(t, shipped)
@@ -205,6 +207,8 @@ func TestMigrateFlags(t *testing.T) {
 		{Location{"singleton", "md", "a.md"}, Location{"singleton", "md", "b.md"}, ""},
 		{file, Location{"file", "md", "notes/{area}/{slug}.md"}, ""},
 		{Location{"file", "md", "notes/{area}/{slug}.md"}, file, "--path notes"},
+		{Location{"collection", "ossie", "a.yaml"}, Location{"collection", "ossie", "b.yaml"}, ""},
+		{file, Location{"collection", "ossie", "b.yaml"}, ""},
 	} {
 		if got := strings.Join(MigrateFlags(tc.from, tc.to), " "); got != tc.want {
 			t.Errorf("%+v -> %+v: %q, want %q", tc.from, tc.to, got, tc.want)

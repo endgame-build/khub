@@ -1,0 +1,40 @@
+# Writes to an Ossie semantic model change only the item they touch: a
+# review, an edit and a link land in the item's KHUB entry, created at the
+# item's end when it has none; a join's `to` is rewritten in place; a new
+# dataset is appended to its list; a removed metric takes exactly its lines.
+# Comments, flow mappings and every other item keep their bytes, as the
+# final `cat` shows.
+steps:
+- argv: ["init", "preset-semantic", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- sh: |
+    cat > semantic.yaml <<'MODEL'
+    version: 0.3.0.dev0
+    name: acme
+    # the datasets
+    datasets:
+      - name: orders   # main table
+        source: sales.public.orders
+      # customers next
+      - name: customers
+        source: sales.public.customers
+    relationships:
+      - name: orders_to_customers
+        from: orders
+        to: orders
+        from_columns: [customer_id]
+        to_columns: [id]
+    metrics:
+      - name: revenue
+        expression: {sql: SUM(orders.amount)}   # gross
+      - name: order_count
+        expression: {sql: COUNT(orders.order_id)}
+    MODEL
+- argv: ["verify", "revenue", "--by", "human:ana", "--format", "json"]
+- argv: ["edit", "customers", "--description", "One row per customer.", "--format", "json"]
+- argv: ["edit", "orders_to_customers", "--to", "customers", "--format", "json"]
+- argv: ["link", "revenue", "computed_over", "orders", "--format", "json"]
+- argv: ["add", "dataset", "--id", "refunds", "--source", "sales.public.refunds", "--format", "json"]
+- argv: ["add", "metric", "--id", "refund_total", "--expression", "SUM(refunds.amount)", "--format", "json"]
+- argv: ["remove", "order_count", "--force", "--format", "json"]
+- sh: cat semantic.yaml
+- argv: ["check", "--format", "json"]

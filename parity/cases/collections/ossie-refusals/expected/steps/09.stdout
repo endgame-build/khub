@@ -1,0 +1,1 @@
+{"id": "dataset/orders", "type": "dataset", "slug": "orders", "path": "semantic.yaml", "frontmatter": {"source": "sales.public.orders", "created": "2026-01-15", "updated": "2026-01-15", "generated": {"by": "khub", "at": "2026-01-15T00:00:00Z"}, "type": "dataset"}, "body": "", "locator": "semantic.yaml#datasets/orders", "trust": "unverified"}

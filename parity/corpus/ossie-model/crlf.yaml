@@ -1,0 +1,11 @@
+version: 0.3.0.dev0
+name: crlf
+datasets:
+  - name: a
+    source: s.a
+    description: First.
+  - name: b
+    source: s.b
+metrics:
+  - name: m
+    expression: {sql: COUNT(a.x)}

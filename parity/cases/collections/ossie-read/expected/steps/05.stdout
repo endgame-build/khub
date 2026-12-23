@@ -1,0 +1,1 @@
+[{"id": "join/orders_to_customers", "type": "join", "slug": "orders_to_customers", "predicate": "to", "direction": "in", "derived": true, "depth": 1, "trust": "unverified"}]

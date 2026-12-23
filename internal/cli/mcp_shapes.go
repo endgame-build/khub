@@ -205,7 +205,7 @@ func jsRowsOrReceipt(row, applied *omap.Map) *omap.Map {
 func jsTypeView() *omap.Map {
 	return jsObject(
 		"name", jsType("string"), "layout", jsType("string"), "format", jsType("string"),
-		"path", jsType("string", "null"), "paths", jsStrings(),
+		"path", jsType("string", "null"), "paths", jsStrings(), "rows", jsType("string"),
 		"id_ordinal", jsType("boolean"), "path_refs", jsType("boolean"),
 		"id_prefix", omap.New(), "id_date", jsType("boolean"), "id_shape", jsType("string", "null"),
 		"required", jsType("boolean"), "orphan", jsType("boolean"),

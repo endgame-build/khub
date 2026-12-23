@@ -111,6 +111,7 @@ func Conform(root string, env *Envelope, addOptions []string) (*Report, error) {
 			supplied:  suppliedSet(),
 			options:   options,
 			late:      late,
+			models:    entity.NewModelPlan(root),
 		}
 		report := &Report{Entities: make([]EntityReport, 0, len(env.Entities))}
 		metas := make([]*omap.Map, len(env.Entities))
@@ -176,6 +177,7 @@ type conformer struct {
 	supplied  map[string]bool
 	options   map[string]bool                // the options of `khub add`, as spelled
 	late      map[int][]integrity.FieldError // what a later entry makes wrong with an earlier one
+	models    *entity.ModelPlan              // the semantic models with every conformant entry so far
 }
 
 // conformEntity is the verdict on entry i and the record add would write.
@@ -338,6 +340,17 @@ func (c *conformer) conformEntity(i int, ent Extracted, rtype *schema.ResolvedTy
 		}
 	}
 	er.OK = len(er.Errors) == 0 && len(er.Unresolved) == 0
+	if er.OK {
+		body := ""
+		if ent.Body != nil {
+			body = *ent.Body
+		}
+		// A model has rules its items meet together, such as holding a dataset.
+		if err := c.models.Add(rtype, slug, meta, body); err != nil {
+			fail("id", reasonOf(err))
+			er.OK = false
+		}
+	}
 	if mints {
 		c.entry[node] = i
 		c.file[path] = i

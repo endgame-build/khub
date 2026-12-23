@@ -1,0 +1,1 @@
+{"id": "metric/revenue", "type": "metric", "slug": "revenue", "predicate": "computed_over", "target": "orders", "changed": true}

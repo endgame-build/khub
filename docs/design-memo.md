@@ -179,7 +179,7 @@ Each schema file stamps provenance (`# khub-preset: engineering@1.0.0`). The eng
 
 ## Build Presets
 
-The shipped engineering setup is `build-hub`: eleven types spanning product knowledge and architecture in one flat `knowledge/` tree. `build-lite` is an alias that resolves to it. The preset files are authoritative; see [`build-hub-preset.md`](build-hub-preset.md).
+The shipped engineering setup is `build-hub`: fourteen types spanning product knowledge, architecture and the semantic model in one flat `knowledge/` tree. `build-lite` is an alias that resolves to it. The preset files are authoritative; see [`build-hub-preset.md`](build-hub-preset.md).
 
 khub records durable requirements, decisions, architecture, and specs. Live delivery status and test execution stay in specialist tools and link back through `resource`.
 

@@ -1,0 +1,5 @@
+Usage: khub import [OPTIONS]
+Try 'khub import --help' for help.
+╭─ Error ──────────────────────────────────────────────────────────────────────╮
+│ Option '--type-map' maps OKF types; it does not apply to '--ossie'.          │
+╰──────────────────────────────────────────────────────────────────────────────╯

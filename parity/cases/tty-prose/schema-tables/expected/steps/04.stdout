@@ -1,16 +1,19 @@
- schema: build-hub@0.7.0
-┏━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━┓
-┃ type        │ fields │ relations │ layout    ┃
-┡━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━┩
-│ prd         │ 15     │ 4         │ singleton │
-│ arc42       │ 15     │ 4         │ singleton │
-│ capability  │ 15     │ 4         │ file      │
-│ actor       │ 15     │ 4         │ file      │
-│ use-case    │ 16     │ 7         │ file      │
-│ requirement │ 17     │ 7         │ file      │
-│ adr         │ 16     │ 6         │ file      │
-│ system      │ 16     │ 4         │ file      │
-│ component   │ 20     │ 8         │ file      │
-│ api         │ 16     │ 6         │ file      │
-│ repo        │ 16     │ 4         │ file      │
-└─────────────┴────────┴───────────┴───────────┘
+ schema: build-hub@0.8.0
+┏━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━┓
+┃ type        │ fields │ relations │ layout     ┃
+┡━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━┩
+│ prd         │ 15     │ 4         │ singleton  │
+│ arc42       │ 15     │ 4         │ singleton  │
+│ capability  │ 15     │ 4         │ file       │
+│ actor       │ 15     │ 4         │ file       │
+│ use-case    │ 16     │ 7         │ file       │
+│ requirement │ 17     │ 7         │ file       │
+│ adr         │ 16     │ 6         │ file       │
+│ system      │ 16     │ 4         │ file       │
+│ component   │ 20     │ 8         │ file       │
+│ api         │ 16     │ 6         │ file       │
+│ repo        │ 16     │ 4         │ file       │
+│ dataset     │ 21     │ 4         │ collection │
+│ metric      │ 18     │ 5         │ collection │
+│ join        │ 18     │ 6         │ collection │
+└─────────────┴────────┴───────────┴────────────┘

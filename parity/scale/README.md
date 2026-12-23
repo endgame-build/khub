@@ -45,8 +45,9 @@ machine — the same claim the parity suite carries.
 ## The corpus
 
 A fake payments platform: 1 prd, 1 arc42, ~45 repos, ~110 components
-(services, our libraries, and the vendors we sit on), ~260 requirements across
-all four kinds, and ~130 decisions at `-scale 550`. It is **generated, never
+(services, our libraries, and the vendors we sit on), ~215 requirements across
+all four kinds, ~130 decisions, and a semantic model of ~17 datasets, ~17
+metrics and ~11 joins at `-scale 550`. It is **generated, never
 committed** — the default lives under `$TMPDIR/khub-scale/`, outside the
 checkout, and the generator puts it back in about ten seconds.
 
@@ -74,6 +75,10 @@ The shape is deliberate, not random:
 - **One deliberate supersession chain** of known length, kept clear of the
   scattered pairs, so `history` has an expected answer from either end.
 - **A needle** (`xylotrope`) planted in exactly one body, so `search` does too.
+- **One semantic model.** The datasets, metrics and joins are rows of the
+  build-hub model file, so they have no file of their own. Each metric is
+  `computed_over` the one dataset its expression names, and the joins chain
+  each dataset to the next.
 - **Expiry and reviews by position**, not by the PRNG, so the rest of the
   corpus draws what it would without them. One entity in nine is written
   with a `stale_after` half a year before the pinned day, and one in nine
@@ -105,8 +110,8 @@ cases. It is computed from the generator's **own** model of the graph — an
 independent implementation of "orphan", "transitive closure", "one hop",
 "stale", "expired", "trust tier" — never read back out of khub. The only
 things it takes from khub are declared configuration: the type list, each
-type's `orphan` exemption and which types are singletons, which are authored
-input, not computed answers.
+type's `orphan` exemption, which types are singletons and which store
+collection rows, all authored input, not computed answers.
 
 That is the point. A smoke test that compares khub's output to khub's output
 only proves khub is consistent with itself. Every assertion in `smoke.sh` is

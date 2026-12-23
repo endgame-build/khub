@@ -1,0 +1,4 @@
+storage:
+  dataset: { layout: collection, format: ossie, path: semantic.yaml, rows: datasets }
+  metric: { layout: collection, format: ossie, path: semantic.yaml, rows: metrics }
+  join: { layout: collection, format: ossie, path: semantic.yaml, rows: relationships }

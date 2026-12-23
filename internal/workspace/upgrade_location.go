@@ -37,8 +37,9 @@ type KeptLocation struct {
 }
 
 // locationKeys are the storage keys that say where a type's entities are. They
-// mean nothing apart, so upgrade keeps or replaces them together.
-var locationKeys = []string{"layout", "format", "path"}
+// mean nothing apart, so upgrade keeps or replaces them together. `rows` names
+// the list of a semantic model that holds them.
+var locationKeys = []string{"layout", "format", "path", "rows"}
 
 // settleLocations returns the shipped storage document with every type the
 // workspace already stores left where it is, at any preset version: the
@@ -258,9 +259,11 @@ func keptLocations(merged *flattened, resolved *schema.ResolvedSchema) ([]KeptLo
 
 // MigrateFlags are the `khub layout migrate` flags that move a type from one
 // location to another, or nil where that verb cannot: a singleton has no layout
-// to change, and a path template is written by hand.
+// to change, a path template is written by hand, and a semantic model is one file
+// that several types share.
 func MigrateFlags(from, to Location) []string {
-	if from.Layout == schema.LayoutSingleton || to.Layout == schema.LayoutSingleton || strings.ContainsAny(to.Path, "{}") {
+	if from.Layout == schema.LayoutSingleton || to.Layout == schema.LayoutSingleton || strings.ContainsAny(to.Path, "{}") ||
+		from.Format == "ossie" || to.Format == "ossie" {
 		return nil
 	}
 	var flags []string

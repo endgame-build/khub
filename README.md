@@ -96,7 +96,7 @@ A preset is a canonical ontology for one domain — a directory holding its thre
 **Two presets ship today:**
 
 - **`firm-ops`** — the operating graph of a consulting and delivery firm (client, project, person, opportunity, meeting, and more); see [`docs/firm-ops-preset.md`](docs/firm-ops-preset.md).
-- **`build-hub`** — the knowledge hub of a build project: eleven types (prd, arc42, capability, actor, use-case, requirement, adr, system, component, api, repo) in one flat `knowledge/`; see [`docs/build-hub-preset.md`](docs/build-hub-preset.md). `build-lite` is an alias — `khub init build-lite` resolves to it and records `build-hub`. New to khub? Start with [`docs/getting-started.md`](docs/getting-started.md).
+- **`build-hub`** — the knowledge hub of a build project: fourteen types (prd, arc42, capability, actor, use-case, requirement, adr, system, component, api, repo, dataset, metric, join) in one flat `knowledge/`; see [`docs/build-hub-preset.md`](docs/build-hub-preset.md). `build-lite` is an alias — `khub init build-lite` resolves to it and records `build-hub`. New to khub? Start with [`docs/getting-started.md`](docs/getting-started.md).
 
 ## Agent skills
 

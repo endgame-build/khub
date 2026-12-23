@@ -230,9 +230,8 @@ func over(root string, resolved *schema.ResolvedSchema, idx *index.Index, staleD
 // Path is the shared inventory file; "" otherwise) and its Section.
 func locate(hits []Hit, resolved *schema.ResolvedSchema, idx *index.Index, mk marks) {
 	for i := range hits {
-		rtype, ok := resolved.Types.Get(hits[i].Type)
-		if ok && rtype.Storage.Layout == schema.LayoutCollection {
-			hits[i].Locator = hits[i].Path + "#" + hits[i].Slug
+		if rtype, ok := resolved.Types.Get(hits[i].Type); ok {
+			hits[i].Locator = rtype.RowLocator(hits[i].Slug)
 		}
 		node := index.Node{Type: hits[i].Type, Slug: hits[i].Slug}
 		hits[i].Section = section(hits[i], mk,

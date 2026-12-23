@@ -4,6 +4,70 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+khub reads and writes an [Apache Ossie](https://github.com/apache/ossie)
+semantic model: one `semantic.yaml` whose datasets, metrics and joins are
+entities like any other, reviewed with `verify`, linked, and checked by
+`check`, while BI tools and other agents read the same file. khub holds the
+definitions only; it records no metric values. The build-hub preset declares
+the three types, and `khub import --ossie` merges a model another tool wrote.
+
+### Breaking
+
+- **An older khub cannot read a build-hub 0.8.0 workspace.** Its
+  `storage.yaml` gives the semantic types a `rows` key, which khub 0.39.0 and
+  earlier refuse with `raw_linkml_smuggled` (`Unknown construct 'rows'`).
+  Move everyone working in a repository to the new version together, CI
+  included.
+
+### Added
+
+- **`format: ossie` collection storage.** A `layout: collection` type with
+  `format: ossie` and `rows: datasets`, `metrics` or `relationships` reads one
+  list of an Ossie `0.3.0.dev0` semantic model. Up to three types share the
+  file, one list each, and a workspace holds one model. An item's `name` is
+  its id, its keys are its fields, `ai_context.synonyms` reads as `aliases`,
+  and khub's own fields live in the item's `nonportable_extensions` entry for
+  vendor `KHUB`, which other tools keep. A record's `locator` is
+  `semantic.yaml#metrics/revenue`, and `khub schema --format json` shows
+  `rows`. See [docs/cli.md](docs/cli.md#semantic-models-format-ossie).
+- **Writes to the model change only the item they touch.** The YAML writer
+  splices inside list items, matched by `name`, so an edit, a link, a review,
+  an added or a removed item leaves every comment and every other item's bytes
+  as they were. A change to an item written as a flow mapping rewrites that
+  item alone.
+- **`khub import --ossie <file>`** merges another tool's model into the
+  workspace's, by name within each list. A new item lands as a draft, and an
+  item the model does not hold stays. An existing item takes the model's keys
+  and keeps khub's fields, so an edit made in khub to one of those keys is
+  replaced; the report names the keys each update replaced (`changed`). Keys
+  the input carries stay on its items as written, even ones Ossie does not
+  define. Each metric's SQL links the datasets it names through the metric
+  type's relation to datasets. `--dry-run` writes nothing. A file that is not
+  a model refuses with `import_model_unreadable`.
+- **The other commands know the model.** `khub mcp` reads its items, and
+  `khub_schema` gives `rows`. `khub schema conform` refuses an entry the model
+  would refuse, such as a metric before any dataset. `khub layout migrate`
+  refuses to move a type in or out of the model (`migrate_target`), because
+  several types share the file; move the file and edit each type's path.
+- **build-hub 0.8.0** declares `dataset`, `metric` and `join`, stored in
+  `knowledge/semantic.yaml`; a metric names the datasets it is
+  `computed_over`. `khub upgrade` brings an existing build-hub workspace to
+  0.8.0, and its model stays absent until the first dataset is added. A
+  workspace that already stores a type under one of those names keeps it where
+  it is.
+- **`ossie_needs_dataset`.** An Ossie model holds at least one dataset, so a
+  first metric or join, and removing the last dataset, refuse.
+
+### Changed
+
+- **`khub import` takes exactly one of `--okf` and `--ossie`.** With neither
+  it says `Missing option '--okf' or '--ossie'.`, and `--type-map` applies to
+  `--okf` only.
+- **Two collection messages are reworded.** The refusal of an unknown
+  collection format names `ossie` among the formats, and the refusal of two
+  slug-keyed types sharing a file gives the reason that still holds: each
+  type would claim every row.
+
 ## [0.39.0] — 2026-12-23
 
 - **`khub mcp` serves a workspace to an agent that has no shell**, such as the

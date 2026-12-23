@@ -12,3 +12,6 @@
 policy:
   prd:   { required: true, orphan: true }
   arc42: { orphan: true }
+  dataset: { orphan: true }   # a model item may stand alone: a dataset no metric reads yet is no gap
+  join:    { orphan: true }
+  metric:  { orphan: true }
