@@ -64,14 +64,34 @@ linters:
             - pkg: github.com/yuin/goldmark
               desc: "only internal/explore may import the Markdown parser (it builds the serve page's body tree)"
         # The JSON Schema library checks khub's Ossie output against the
-        # upstream schemas. It is a test oracle and never links into khub.
+        # upstream schemas, and the parity fixtures against the output schemas
+        # of the MCP tools. It is a test oracle and never links into khub.
         jsonschema-oracle:
           list-mode: lax
           files:
             - "!**/internal/ossie/ossietest/*.go"
+            - "!**/internal/cli/mcp_test.go"
           deny:
             - pkg: github.com/santhosh-tekuri/jsonschema
-              desc: "only internal/ossie/ossietest may import the JSON Schema library (a test oracle for Ossie conformance)"
+              desc: "only internal/ossie/ossietest and internal/cli/mcp_test.go may import the JSON Schema library (a test oracle)"
+        # `khub mcp` speaks on stdin and stdout and never on the network. The
+        # SDK also ships HTTP transports, so it stays in one package, and that
+        # package may not reach for a listener.
+        mcp-choke-point:
+          list-mode: lax
+          files:
+            - "!**/internal/mcpserve/*.go"
+          deny:
+            - pkg: github.com/modelcontextprotocol/go-sdk
+              desc: "only internal/mcpserve may import the MCP SDK"
+        mcp-no-network:
+          list-mode: lax
+          files:
+            - "**/internal/mcpserve/*.go"
+            - "**/internal/cli/mcp*.go"
+          deny:
+            - pkg: net
+              desc: "khub mcp opens no socket; it speaks on stdin and stdout"
         ossietest-in-tests:
           list-mode: lax
           files:

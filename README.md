@@ -123,6 +123,8 @@ npx skills add endgame-build/khub -s setup    # only setup, on a machine with no
 
 On a machine with no khub yet, install `setup` and ask the agent to set khub up.
 
+**A host with no shell — `khub mcp`.** It serves the read commands as MCP tools over stdin and stdout, for a host such as the Claude Desktop chat. Setup and the tools: [MCP server](docs/cli.md#mcp-server).
+
 **Status:** v1 engine shipped and in daily use on a live firm-operations corpus that cut over from hand-rolled scripts. Design rationale in [`docs/design-memo.md`](docs/design-memo.md); the collections row model in [`docs/collections-design.md`](docs/collections-design.md).
 
 ## License

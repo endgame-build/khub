@@ -1,0 +1,7 @@
+# Outside a workspace the server does not start. The refusal is prose on stderr,
+# where an MCP host shows it, and stdout stays empty.
+normalize: [mcp-server-version]
+steps:
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}

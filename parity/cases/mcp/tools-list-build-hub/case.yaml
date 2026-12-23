@@ -1,0 +1,9 @@
+# The tools of a build-hub workspace: one per read command, sorted by name. The field
+# names in khub_query, khub_get and khub_retrieve come from the resolved schema;
+# nothing else differs between presets. plugin/budget.json caps the size.
+normalize: [mcp-server-version]
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}

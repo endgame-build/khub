@@ -28,6 +28,12 @@
   and depguard keeps both the library and that package out of every non-test
   file, so the binary never links it. khub's own reader stays the hand-written
   walk in `internal/schema`.
+  `internal/cli/mcp_test.go` uses the same library to hold `khub mcp`'s output
+  schemas against the parity fixtures.
+- **modelcontextprotocol/go-sdk** carries the MCP protocol for `khub mcp`: the
+  stateless 2026-07-28 revision and the `initialize` versions before it. Only
+  `internal/mcpserve` imports it. khub hands it JSON already encoded by
+  `internal/canon`, so it never encodes a khub document.
 - `os.Root` (Go 1.24+) confines workspace storage operations and resists path
   swaps. Keep the explicit schema path checks and symlink refusals around it.
 

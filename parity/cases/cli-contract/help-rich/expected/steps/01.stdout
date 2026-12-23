@@ -61,6 +61,8 @@
 │             viz [--out F] [--open] [--type T] [--aspect A].                  │
 │ serve       Serve a read-only graph view on loopback: khub serve [--port     │
 │             7777] [--aspect A].                                              │
+│ mcp         Serve the read commands as MCP tools on stdio, for a host with   │
+│             no shell: khub -C <path> mcp.                                    │
 │ backfill    Backfill missing dates and frontmatter: khub backfill [--type T] │
 │             [--infer-type] [--dry-run].                                      │
 │ wire        Wire the workspace into agent context files (CLAUDE.md gets      │

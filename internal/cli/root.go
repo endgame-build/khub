@@ -250,6 +250,7 @@ func newRoot() *cobra.Command {
 	registerImport(root)
 	registerViz(root)
 	registerServe(root)
+	registerMcp(root)
 	registerBackfill(root)
 	registerWire(root)
 	registerSchema(root)
@@ -371,6 +372,30 @@ func richBox(title, body string) string {
 	}
 	bottom := "╰" + strings.Repeat("─", width-2) + "╯"
 	return top + "\n" + strings.Join(rows, "\n") + "\n" + bottom
+}
+
+// unboxRich is the message richBox drew into text, on one line, or all of text
+// when it holds no box.
+func unboxRich(text string) string {
+	_, box, found := strings.Cut(text, "╭─ ")
+	if !found {
+		return strings.TrimSpace(text)
+	}
+	message, folded := "", true
+	for row := range strings.Lines(box) {
+		row, ok := strings.CutPrefix(strings.TrimRight(row, "\r\n"), "│ ")
+		if !ok {
+			continue
+		}
+		row = strings.TrimSuffix(row, " │")
+		if !folded {
+			message += " "
+		}
+		// A row with no space in it is a word cut at the margin.
+		folded = !strings.Contains(row, " ")
+		message += strings.TrimRight(row, " ")
+	}
+	return message
 }
 
 // reRichWord is Rich's own word splitter (rich/_wrap.py `re_word`): each chunk

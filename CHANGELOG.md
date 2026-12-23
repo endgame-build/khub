@@ -6,6 +6,16 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ### Added
 
+- **`khub mcp`, a read-only MCP server over stdin and stdout.** It is for a host
+  that has no shell, such as the Claude Desktop chat. 21 read commands are
+  tools (`khub_query`, `khub_get`, `khub_check` and 18 more), generated from the
+  command tree and the workspace's schema. A call runs khub and returns the
+  command's JSON. No tool writes, and the server opens no socket. At most 8 calls
+  run at once, and an answer over 1 MiB is refused. It speaks MCP 2026-07-28 and
+  the `initialize` versions back to 2024-11-05, without batches. See
+  [MCP server](docs/cli.md#mcp-server).
+- Error codes `mcp_needs_pipe`, `unknown_argument`, `invalid_argument` and
+  `answer_too_large`, all from `khub mcp`.
 - **Extraction scaffold and conformance.** `khub schema scaffold [--type <t>]`
   emits the resolved schema as the contract an extractor outside khub fills in
   — every type's fields with kind, enum, pattern and required flag, the rule
@@ -59,7 +69,8 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   is a plain scalar again in md or yaml; a migration stamps nothing and
   leaves `status` as it is. `storage.yaml` keeps
   every other byte: the type's entry is spliced in place, CRLF included.
-  `khub layout` lists where every type lands.
+  `khub layout` lists where every type lands, and is the `khub_layout` tool of
+  `khub mcp`. The migration writes, so it is no tool.
 - **`khub upgrade` names every type the preset stores elsewhere.**
   `locations_kept` gives the kept and the shipped location, and the
   `khub layout migrate` command that follows the preset.
@@ -80,6 +91,17 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   ship a new location; an existing workspace follows it when the user runs the
   command the upgrade prints. A location the new schema cannot hold refuses the
   upgrade (`location_conflict`, exit 2) with nothing written.
+
+### Changed
+
+- A command prints its JSON as it encodes it, so `khub get` with many mentions of
+  one large entity holds that entity in memory once. The bytes are the same.
+
+### Fixed
+
+- A very deeply nested `.json` file no longer crashes the commands that read the
+  workspace. khub reads up to 10,000 levels and reports a deeper file as
+  malformed.
 
 ## [0.38.1] — 2026-12-22
 
