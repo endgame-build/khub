@@ -1,0 +1,35 @@
+# A client on a protocol version before 2026-07-28 opens with `initialize`, and the
+# server answers with the version it asked for. Those versions carry an object
+# as structured content and nothing else, so a tool that prints a list answers
+# with text alone, and `tools/list` leaves out an output schema that is not an
+# object's.
+normalize: [mcp-server-version]
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"parity","version":"0"}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"parity","version":"0"}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"parity","version":"0"}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"parity","version":"0"}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"parity","version":"0"}}}
+    {"jsonrpc":"2.0","method":"notifications/initialized"}
+    {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"parity","version":"0"}}}
+    {"jsonrpc":"2.0","method":"notifications/initialized"}
+    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"khub_schema_types","arguments":{}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"parity","version":"0"}}}
+    {"jsonrpc":"2.0","method":"notifications/initialized"}
+    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"khub_status","arguments":{}}}

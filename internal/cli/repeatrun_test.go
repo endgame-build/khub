@@ -204,7 +204,7 @@ var refusalCalls = [][]string{
 // their dry runs.
 var mutatingVerbs = map[string]bool{
 	"init": true, "add": true, "edit": true, "link": true, "unlink": true,
-	"remove": true, "serve": true, "schema snapshot": true, "verify": true, "import": true,
+	"remove": true, "serve": true, "mcp": true, "schema snapshot": true, "verify": true, "import": true,
 }
 
 func TestEveryCommandIsClassified(t *testing.T) {

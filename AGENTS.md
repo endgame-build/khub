@@ -92,7 +92,7 @@ them is a behaviour change: re-record deliberately, review the diff, and say why
 in the commit. Never re-record to make a red suite green. The same discipline
 holds for every recorded number: `parity/scale/footprint.json` (bytes per read),
 `parity/scale/baseline.json` (growth and ratios), `plugin/budget.json` (the
-skills' size), `parity/coverage-floor.txt`.
+size of the skills and of the MCP tools), `parity/coverage-floor.txt`.
 
 ## Architecture
 
@@ -125,7 +125,8 @@ thin, schema-introspecting adapter with zero per-type code.**
    finds strongly connected components for bounded cycle witnesses. FTS5 search is in-memory per invocation
    (never stale). No persisted index.
 5. **Access** — `internal/cli/root.go` wires one `*.go` per command group over
-   the core verbs.
+   the core verbs. `khub mcp` offers the read commands to an MCP host by running
+   the same binary, so it adds no second path to the core.
 
 Adding or changing an entity type is a schema edit — **no surface code changes.**
 If you find yourself branching on a type name in `internal/cli/`, that's the bug;
@@ -143,6 +144,7 @@ comes back, with zero per-type code and no logic of its own. See
 - Only `internal/canon/jsonio.go` writes JSON bytes — never `encoding/json` on an
   output path. khub emits three distinct JSON dialects (CLI stdout, on-disk,
   jsonl row) and `encoding/json` matches none of them.
+- Only `internal/mcpserve` may import the MCP SDK, and it may not import `net`.
 - `omap.Map` at every API boundary, never `map[string]any`. Key order is
   contract — JSON field order, frontmatter canon, schema declaration order.
 

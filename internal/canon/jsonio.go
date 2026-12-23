@@ -12,7 +12,9 @@ package canon
 //	             ensure_ascii=False, "slug" first.
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -23,17 +25,29 @@ import (
 // EncodeCLI renders v in the CLI dialect: one line, ASCII-escaped, a space
 // after each separator — what every --format json read prints.
 func EncodeCLI(v any) (string, error) {
-	var b strings.Builder
+	var b jsonText
 	if err := encodeJSON(&b, v, true, -1, 0); err != nil {
 		return "", err
 	}
 	return b.String(), nil
 }
 
+// WriteCLI writes v in the CLI dialect and a newline to w as it encodes it. It
+// never holds a large document whole, and it stops at the first failed write.
+func WriteCLI(w io.Writer, v any) error {
+	b := jsonText{w: w}
+	if err := encodeJSON(&b, v, true, -1, 0); err != nil {
+		return err
+	}
+	b.WriteByte('\n')
+	_, err := w.Write(b.Bytes())
+	return err
+}
+
 // EncodeDisk renders v in the on-disk dialect: two-space indent, raw UTF-8,
 // trailing newline — the bytes of a .json entity.
 func EncodeDisk(v any) (string, error) {
-	var b strings.Builder
+	var b jsonText
 	if err := encodeJSON(&b, v, false, 2, 0); err != nil {
 		return "", err
 	}
@@ -48,16 +62,34 @@ func EncodeJSONLRow(slug string, row *omap.Map) (string, error) {
 		v, _ := row.Get(k)
 		merged.Set(k, v)
 	}
-	var b strings.Builder
+	var b jsonText
 	if err := encodeJSON(&b, merged, false, -1, 0); err != nil {
 		return "", err
 	}
 	return b.String(), nil
 }
 
+// spillAt is how much text the encoder gathers before it writes to w.
+const spillAt = 64 << 10
+
+// jsonText gathers encoded text and, when it has a writer, spills into it.
+type jsonText struct {
+	bytes.Buffer
+	w io.Writer
+}
+
+func (b *jsonText) spill() error {
+	if b.w == nil || b.Len() < spillAt {
+		return nil
+	}
+	_, err := b.w.Write(b.Bytes())
+	b.Reset()
+	return err
+}
+
 // encodeJSON: indent < 0 → compact-with-spaces (Python default separators);
 // indent >= 0 → indented (Python separators become (",", ": ") under indent).
-func encodeJSON(b *strings.Builder, v any, ensureASCII bool, indent, depth int) error {
+func encodeJSON(b *jsonText, v any, ensureASCII bool, indent, depth int) error {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
@@ -144,16 +176,16 @@ func encodeJSON(b *strings.Builder, v any, ensureASCII bool, indent, depth int) 
 		// must never turn a successful command into an error.
 		encodeJSONString(b, fmt.Sprint(x), ensureASCII)
 	}
-	return nil
+	return b.spill()
 }
 
-func writeIndentJSON(b *strings.Builder, indent, depth int) {
+func writeIndentJSON(b *jsonText, indent, depth int) {
 	if indent >= 0 {
 		b.WriteString("\n" + strings.Repeat(" ", indent*depth))
 	}
 }
 
-func encodeJSONString(b *strings.Builder, s string, ensureASCII bool) {
+func encodeJSONString(b *jsonText, s string, ensureASCII bool) {
 	b.WriteByte('"')
 	for _, ch := range s {
 		switch ch {

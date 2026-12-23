@@ -28,10 +28,15 @@
   needed. Do not add a lookaround-capable engine to win syntax back.
 - **santhosh-tekuri/jsonschema** is a test oracle. `internal/ossie/ossietest`
   validates what khub writes against the vendored Apache Ossie JSON Schemas,
-  and `internal/schema/jsonschema_test.go` judges the policy and storage schema
-  khub emits. depguard keeps the library to those two and `ossietest` out of
-  every non-test file, so the binary never links it. khub's own reader stays
-  the hand-written walk in `internal/schema`.
+  `internal/schema/jsonschema_test.go` judges the policy and storage schema
+  khub emits, and `internal/cli/mcp_test.go` holds `khub mcp`'s output schemas
+  against the parity fixtures. depguard keeps the library to those three and
+  `ossietest` out of every non-test file, so the binary never links it. khub's
+  own reader stays the hand-written walk in `internal/schema`.
+- **modelcontextprotocol/go-sdk** carries the MCP protocol for `khub mcp`: the
+  stateless 2026-07-28 revision and the `initialize` versions before it. Only
+  `internal/mcpserve` imports it. khub hands it JSON already encoded by
+  `internal/canon`, so it never encodes a khub document.
 - `os.Root` (Go 1.24+) confines workspace storage operations and resists path
   swaps. Keep the explicit schema path checks and symlink refusals around it.
 

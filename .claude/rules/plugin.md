@@ -49,7 +49,8 @@ below under "Engine rules" was observed on Claude Code 2.1.288, 2.1.291 and
 ## What the mod may not do
 
 - **No model-callable tools.** `$.tool.register` lists a tool as `mcp__khub__*`.
-  That is the second contract `cli.md` rejects under "No MCP server".
+  The binary's `khub mcp` is the one MCP surface, and the plugin does not
+  register it.
 - **No change to what the model reads.** A `tool.call` hook returns what `next`
   answered, with the command as the agent wrote it. The mod adds no note and
   rewrites no result.
@@ -169,12 +170,12 @@ bash tools/record-fixtures.sh       # rebuild tests/fixtures.ts from the built b
 Two more run in the `plugin` job, from the repo root:
 
 ```bash
-bash plugin/tools/budget.sh         # SKILL.md bytes, description chars, wire block bytes ≤ plugin/budget.json; --write re-records
+bash plugin/tools/budget.sh         # SKILL.md bytes, description chars, wire block bytes, MCP tools/list bytes ≤ plugin/budget.json; --write re-records
 bash plugin/tools/skill-flags.sh ./khub <ws>... -- plugin/skills/*/SKILL.md   # every `khub …` a skill names is a call the binary accepts
 ```
 
 `budget.json` is a ceiling, re-recorded deliberately in the commit that grows
-the text, like a parity fixture. The flag lint reads field flags from the live
+the text or the MCP tools, like a parity fixture. The flag lint reads field flags from the live
 schema of the workspaces given, so it spells no type or field.
 
 `validate` and `test` need no credentials and no network. `tools/try.sh` builds

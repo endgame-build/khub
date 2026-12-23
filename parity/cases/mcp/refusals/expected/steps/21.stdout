@@ -1,0 +1,1 @@
+{"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "khub takes no batch; send each message on its own line"}}
