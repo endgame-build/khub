@@ -1,0 +1,79 @@
+# One call per tool. Each answer holds the document the CLI prints for the same
+# arguments twice: as structured content, and as text with the CLI's own bytes.
+# The failing `check` exits 1, and that is an answer: `isError` is absent and
+# `passed` is false. The tree manifest shows that no call wrote anything.
+normalize: [mcp-server-version]
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["add", "component", "--title", "Auth", "--kind", "service", "--body", "Issues the token."]
+- argv: ["add", "component", "--title", "API", "--kind", "service", "--depends_on", "cmp-auth", "--body", "Checks the token."]
+- argv: ["add", "component", "--title", "New", "--supersedes", "cmp-auth"]
+- argv: ["query", "--kind", "service", "--save-as", "services"]
+- argv: ["schema", "snapshot"]
+- sh: "git init -q . && git add -A && GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm seed"
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_status","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_get","arguments":{"id":["cmp-api"],"edges":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_get","arguments":{"id":["cmp-api","cmp-auth"]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_get","arguments":{"id":["knowledge/components/cmp-api.md"],"path":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_review","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_query","arguments":{"type":"component","fields":{"kind":"service"},"receipt":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_run","arguments":{"name":"services"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_search","arguments":{"text":"token"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_retrieve","arguments":{"text":"token","expand":["depends_on:1"],"no_body":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_neighbors","arguments":{"id":"cmp-auth","in":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_impact","arguments":{"id":"cmp-auth","reverse":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_history","arguments":{"id":"cmp-new"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_validate","arguments":{"target":"component/cmp-api"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_check","arguments":{"strict":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_stale","arguments":{"days":30},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_recent","arguments":{"days":30},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_schema","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_schema_types","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_schema_show","arguments":{"type":"component"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_schema_edges","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_schema_base","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+- argv: ["mcp"]
+  stdin: |
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"khub_schema_diff","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"parity","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}

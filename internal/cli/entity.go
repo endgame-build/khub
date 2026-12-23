@@ -150,11 +150,7 @@ func registerGet(root *cobra.Command) {
 				if len(views) == 1 {
 					return Emit(getRecord(ws, views[0]), format, func() { printEntityTable(views[0]) })
 				}
-				records := make([]any, len(views))
-				for i, view := range views {
-					records[i] = getRecord(ws, view)
-				}
-				return Emit(records, format, func() {
+				return Emit(getRecords(ws, views), format, func() {
 					for _, view := range views {
 						fmt.Println(view.Type + "/" + view.Slug)
 						printEntityTable(view)
@@ -484,6 +480,19 @@ func edgeRecord(result *entity.LinkResult) *omap.Map {
 	record.Set("target", result.Target)
 	record.Set("changed", result.Changed)
 	return record
+}
+
+// getRecords builds one record per entity, however often it is named.
+func getRecords(ws string, views []*entity.EntityView) []any {
+	records := make([]any, len(views))
+	built := map[*entity.EntityView]*omap.Map{}
+	for i, view := range views {
+		if built[view] == nil {
+			built[view] = getRecord(ws, view)
+		}
+		records[i] = built[view]
+	}
+	return records
 }
 
 func getRecord(ws string, view *entity.EntityView) *omap.Map {

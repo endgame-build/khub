@@ -1,0 +1,1 @@
+{"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "A line holds one whole message, and this one is not one JSON value"}}
