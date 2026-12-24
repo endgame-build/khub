@@ -314,6 +314,65 @@ func TestPresetSourceIsRecordedAsProvenance(t *testing.T) {
 	}
 }
 
+// A relative --preset-source is typed from the working directory and read back
+// from the workspace root, so init records it relative to that root.
+func TestRelativePresetSourceIsReadBackFromTheWorkspace(t *testing.T) {
+	for _, tc := range []struct{ name, source, target, want string }{
+		{"the working directory", "../presets", ".", "../presets"},
+		{"a source inside the target", "presets", ".", "presets"},
+		{"a subfolder", "../presets", "ws", "../../presets"},
+		{"a nested subfolder", "../presets", "a/b", "../../../presets"},
+		{"a sibling folder", "../presets", "../ws", "../presets"},
+		{"the parent", "../presets", "..", "presets"},
+		{"an absolute target", "../presets", "ABS/ws", "../presets"},
+		{"a source below the target", "../ws/presets", "../ws", "presets"},
+		{"a target reached through a link", "../presets", "../link", "../../presets"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			cwd := filepath.Join(base, "cwd")
+			if err := os.MkdirAll(filepath.Join(base, "far", "away"), 0o777); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(cwd, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasSuffix(tc.target, "link") {
+				if err := os.Symlink(filepath.Join(base, "far", "away"), filepath.Join(base, "link")); err != nil {
+					t.Skipf("no symlinks here: %v", err)
+				}
+			}
+			t.Chdir(cwd)
+			for file, text := range map[string]string{"ontology.yaml": notePresetOntology, "storage.yaml": notePresetStorage} {
+				writeFile(t, filepath.Join(filepath.FromSlash(tc.source), "note", file), text)
+			}
+			target := strings.Replace(tc.target, "ABS", filepath.ToSlash(base), 1)
+
+			res := mustInit(t, "note", target, InitOptions{PresetSource: tc.source, Force: true})
+			if res.Source != tc.want {
+				t.Errorf("source = %q, want %q", res.Source, tc.want)
+			}
+			if config := readFile(t, filepath.Join(target, ".khub", "config.yaml")); !strings.Contains(config, "source: "+tc.want+"\n") {
+				t.Errorf("config.yaml does not record %q:\n%s", tc.want, config)
+			}
+
+			// The readers start from the root FindWorkspace returns, wherever
+			// the command runs.
+			root, err := FindWorkspace(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(t.TempDir())
+			if v, err := ShippedVersion(root, "note"); err != nil || v != "9.9.9" {
+				t.Errorf("ShippedVersion = %q, %v", v, err)
+			}
+			if _, err := Upgrade(root, UpgradeOptions{}); err != nil {
+				t.Errorf("Upgrade: %v", err)
+			}
+		})
+	}
+}
+
 // --- TS-WS-001-U06 / U07: the guards, in order ------------------------------------
 
 func TestUnknownPresetWritesNothing(t *testing.T) {
@@ -352,6 +411,74 @@ func TestNonemptyTargetGuarded(t *testing.T) {
 	}
 	if exists(filepath.Join(dir, ".khub")) {
 		t.Error(".khub was created")
+	}
+}
+
+// gitTree reads every file and directory at or below ws/.git.
+func gitTree(t *testing.T, ws string) map[string]string {
+	t.Helper()
+	tree := map[string]string{}
+	err := filepath.WalkDir(filepath.Join(ws, ".git"), func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		tree[p] = ""
+		if !d.IsDir() {
+			tree[p] = readFile(t, p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
+
+// A new repository holds `.git` alone: a directory, or a file in a worktree
+// or a submodule. It counts as empty, and init leaves `.git` as it was.
+func TestFreshRepositoryCountsAsEmpty(t *testing.T) {
+	src := presetSource(t)
+	for name, files := range map[string]map[string]string{
+		"directory": {".git/HEAD": "ref: refs/heads/main\n", ".git/info/exclude": "", ".git/notes.md": "x\n"},
+		"file":      {".git": "gitdir: ../main/.git/worktrees/ws\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ws := t.TempDir()
+			for rel, text := range files {
+				writeFile(t, filepath.Join(ws, filepath.FromSlash(rel)), text)
+			}
+			before := gitTree(t, ws)
+			res := mustInit(t, "note", ws, InitOptions{PresetSource: src})
+			if res.SeededOverCorpus {
+				t.Error("a file inside .git counted as a corpus")
+			}
+			if after := gitTree(t, ws); !reflect.DeepEqual(before, after) {
+				t.Errorf(".git changed:\nbefore %v\nafter  %v", before, after)
+			}
+
+			// It is a workspace now, so a re-run needs --force again.
+			_, err := Init("note", ws, InitOptions{PresetSource: src})
+			if l := located(t, err); l.Code != "target_not_empty" {
+				t.Errorf("re-run code = %s", l.Code)
+			}
+			mustInit(t, "note", ws, InitOptions{PresetSource: src, Force: true})
+		})
+	}
+}
+
+// Anything beside `.git` still needs --force.
+func TestRepositoryWithAnotherEntryIsNotEmpty(t *testing.T) {
+	for _, extra := range []string{".gitignore", "README.md", ".DS_Store", ".github/ci.yml"} {
+		ws := t.TempDir()
+		writeFile(t, filepath.Join(ws, ".git", "HEAD"), "ref: refs/heads/main\n")
+		writeFile(t, filepath.Join(ws, filepath.FromSlash(extra)), "")
+		_, err := Init("note", ws, InitOptions{PresetSource: presetSource(t)})
+		if l := located(t, err); l.Code != "target_not_empty" {
+			t.Errorf("%s: code = %s", extra, l.Code)
+		}
+		if exists(filepath.Join(ws, ".khub")) {
+			t.Errorf("%s: .khub was created", extra)
+		}
 	}
 }
 
@@ -962,17 +1089,14 @@ func TestSampleNeedsEmptyTarget(t *testing.T) {
 }
 
 func TestSampleIntoAFreshRepository(t *testing.T) {
-	ws := t.TempDir()
-	if err := os.Mkdir(filepath.Join(ws, ".git"), 0o777); err != nil {
-		t.Fatal(err)
-	}
-	// Without --force, .git is an existing file like any other.
-	_, err := Init("firm-ops", ws, InitOptions{Sample: true})
-	if l := located(t, err); l.Code != "target_not_empty" {
-		t.Fatalf("code = %s", l.Code)
-	}
-	if res := mustInit(t, "firm-ops", ws, InitOptions{Sample: true, Force: true}); len(res.SampleCreated) == 0 {
-		t.Fatal("no sample file written")
+	for _, force := range []bool{false, true} {
+		ws := t.TempDir()
+		if err := os.Mkdir(filepath.Join(ws, ".git"), 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if res := mustInit(t, "firm-ops", ws, InitOptions{Sample: true, Force: force}); len(res.SampleCreated) == 0 {
+			t.Fatalf("no sample file written with force = %v", force)
+		}
 	}
 }
 
@@ -1001,7 +1125,7 @@ func TestAFailedSampleLeavesNothing(t *testing.T) {
 			wrote++
 			return write(root, path, data)
 		}
-		opt := InitOptions{Sample: true, Force: repository}
+		opt := InitOptions{Sample: true}
 		if _, err := Init("firm-ops", ws, opt); err == nil || err.Error() != "disk full" {
 			t.Fatalf("Init = %v", err)
 		}

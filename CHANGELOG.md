@@ -4,6 +4,22 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Fixed
+
+- **`khub init` accepts a new git repository.** A directory that holds only
+  `.git` counts as empty, so `git init` followed by `khub init firm-ops` no
+  longer needs `--force`. `.git` may be a directory, or a file as in a worktree
+  or a submodule. A directory that holds anything else is still refused
+  (`target_not_empty`).
+- **`khub init --preset-source <relative path>` records a path `khub upgrade`
+  can read.** With a target other than the working directory, `source` in
+  `.khub/config.yaml` was relative to the directory `init` ran in, while
+  `upgrade`, `doctor` and `layout migrate` read it from the workspace root. So
+  `upgrade` refused with `unknown_preset`, or read another preset directory at
+  that path. `init` now records it relative to the workspace root, and the
+  `source` in its JSON is that path. A workspace made before keeps the path it
+  has: if `khub doctor` reports `unknown_preset`, correct `source` by hand.
+
 ## [0.39.0] — 2026-12-23
 
 - **`khub mcp` serves a workspace to an agent that has no shell**, such as the

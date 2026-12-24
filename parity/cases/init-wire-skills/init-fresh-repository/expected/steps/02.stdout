@@ -1,0 +1,1 @@
+{"path": "worktree", "preset": "preset-cells", "version": "0.1.0", "name": "worktree", "source": "%REPO%/parity/corpus", "entity_files_modified": 0, "seeded_over_corpus": false, "singletons_created": [], "preserved": [], "index": "created", "skill_hint": "cd worktree && npx skills add endgame-build/khub"}

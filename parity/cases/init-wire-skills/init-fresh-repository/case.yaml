@@ -1,0 +1,13 @@
+# A directory that holds only `.git` counts as empty, so init needs no --force
+# after `git init`. In a worktree or a submodule `.git` is a file, and the
+# manifest pins that init leaves it alone. Anything beside `.git` is refused.
+steps:
+- sh: |
+    git init -q repo
+    mkdir worktree
+    printf 'gitdir: ../repo/.git/worktrees/worktree\n' > worktree/.git
+    git init -q ignoring
+    printf '*.log\n' > ignoring/.gitignore
+- argv: ["init", "firm-ops", "repo", "--sample", "--no-wire", "--format", "json"]
+- argv: ["init", "preset-cells", "worktree", "--no-wire", "--preset-source", "PRESETSRC", "--format", "json"]
+- argv: ["init", "firm-ops", "ignoring", "--no-wire", "--format", "json"]
