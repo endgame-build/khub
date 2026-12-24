@@ -1,7 +1,7 @@
-29cd08e190f7c8750dfc21fa1234aa22788e0db67d43939bcc97c6d45ee96123 - presets/desk/ontology.yaml
-5db36dabed4d20e3c9ca3731692abe7013f9ee3e95252c6369a431aee8f5580a - presets/desk/storage.yaml
+7c22695419d296684a9ee29cd10e2c7d3cc8b9538e0f83861b3c77a0eb28755d - presets/desk/ontology.yaml
+b1974f53aab53f17ec2e6f981ddaaadef95bebda2b8dd3d92f8c324775e2be4e - presets/desk/storage.yaml
 ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - ws/.gitignore
-f950544a85b6fe8a85a1a051e67c01043fb0309c3cbbdc4abd0ca0faceb5db32 - ws/.khub/config.yaml
+ee41490664ad4054971b30d218241a633ed20ae5341a43c34224ce5f795049e8 - ws/.khub/config.yaml
 6a25f94674cb6bddcabafacdc356fc620dfc9fbacc412feadf071419dc204f4b - ws/.khub/ontology.yaml
 b73982c1e31acc31a34ebf615894a1de44a20ead16bb2fd8e3e1d4c7d4e0f028 - ws/.khub/ontology.yaml.bak
 75d8a8abf9fb0d78b6a5a8361ac332da1e182606229f23263d71d3d0de27b3d9 - ws/.khub/policy.yaml
@@ -9,5 +9,3 @@ b73982c1e31acc31a34ebf615894a1de44a20ead16bb2fd8e3e1d4c7d4e0f028 - ws/.khub/onto
 c533f134bec09fae1d819448577c5ccf03d8f54cab757b2a9f81e2e61e8f4a5f - ws/.khub/storage.yaml.bak
 3db254de540d8de90903ab8e7d7f86e1601e6bb70ff829542a336d509f258358 - ws/index.md
 bdd3f3e3a439fa0862c5c5fbad22102c0a63e068bee2c0a6d0f7a30103a8fb84 - ws/mine/first.md
-7c22695419d296684a9ee29cd10e2c7d3cc8b9538e0f83861b3c77a0eb28755d - ws/presets/desk/ontology.yaml
-b1974f53aab53f17ec2e6f981ddaaadef95bebda2b8dd3d92f8c324775e2be4e - ws/presets/desk/storage.yaml

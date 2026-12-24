@@ -50,7 +50,8 @@ type InitResult struct {
 	Preset  string
 	Version string
 	Name    string
-	// Source is str(preset_source) or "" for Python's None (JSON null).
+	// Source is the preset source as config.yaml records it (recordedSource),
+	// or "" for Python's None (JSON null).
 	Source string
 	// EntityFilesModified is measured, not assumed: how many pre-existing
 	// entity files init changed or removed. The cutover guarantee (AC-004) is
@@ -136,7 +137,7 @@ func Init(preset, path string, opt InitOptions) (*InitResult, error) {
 	return result, nil
 }
 func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
-	// str(Path(...)) at the boundary: PresetSource is echoed into config.yaml
+	// str(Path(...)) at the boundary: PresetSource is recorded in config.yaml
 	// and InitResult.Source, so it carries pathlib's spelling, not the caller's,
 	// in slash form; resolving the preset takes the native form.
 	if opt.PresetSource != "" {
@@ -169,18 +170,15 @@ func initWorkspace(preset, path string, opt InitOptions) (*InitResult, error) {
 		return nil, err
 	}
 	// The sample plants check findings, so it never lands beside existing
-	// files, whatever --force says. A fresh `git init` holds none.
+	// files, whatever --force says.
 	if opt.Sample && !empty {
-		bare, err := holdsOnlyGit(target)
-		if err != nil {
-			return nil, err
-		}
-		if !bare {
-			return nil, errs.SampleNeedsEmptyTarget(target, preset)
-		}
+		return nil, errs.SampleNeedsEmptyTarget(target, preset)
 	}
 	if !empty && !opt.Force {
 		return nil, errs.TargetNotEmpty(target)
+	}
+	if opt.PresetSource, err = recordedSource(opt.PresetSource, target); err != nil {
+		return nil, err
 	}
 
 	// Snapshot pre-existing entity files so the cutover guarantee is measured,
@@ -625,9 +623,53 @@ func existingPreset(target string) (string, bool) {
 	return pyScalarString(value), true
 }
 
-// isEmptyDir answers `not (target.exists() and any(target.iterdir()))`: a
-// missing target is empty; a target that is not a directory propagates the OS
-// error, as Python's NotADirectoryError does.
+// recordedSource is the --preset-source as config.yaml records it. The caller
+// types a relative source from the working directory and PresetSource reads it
+// from the workspace root, so it is rewritten relative to target. It is
+// recorded absolute when no relative path leads there (another Windows drive)
+// or when Windows ties it to a drive without making it absolute (`\presets`).
+func recordedSource(source, target string) (string, error) {
+	if source == "" || filepath.IsAbs(osPath(source)) {
+		return source, nil
+	}
+	if anchor, _ := pyAnchor(source); anchor != "" {
+		abs, err := filepath.Abs(osPath(source))
+		return filepath.ToSlash(abs), err
+	}
+	// FindWorkspace resolves symlinks in the root it returns, so both ends do.
+	root, err := fsio.RealPath(osPath(target))
+	if err != nil {
+		return "", err
+	}
+	cwd, err := fsio.RealPath(".")
+	if err != nil {
+		return "", err
+	}
+	abs := filepath.Join(cwd, osPath(source))
+
+	// Join drops `link/..` as text, as PresetSource will, but the preset was
+	// read through the link. Where the two differ, record where it was read.
+	if read, err := os.Stat(osPath(source)); err == nil {
+		if joined, err := os.Stat(abs); err != nil || !os.SameFile(read, joined) {
+			if abs, err = filepath.EvalSymlinks(osPath(source)); err != nil {
+				return "", err
+			}
+			if !filepath.IsAbs(abs) {
+				abs = filepath.Join(cwd, abs)
+			}
+		}
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		return filepath.ToSlash(abs), nil //nolint:nilerr // another drive
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+// isEmptyDir reports a target init may scaffold into without Force: a missing
+// one, an empty one, or a new repository, whose one entry is `.git` (a file in
+// a worktree or a submodule). A target that is not a directory propagates the
+// OS error, as Python's NotADirectoryError does.
 func isEmptyDir(target string) (bool, error) {
 	entries, err := os.ReadDir(osPath(target))
 	if err != nil {
@@ -637,16 +679,7 @@ func isEmptyDir(target string) (bool, error) {
 		}
 		return false, err
 	}
-	return len(entries) == 0, nil
-}
-
-// holdsOnlyGit reports a directory whose one entry is `.git`.
-func holdsOnlyGit(target string) (bool, error) {
-	entries, err := os.ReadDir(osPath(target))
-	if err != nil {
-		return false, fsio.DirInPath(err, osPath(target), osPath(target))
-	}
-	return len(entries) == 1 && entries[0].Name() == ".git", nil
+	return len(entries) == 0 || len(entries) == 1 && entries[0].Name() == ".git", nil
 }
 
 // Entity-capable suffixes (canon.PerItem + .jsonl ahead of collections).

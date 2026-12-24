@@ -13,11 +13,11 @@ import (
 // above a path is matched to the other with os.SameFile, so `/X/HUB/out`
 // overlaps `/x/hub` on a case-insensitive volume.
 func Overlap(a, b string) (bool, error) {
-	ra, err := realPath(a)
+	ra, err := RealPath(a)
 	if err != nil {
 		return false, err
 	}
-	rb, err := realPath(b)
+	rb, err := RealPath(b)
 	if err != nil {
 		return false, err
 	}
@@ -44,9 +44,9 @@ func within(p, dir string) bool {
 	}
 }
 
-// realPath is p made absolute with the symlinks in its existing part resolved;
+// RealPath is p made absolute with the symlinks in its existing part resolved;
 // the part that does not exist yet is joined back on unchanged.
-func realPath(p string) (string, error) {
+func RealPath(p string) (string, error) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", err
