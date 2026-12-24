@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -370,6 +371,42 @@ func TestRelativePresetSourceIsReadBackFromTheWorkspace(t *testing.T) {
 				t.Errorf("Upgrade: %v", err)
 			}
 		})
+	}
+}
+
+// The kernel follows a link before the `..` after it, and the reader drops both
+// as text, so init records where such a source lands. A link that no `..`
+// follows stays as typed, so moving it still moves the source.
+func TestPresetSourceThroughALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows drops `link/..` as text too")
+	}
+	base := t.TempDir()
+	for dir, version := range map[string]string{"far/presets": "9.9.9", "presets": "1.1.1"} {
+		note := filepath.Join(base, filepath.FromSlash(dir), "note")
+		writeFile(t, filepath.Join(note, "ontology.yaml"), strings.Replace(notePresetOntology, "9.9.9", version, 1))
+		writeFile(t, filepath.Join(note, "storage.yaml"), notePresetStorage)
+	}
+	if err := os.Mkdir(filepath.Join(base, "far", "child"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{"link": "far/child", "current": "far/presets"} {
+		if err := os.Symlink(filepath.FromSlash(to), filepath.Join(base, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(base)
+	for i, tc := range []struct{ source, want string }{
+		{"link/../presets", "../far/presets"},
+		{"current", "../current"},
+	} {
+		ws := fmt.Sprintf("ws%d", i)
+		if res := mustInit(t, "note", ws, InitOptions{PresetSource: tc.source}); res.Source != tc.want {
+			t.Errorf("%s: source = %q, want %q", tc.source, res.Source, tc.want)
+		}
+		if v, err := ShippedVersion(filepath.Join(base, ws), "note"); err != nil || v != "9.9.9" {
+			t.Errorf("%s: ShippedVersion = %q, %v", tc.source, v, err)
+		}
 	}
 }
 

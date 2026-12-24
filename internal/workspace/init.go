@@ -646,6 +646,19 @@ func recordedSource(source, target string) (string, error) {
 		return "", err
 	}
 	abs := filepath.Join(cwd, osPath(source))
+
+	// Join drops `link/..` as text, as PresetSource will, but the preset was
+	// read through the link. Where the two differ, record where it was read.
+	if read, err := os.Stat(osPath(source)); err == nil {
+		if joined, err := os.Stat(abs); err != nil || !os.SameFile(read, joined) {
+			if abs, err = filepath.EvalSymlinks(osPath(source)); err != nil {
+				return "", err
+			}
+			if !filepath.IsAbs(abs) {
+				abs = filepath.Join(cwd, abs)
+			}
+		}
+	}
 	rel, err := filepath.Rel(root, abs)
 	if err != nil {
 		return filepath.ToSlash(abs), nil //nolint:nilerr // another drive
