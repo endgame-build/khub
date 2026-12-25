@@ -1,1 +1,1 @@
-{"id": "requirement/req-draft-one", "type": "requirement", "slug": "req-draft-one", "predicate": "related", "target": "req-active-one", "changed": true}
+{"id": "requirement/req-draft-one", "type": "requirement", "slug": "req-draft-one", "predicate": "related", "target": "req-active-one", "changed": true, "revision": "7d7328127511"}

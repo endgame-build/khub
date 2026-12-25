@@ -1,1 +1,1 @@
-{"id": "requirement/req-t", "type": "requirement", "slug": "req-t", "predicate": "realized_in", "target": "cmp-c", "changed": true, "dry_run": true}
+{"id": "requirement/req-t", "type": "requirement", "slug": "req-t", "predicate": "realized_in", "target": "cmp-c", "changed": true, "revision": "708f55de1a1a", "dry_run": true}

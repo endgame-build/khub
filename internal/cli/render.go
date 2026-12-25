@@ -190,7 +190,7 @@ func describeErr(err error) (code, message string, ok bool) {
 //
 // *os.PathError only, deliberately. os.Rename returns *os.LinkError and khub
 // calls it once (internal/fsio's collection swap), but no errno in the set
-// below can reach it: mutateCollection's in-lock ReadText catches EISDIR as a
+// below can reach it: the in-lock ReadText catches EISDIR as a
 // read, its MkdirAll catches ENOTDIR, and OpenFile on the temp sibling —
 // four bytes longer than the destination — catches ENAMETOOLONG. EXDEV cannot
 // happen between siblings. What a rename does fail with (ENOSPC, EDQUOT, EIO,

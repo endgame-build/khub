@@ -13,6 +13,8 @@ package canon
 // happens once, at the boundary, exactly as it does in Python.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +38,7 @@ func ReadText(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return sized(path, raw)
+	return DecodeText(path, raw)
 }
 
 // ReadTextIn applies the same newline rules and cap through workspace-confined
@@ -46,10 +48,18 @@ func ReadTextIn(root, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return sized(path, raw)
+	return DecodeText(path, raw)
 }
 
-func sized(path string, raw []byte) (string, error) {
+// Revision is the digest khub names a state by: the first 12 hex digits of a
+// SHA-256 over data.
+func Revision(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// DecodeText is ReadText's rules over bytes already read from path.
+func DecodeText(path string, raw []byte) (string, error) {
 	if len(raw) > MaxTextBytes {
 		return "", errs.TextTooLarge(filepath.ToSlash(path), len(raw), MaxTextBytes)
 	}

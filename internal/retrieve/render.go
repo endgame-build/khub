@@ -59,6 +59,7 @@ func renderRecord(r Record, body bool) *omap.Map {
 			edges = append(edges, edge)
 		}
 		record.Set("edges", edges)
+		record.Set("revision", r.View.Revision)
 	}
 	record.Set("trust", r.Trust)
 	return record

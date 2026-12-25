@@ -1,1 +1,1 @@
-{"id": "adr/ad-2026-01-15-thin-one", "type": "adr", "slug": "ad-2026-01-15-thin-one", "predicate": "affects", "target": "cmp-sessions", "changed": true}
+{"id": "adr/ad-2026-01-15-thin-one", "type": "adr", "slug": "ad-2026-01-15-thin-one", "predicate": "affects", "target": "cmp-sessions", "changed": true, "revision": "a213fce4065f"}

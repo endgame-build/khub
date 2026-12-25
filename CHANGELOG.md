@@ -26,9 +26,23 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 - **`khub schema conform` can exit 1 for an envelope that conformed before.** It
   reports what `add` would refuse, so an entry whose name is held, by an entity
   of the workspace or by an earlier entry, is now an error under `id`.
+- **`khub edit <id> --if-revision <value>` no longer writes a field.** It wrote
+  the value to a field named `if_revision`. It is now the guard, so it refuses
+  unless the value is the entity's revision. Set a field of that name with
+  `--if_revision <value>` or `khub edit <id> if_revision <value>`.
 
 ### Added
 
+- **A write can refuse when the entity changed after it was read.** `edit`,
+  `link`, `unlink`, `remove` and `verify` take `--if-revision <token>`. When
+  another writer changed the entity in between, the call refuses with
+  `concurrent_modification` (exit 2), writes nothing and returns the current
+  revision. Without the flag a write behaves as before. See
+  [Guarded writes](docs/cli.md#guarded-writes---if-revision).
+- **`revision` in JSON output.** `get`, `retrieve`, `query --receipt`,
+  `run --receipt` and the MCP tools for those commands return the token.
+  `add`, `edit`, `link`, `unlink` and `verify` return the revision they left, so
+  the next guarded write needs no read in between.
 - **`khub check` lists entities of one type that share a name**, under
   `shared_names` (`{type, name, entities}`). It never fails the gate, `--strict`
   included.

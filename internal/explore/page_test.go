@@ -77,7 +77,7 @@ func TestPageNeighbourSummaryPrefersDescription(t *testing.T) {
 // A stored target that names nothing is shown as unresolved, not hidden.
 func TestPageUnresolvedTarget(t *testing.T) {
 	root := buildHubWS(t)
-	if _, err := entity.Delete(root, "cmp-gateway", true, false); err != nil {
+	if _, err := entity.Delete(root, "cmp-gateway", true, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	page, err := Page(root, "use-case/uc-pay", now)

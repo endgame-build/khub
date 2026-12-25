@@ -1,1 +1,1 @@
-{"id": "component/cmp-a", "type": "component", "slug": "cmp-a", "predicate": "depends_on", "target": "cmp-b", "changed": true}
+{"id": "component/cmp-a", "type": "component", "slug": "cmp-a", "predicate": "depends_on", "target": "cmp-b", "changed": true, "revision": "a114e6d87362"}

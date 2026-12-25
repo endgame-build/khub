@@ -1,1 +1,1 @@
-{"id": "requirement/req-a", "type": "requirement", "slug": "req-a", "predicate": "related", "target": "req-b", "changed": true}
+{"id": "requirement/req-a", "type": "requirement", "slug": "req-a", "predicate": "related", "target": "req-b", "changed": true, "revision": "9bbe3a41888e"}

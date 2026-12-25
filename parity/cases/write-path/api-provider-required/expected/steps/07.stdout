@@ -1,1 +1,1 @@
-{"id": "component/cmp-web", "type": "component", "slug": "cmp-web", "predicate": "consumes", "target": "api-charges", "changed": true}
+{"id": "component/cmp-web", "type": "component", "slug": "cmp-web", "predicate": "consumes", "target": "api-charges", "changed": true, "revision": "488144c66916"}

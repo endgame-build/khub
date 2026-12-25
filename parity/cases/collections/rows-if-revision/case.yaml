@@ -1,0 +1,15 @@
+# Rows of one collection file have a revision each: an edit of one row, and a
+# row added beside it, leave another row's token good, while its own does not
+# pass twice. The tokens are the ones the steps above them print.
+steps:
+- argv: ["init", "preset-cells", ".", "--no-wire", "--preset-source", "PRESETSRC"]
+- argv: ["add", "repo", "--title", "khub", "--stack", "go"]
+- argv: ["add", "repo", "--title", "Atlas", "--stack", "go"]
+- argv: ["edit", "repo/atlas", "stack", "rust"]
+- argv: ["add", "repo", "--title", "Third"]
+- argv: ["get", "repo/khub"]
+- argv: ["edit", "repo/khub", "stack", "zig", "--if-revision", "ce3a1fcc42c6"]
+- argv: ["edit", "repo/khub", "stack", "c", "--if-revision", "ce3a1fcc42c6"]
+- argv: ["remove", "repo/khub", "--if-revision", "ce3a1fcc42c6"]
+- argv: ["remove", "repo/khub", "--if-revision", "5d92125320be"]
+- argv: ["query", "--type", "repo", "--receipt"]

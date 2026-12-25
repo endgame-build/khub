@@ -28,6 +28,9 @@ type CreateResult struct {
 	Locator  string // "" when not a collection row
 	HeldName string
 	HeldBy   string
+	// Revision is the entity's revision (EntityView.Revision) once written; ""
+	// on a dry run, which leaves no entity to name.
+	Revision string
 }
 
 // UpdateResult is the outcome of an edit. Changed is whether the stored bytes
@@ -39,6 +42,9 @@ type UpdateResult struct {
 	Draft   bool
 	Locator string
 	Changed bool
+	// Revision is the entity's revision (EntityView.Revision) after the write,
+	// or as it stands when nothing was written: a no-op or a dry run.
+	Revision string
 }
 
 // LinkResult is the outcome of a link/unlink. Changed is false when the edge
@@ -50,6 +56,7 @@ type LinkResult struct {
 	Predicate string
 	Target    string
 	Changed   bool
+	Revision  string // as UpdateResult's
 }
 
 // Inbound is an edge pointing at an entity.
@@ -88,6 +95,16 @@ type EntityView struct {
 	Edges   []Edge // nil unless --edges was requested
 	Locator string
 	Trust   string // the review tier (trust.Tier), derived on read
+	// Revision names the stored state this record was read from: a digest of
+	// the file's bytes, or of a collection row's Raw. Passed back as a write's
+	// ifRevision it refuses the write once anything has changed them.
+	Revision string
+}
+
+// RequireRevision refuses, as a guarded write does, unless the record is at
+// want. nil makes no check.
+func (v *EntityView) RequireRevision(want *string) error {
+	return requireRevision(v.Type+"/"+v.Slug, v.Revision, want)
 }
 
 // CreateOpts carries create's keyword arguments.
@@ -110,6 +127,8 @@ type UpdateOpts struct {
 	Strict bool
 	Actor  string // --by; "" walks the Actor ladder
 	DryRun bool   // run every check, take no lock, write nothing
+
+	IfRevision *string // refuse unless the entity is at this revision; nil = no check
 }
 
 // EntityPath is the file backing one entity — for a collection type, the
