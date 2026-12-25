@@ -35,7 +35,8 @@ type Options struct {
 }
 
 // Plan is what a run will do, or did. Renames and Values count the entities
-// that hold each former name and value. Lapsed are the ids whose review counted
+// that hold each former name and value, and Dropped those that hold a value the
+// schema stopped allowing since Options.Old. Lapsed are the ids whose review counted
 // before the names changed and does not after. Undeclared are the keys the
 // entities still hold that the schema does not declare, as `check` lists them,
 // and Unread the entity files khub cannot read. Unmatched are the accepted
@@ -43,6 +44,7 @@ type Options struct {
 type Plan struct {
 	Renames    []migrate.RenameUse
 	Values     []migrate.ValueUse
+	Dropped    []migrate.DroppedValue
 	Migrated   []migrate.Entity
 	Lapsed     []string
 	Queries    []migrate.Reference
@@ -123,7 +125,9 @@ func plan(root string, opt Options) (p *Plan, err error) {
 		return nil, errs.New("migrate_invalid", fmt.Sprintf(
 			"Refusing to migrate: the copy khub rewrote reads back as %d entities where the workspace has %d", len(is.Order), len(was.Order)))
 	}
-	p.Undeclared = integrity.UndeclaredKeys(resolved, index.Filter(is, index.StrayNodes(is)))
+	valid = index.Filter(is, index.StrayNodes(is))
+	p.Undeclared = integrity.UndeclaredKeys(resolved, valid)
+	p.Dropped = migrate.Dropped(opt.Old, resolved, valid)
 	p.lapsedReviews(resolved, was, is)
 	if p.changes, p.dirs, err = workspace.CandidateChanges(candidate, before, dirs); err != nil {
 		return nil, err

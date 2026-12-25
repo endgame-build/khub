@@ -36,9 +36,9 @@ func registerSchemaMigrate(schemaCmd *cobra.Command) {
 	cmd.Args = clickArity(0)
 	cmd.Long = cmd.Short + "\n\nA dry run by default: the plan is printed and nothing is written. " +
 		"--execute writes everything or nothing under the workspace lock, journaled like ``khub upgrade``. " +
-		"It rewrites entities, saved queries that state their type, and the lens conditions of templates. " +
+		"It rewrites entities, the filters of saved queries that state their type, and the lens conditions of templates. " +
 		"Refuses when entities hold a name the schema dropped since the compared commit with no rename declared, " +
-		"hold two values for one field, or hold a value no rename maps."
+		"hold two values for one field, or hold a value the schema stopped allowing in a field with a declared rename."
 	cmd.Flags().BoolVar(&execute, "execute", false, "Perform the migration (default: dry run).")
 	cmd.Flags().StringVar(&against, "against", "", "Find dropped names by comparing with the schema at this commit, branch or tag (default: HEAD).")
 	cmd.Flags().StringArrayVar(&acceptLoss, "accept-loss", nil,
@@ -85,6 +85,10 @@ func schemaMigrate(ref string, stated bool, opt rename.Options, format string) e
 	if len(plan.Undeclared) > 0 {
 		Note("entities hold keys the schema does not declare. If an earlier commit renamed one, " +
 			"`khub schema migrate --against <ref>` compares with the schema before it")
+	}
+	if len(plan.Dropped) > 0 {
+		Note("entities hold values the schema no longer allows. If one has a new name, " +
+			"declare it in renamed_values and run `khub schema migrate` again")
 	}
 	if plan.Executed && !plan.Idle() {
 		noteStaleIndex(root)
@@ -139,6 +143,16 @@ func migratePayload(plan *rename.Plan, ref, commit string) *omap.Map {
 	payload.Set("templates", referenceRecords("path", plan.Templates))
 	payload.Set("losses", lossRecords(plan.Losses))
 	payload.Set("undeclared_keys", undeclaredKeyRecords(plan.Undeclared))
+	dropped := make([]any, 0, len(plan.Dropped))
+	for _, d := range plan.Dropped {
+		rec := omap.New()
+		rec.Set("type", d.Type)
+		rec.Set("field", d.Field)
+		rec.Set("value", d.Value)
+		rec.Set("entities", d.Entities)
+		dropped = append(dropped, rec)
+	}
+	payload.Set("dropped_values", dropped)
 	payload.Set("unreadable", strList(plan.Unread))
 	payload.Set("dry_run", !plan.Executed)
 	return payload
@@ -179,8 +193,11 @@ func printPlan(plan *rename.Plan) {
 	for _, k := range plan.Undeclared {
 		fmt.Println(k.Line())
 	}
+	for _, d := range plan.Dropped {
+		fmt.Printf("dropped value %s.%s '%s': %s\n", d.Type, d.Field, d.Value, entityCount(d.Entities))
+	}
 	switch {
-	case plan.Idle() && len(plan.Undeclared)+len(plan.Queries)+len(plan.Templates)+len(plan.Unread) > 0:
+	case plan.Idle() && len(plan.Undeclared)+len(plan.Dropped)+len(plan.Queries)+len(plan.Templates)+len(plan.Unread) > 0:
 		fmt.Println("no declared rename left to apply")
 	case plan.Idle():
 		fmt.Println("nothing to do")

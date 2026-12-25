@@ -41,17 +41,19 @@ without the keys works with every version as before.
   schema with a commit (`--against`, `HEAD` by default), previews by default and
   writes with `--execute`. In Markdown and YAML only the renamed keys and values
   change, and the plan names an entity that loses comments. A JSON or JSONL file
-  is written whole, and a rewritten file gets LF line endings. The filters of a saved query that states its
-  type, and the type's body template, follow the new names. A query with `count`
-  or `via`, or whose answer a merge of two names would change, is listed instead. The preview lists each entity, the reviews that
-  lapse and the undeclared keys entities hold. It refuses, with nothing written,
-  when the schema lost an element with no rename declared (`undeclared_rename`,
-  or `--accept-loss <name>`), an entity holds different values under the old and
-  the new name (`rename_conflict`), or it holds a value the old enum allowed, the new one
-  does not list and no `renamed_values` maps (`value_unmapped`). A second run changes
+  is written whole, and a rewritten file gets LF line endings. The filters of a
+  saved query that states its type, and the type's body template, follow the new
+  names. A query with `count` or `via`, or whose answer a merge of two names would
+  change, is listed instead. The preview lists each entity, the reviews that
+  lapse, the undeclared keys entities hold and the values an enum lost with no
+  `renamed_values`. It refuses, with nothing written, when the schema lost an
+  element with no rename declared (`undeclared_rename`, or `--accept-loss
+  <name>`), an entity holds different values under the old and the new name
+  (`rename_conflict`), or it holds a value the old enum allowed, the new one does
+  not list and no `renamed_values` maps (`value_unmapped`). A second run changes
   nothing. An interrupted run is rolled back, and one that was killed leaves a
-  journal that `khub doctor` names. See
-  [Renaming fields, relations and values](docs/cli.md#renaming-fields-relations-and-values).
+  journal that `khub doctor` names. See [Renaming fields, relations and
+  values](docs/cli.md#renaming-fields-relations-and-values).
 - **`khub upgrade` applies the renames a preset ships**, in the same transaction
   as the schema. `migrated` lists the entities, and the JSON gains
   `saved_queries` and `templates`. An entity that needs a person's choice stops

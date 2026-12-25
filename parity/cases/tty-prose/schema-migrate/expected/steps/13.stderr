@@ -1,1 +1,2 @@
-note: names the schema dropped were not checked: This workspace is not in a git repository, so there is no commit to compare with. `khub schema diff` without --against compares with the recorded snapshot
+note: entities hold keys the schema does not declare. If an earlier commit renamed one, `khub schema migrate --against <ref>` compares with the schema before it
+note: entities hold values the schema no longer allows. If one has a new name, declare it in renamed_values and run `khub schema migrate` again

@@ -1,2 +1,0 @@
-note: names the schema dropped were not checked: This workspace is not in a git repository, so there is no commit to compare with. `khub schema diff` without --against compares with the recorded snapshot
-note: index.md lags the graph: run `khub reindex` to regenerate it

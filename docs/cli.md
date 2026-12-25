@@ -336,13 +336,15 @@ One such entity or collection row stops the whole run with nothing written. `khu
 
 A change that is committed already shows no difference against `HEAD`. So the command also lists the keys entities hold and no type declares, the rows `check` gives under [`undeclared_keys`](#reading-check-output), and a `note:` names `--against`. It never prints `nothing to do` while there are any. Without git, or without a commit, a `note:` says that dropped names were not checked, and the declared renames still apply. An explicit `--against` that cannot be read refuses as it does for [`schema diff`](#schema-changes-since-a-commit).
 
+An enum value that got a new name with nothing declared stops nothing, because no name is lost. The plan lists each value entities hold that the compared schema allowed and the enum no longer does, with the number of entities, and a `note:` says to declare it in `renamed_values`. In a field that has a declared rename, such a value stops the run (`value_unmapped`).
+
 **Uncommitted work.** The command reads and writes the files as they are on disk and never runs a git command that changes anything. An uncommitted edit is kept and stays uncommitted, and a file without a former name is not touched. When another program changes a file while the run publishes, the run stops and puts its own changes back.
 
 **An interrupted run.** SIGINT, SIGTERM and SIGHUP roll back. A kill that cannot be caught leaves the journal in `.khub/generated/migrate-*`, and the next plan refuses (`migrate_journal_present`) until the files are [settled by hand](#storage-migration). It can also leave one temporary copy named `.khub-write-…` beside a file. khub never reads it, and it can be deleted.
 
 **Reviews lapse.** The revision a review records covers the field names, so a review of a migrated entity no longer counts (see [Trust](#trust)). khub does not write into a person's review. The plan lists the entities as `reviews_lapsed`, and each needs a new one. Their lens verdicts go stale the same way.
 
-**`khub schema migrate --format json`** gives `{against, renames, values, migrated, reviews_lapsed, saved_queries, templates, losses, undeclared_keys, unreadable, dry_run}`:
+**`khub schema migrate --format json`** gives `{against, renames, values, migrated, reviews_lapsed, saved_queries, templates, losses, undeclared_keys, dropped_values, unreadable, dry_run}`:
 
 | Key | Holds |
 |---|---|
@@ -354,6 +356,7 @@ A change that is committed already shows no difference against `HEAD`. So the co
 | `saved_queries`, `templates` | `{name, type, rewritten, changes}` and `{path, type, rewritten, changes}`. `rewritten: false` is one to edit by hand |
 | `losses` | the accepted losses |
 | `undeclared_keys` | the rows of `check` |
+| `dropped_values` | `{type, field, value, entities}` for each value the compared schema allowed, the enum no longer lists and no rename maps |
 | `unreadable` | the entity files khub cannot read, which stay as they are |
 
 In a refusal, `error.losses` holds the rows of an [upgrade refusal](#data-an-upgrade-would-leave-unread) with `added`, the names the type gained. `error.conflicts` holds `{id, path, field, reason, code}` for every entity that stops the run.

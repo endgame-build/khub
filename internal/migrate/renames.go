@@ -397,6 +397,55 @@ func Uses(resolved *schema.ResolvedSchema, idx *index.Index) ([]RenameUse, []Val
 	return names, vals
 }
 
+// DroppedValue is a value was allowed and the schema does not, with no rename
+// that maps it, and the number of entities that hold it.
+type DroppedValue struct {
+	Type, Field, Value string
+	Entities           int
+}
+
+// Dropped lists the values the entities of idx hold that was allowed and
+// resolved no longer does, in the schema's order and then in the entities'. The
+// renames have to be applied already.
+func Dropped(was, resolved *schema.ResolvedSchema, idx *index.Index) []DroppedValue {
+	out := []DroppedValue{}
+	for _, typeName := range resolved.Types.Keys() {
+		rtype, _ := resolved.Types.Get(typeName)
+		old := typeIn(was, typeName)
+		if old == nil {
+			continue
+		}
+		for _, name := range rtype.Attributes.Keys() {
+			a, _ := rtype.Attributes.Get(name)
+			had := slices.ContainsFunc(at(a.RenamedFrom, name), old.Attributes.Has)
+			if a.EnumHolder() == nil || !had {
+				continue
+			}
+			before, now, first := oldEnum(was, typeName, a), a.EnumHolder().Enum, len(out)
+			for _, n := range idx.Order {
+				if n.Type != typeName {
+					continue
+				}
+				seen := map[string]bool{}
+				for _, item := range values.Items(idx.Meta[n].Value(name)) {
+					value := values.Str(item)
+					if !values.Present(item) || seen[value] || slices.Contains(now, value) || before != nil && !slices.Contains(before.Enum, value) {
+						continue
+					}
+					seen[value] = true
+					i := slices.IndexFunc(out[first:], func(d DroppedValue) bool { return d.Value == value })
+					if i < 0 {
+						i = len(out) - first
+						out = append(out, DroppedValue{typeName, name, value, 0})
+					}
+					out[first+i].Entities++
+				}
+			}
+		}
+	}
+	return out
+}
+
 // HoldsValue reports whether meta holds one of olds in the field name, or
 // under a former name of it.
 func HoldsValue(rtype *schema.ResolvedType, name string, meta *omap.Map, olds []string) bool {

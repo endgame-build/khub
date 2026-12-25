@@ -18,7 +18,7 @@ steps:
     - concept: ComponentKind
       type: ValueType
       extends: [String]
-      requires: ["ComponentKind IN ('service', 'lib')"]
+      requires: ["ComponentKind IN ('service', 'lib', 'tool')"]
     - { concept: system, type: EntityType }
     - concept: component
       type: EntityType
@@ -41,15 +41,17 @@ steps:
 - argv: ["schema", "migrate"]
 - argv: ["schema", "migrate", "--accept-loss", "component.owner", "--accept-loss", "component.system", "--accept-loss", "component.nope"]
 - sh: |
-    perl -pi -e 's/name: team,/name: team, annotations: { khub: { renamed_from: [owner] } },/; s/name: platform,/name: platform, annotations: { khub: { renamed_from: [system] } },/; s/^(  requires: .*)\x27lib\x27(.*)$/$1\x27library\x27$2\n  annotations: { khub: { renamed_values: { lib: library } } }/' .khub/ontology.yaml
+    perl -pi -e 's/name: team,/name: team, annotations: { khub: { renamed_from: [owner] } },/; s/name: platform,/name: platform, annotations: { khub: { renamed_from: [system] } },/; s/^(  requires: .*)\x27lib\x27, \x27tool\x27(.*)$/$1\x27library\x27$2\n  annotations: { khub: { renamed_values: { lib: library } } }/' .khub/ontology.yaml
 - argv: ["schema", "diff", "--against", "HEAD"]
 - argv: ["schema", "migrate"]
-# Two values for one field, and a value with no mapping, stop the whole run.
+# Two values for one field, and a value the enum lost with no mapping, stop the
+# whole run. The value `tol` was never valid, so it does not.
 - sh: "printf -- '---\\ntype: component\\ntitle: Both\\nowner: ana\\nteam: bo\\nkind: tool\\n---\\n' > components/both.md"
 - argv: ["schema", "migrate", "--execute"]
 - sh: "printf -- '---\\ntype: component\\ntitle: Both\\nkind: tool\\n---\\n' > components/both.md"
+- sh: "printf -- '---\\ntype: component\\ntitle: Typo\\nkind: tol\\n---\\n' > components/typo.md"
 - argv: ["schema", "migrate"]
-- sh: "rm components/both.md"
+- sh: "rm components/both.md components/typo.md"
 - argv: ["schema", "migrate", "--execute"]
 - sh: "cat components/*.md .khub/queries.yaml .khub/templates/component.yaml"
 - argv: ["schema", "migrate", "--execute"]
@@ -63,6 +65,10 @@ steps:
 - argv: ["schema", "migrate"]
 - argv: ["schema", "migrate", "--against", "HEAD~1"]
 - argv: ["schema", "migrate", "--against", "nope"]
+# An enum value with a new name and nothing declared.
+- sh: "perl -ni -e 's/\\x27service\\x27/\\x27app\\x27/; print unless /renamed_values/' .khub/ontology.yaml"
+- argv: ["schema", "migrate"]
+- sh: "git checkout -q .khub/ontology.yaml"
 # Without a repository the declared renames still apply.
 - sh: |
     rm -rf .git

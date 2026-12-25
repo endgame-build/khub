@@ -1,1 +1,4 @@
-Validated 3 entities; 0 errors, 0 gaps
+field component.team → squad: 1 entity
+migrated component/web (components/web.md): team → squad
+saved query mine: team → squad
+Migrated 1 entity

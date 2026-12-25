@@ -1,4 +1,3 @@
-field component.team → squad: 1 entity
-migrated component/web (components/web.md): team → squad
-saved query mine: team → squad
-Migrated 1 entity
+undeclared key component.team on 1 entity: component/web
+dropped value component.kind 'service': 1 entity
+no declared rename left to apply

@@ -767,7 +767,7 @@ Usage: khub schema migrate [OPTIONS]
 
 Move entities to the names the schema declares with renamed_from and renamed_values.
 
-A dry run by default: the plan is printed and nothing is written. --execute writes everything or nothing under the workspace lock, journaled like ``khub upgrade``. It rewrites entities, saved queries that state their type, and the lens conditions of templates. Refuses when entities hold a name the schema dropped since the compared commit with no rename declared, hold two values for one field, or hold a value no rename maps.
+A dry run by default: the plan is printed and nothing is written. --execute writes everything or nothing under the workspace lock, journaled like ``khub upgrade``. It rewrites entities, the filters of saved queries that state their type, and the lens conditions of templates. Refuses when entities hold a name the schema dropped since the compared commit with no rename declared, hold two values for one field, or hold a value the schema stopped allowing in a field with a declared rename.
 
 Options:
   --execute  Perform the migration (default: dry run).

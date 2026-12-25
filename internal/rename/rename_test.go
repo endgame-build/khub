@@ -236,6 +236,45 @@ func TestEarlierInterruptedRunIsNamed(t *testing.T) {
 	}
 }
 
+// An enum that lost a value with no mapping has nothing to move, so the plan
+// lists the values entities still hold. One that was never valid is not listed.
+func TestDroppedValuesAreListed(t *testing.T) {
+	root, old := workspace(t)
+	kinds := func(enum string) string {
+		return ontology(`  requires: ["ComponentKind IN (`+enum+`)"]`, "name: owner", "name: kind", "name: system")
+	}
+	put(t, root, ".khub/ontology.yaml", kinds("'service', 'library'"))
+	put(t, root, "components/more.md", "---\ntype: component\nkind: lib\n---\n")
+	put(t, root, "components/typo.md", "---\ntype: component\nkind: libb\n---\n")
+	want := []migrate.DroppedValue{{Type: "component", Field: "kind", Value: "lib", Entities: 2}}
+	for _, execute := range []bool{false, true} {
+		if p := run(t, root, rename.Options{Old: old, Execute: execute}); !p.Idle() || !reflect.DeepEqual(p.Dropped, want) {
+			t.Errorf("execute %v: %+v", execute, p.Dropped)
+		}
+	}
+	if p := run(t, root, rename.Options{}); len(p.Dropped) != 0 {
+		t.Errorf("no schema to compare with: %+v", p.Dropped)
+	}
+	put(t, root, ".khub/ontology.yaml", after)
+	if p := run(t, root, rename.Options{Old: old}); len(p.Dropped) != 0 {
+		t.Errorf("a mapped value is not dropped: %+v", p.Dropped)
+	}
+
+	// A field that took an enum allowed every value before.
+	free := strings.Replace(kinds("'service'"), "- { name: kind, roles: [{ concept: ComponentKind }]", "- { name: kind, roles: [{ concept: String }]", 1)
+	free = strings.Replace(free, "has kind {ComponentKind}", "has kind {String}", 1)
+	put(t, root, ".khub/ontology.yaml", free)
+	text, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, ".khub/ontology.yaml", kinds("'service', 'lib'"))
+	want = []migrate.DroppedValue{{Type: "component", Field: "kind", Value: "libb", Entities: 1}}
+	if p := run(t, root, rename.Options{Old: text}); !reflect.DeepEqual(p.Dropped, want) {
+		t.Errorf("a new enum: %+v", p.Dropped)
+	}
+}
+
 func TestUnreadableFilesAreNamed(t *testing.T) {
 	root, old := workspace(t)
 	put(t, root, ".khub/ontology.yaml", after)

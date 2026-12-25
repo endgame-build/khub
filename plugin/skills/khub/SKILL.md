@@ -230,15 +230,17 @@ value type of an enum. khub 0.39.0 and older refuse a schema that holds either k
 that everyone on the workspace upgrades khub first.
 
 1. `khub schema migrate --format json` previews and writes nothing. Read `migrated`,
-   `reviews_lapsed` and `undeclared_keys`. A rename that is committed without a declaration
-   shows only with `--against <ref>`, where `<ref>` is a commit from before it.
+   `reviews_lapsed`, `undeclared_keys` and `dropped_values`, the values an enum lost with no
+   `renamed_values`. A rename that is committed without a declaration shows only with
+   `--against <ref>`, where `<ref>` is a commit from before it.
 2. `undeclared_rename` means a name went away with no rename declared. Declare it when it is
    the same thing under a new name. `--accept-loss <name>` leaves the data unread, so ask
    the owner first.
 3. `rename_conflict` or `value_unmapped` names the entities that need a person's choice.
    `khub edit` each one, then preview again.
-4. `khub schema migrate --execute` moves the entities, saved queries and templates. Run
-   `khub reindex` when a `note:` says `index.md` lags.
+4. `khub schema migrate --execute` moves the entities, saved queries and templates. One with
+   `rewritten: false` stays as written, because the new name may give another answer: ask what
+   it should say. Run `khub reindex` when a `note:` says `index.md` lags.
 
 ## Reviewing a body
 
