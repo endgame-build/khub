@@ -1,0 +1,49 @@
+# The text a person reads of a declared rename: the notes column of `schema
+# show` and one line per rename in `schema diff`.
+mode: human
+steps:
+- sh: |
+    mkdir -p .khub
+    printf 'preset: kb\nversion: "1.0.0"\n' > .khub/config.yaml
+    cat > .khub/storage.yaml <<'Y'
+    storage:
+      system: { layout: file, path: systems }
+      component: { layout: file, path: components }
+    Y
+    cat > .khub/ontology.yaml <<'Y'
+    version: 0.3.0.dev0
+    name: kb
+    ontology:
+    - concept: ComponentKind
+      type: ValueType
+      extends: [String]
+      requires: ["ComponentKind IN ('service', 'lib')"]
+    - { concept: system, type: EntityType }
+    - concept: component
+      type: EntityType
+      relationships:
+      - { name: owner, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{component} has owner {String}'] }
+      - { name: kind, roles: [{ concept: ComponentKind }], multiplicity: ManyToOne, verbalizes: ['{component} has kind {ComponentKind}'] }
+      - { name: system, roles: [{ concept: system }], multiplicity: ManyToOne, verbalizes: ['{component} runs on {system}'] }
+    Y
+- argv: ["schema", "snapshot", "--format", "json"]
+- sh: |
+    cat > .khub/ontology.yaml <<'Y'
+    version: 0.3.0.dev0
+    name: kb
+    ontology:
+    - concept: ComponentKind
+      type: ValueType
+      extends: [String]
+      requires: ["ComponentKind IN ('service', 'library')"]
+      annotations: { khub: { renamed_values: { lib: library } } }
+    - { concept: system, type: EntityType }
+    - concept: component
+      type: EntityType
+      relationships:
+      - { name: team, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{component} has team {String}'], annotations: { khub: { renamed_from: [owner, lead] } } }
+      - { name: kind, roles: [{ concept: ComponentKind }], multiplicity: ManyToOne, verbalizes: ['{component} has kind {ComponentKind}'] }
+      - { name: platform, roles: [{ concept: system }], multiplicity: ManyToOne, verbalizes: ['{component} runs on {system}'], annotations: { khub: { renamed_from: [system] } } }
+    Y
+- argv: ["schema", "diff"]
+- argv: ["schema", "show", "component"]

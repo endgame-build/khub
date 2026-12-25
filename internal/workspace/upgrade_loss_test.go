@@ -242,7 +242,7 @@ func TestUpgradeComparesWithoutAnInvalidPolicy(t *testing.T) {
 // A schema khub cannot read may declare anything, so replacing it is refused
 // until the user accepts that. A dry run says the same.
 func TestUpgradeRefusesASchemaItCannotRead(t *testing.T) {
-	const unknownKey = "name: kept\n    annotations:\n      khub:\n        renamed_from: [old]"
+	const unknownKey = "name: kept\n    annotations:\n      khub:\n        cast_from: [text]"
 	edit := func(file, old, new string) func(*testing.T, string) {
 		return func(t *testing.T, khubDir string) {
 			path := filepath.Join(khubDir, file)
@@ -269,7 +269,7 @@ func TestUpgradeRefusesASchemaItCannotRead(t *testing.T) {
 		broken []func(*testing.T, string)
 		reason string
 	}{
-		{"a key a newer khub wrote", []func(*testing.T, string){edit("ontology.yaml", "name: kept", unknownKey)}, "renamed_from"},
+		{"a key a newer khub wrote", []func(*testing.T, string){edit("ontology.yaml", "name: kept", unknownKey)}, "cast_from"},
 		{"an ontology that does not parse", []func(*testing.T, string){write("ontology.yaml", "ontology: [broken\n")}, "ontology.yaml"},
 		{"an ontology that declares nothing", []func(*testing.T, string){write("ontology.yaml", "")}, "storage.note"},
 		{"khub's own vocabulary with a key it never had", []func(*testing.T, string){write("ontology.yaml", "ontology:\n  entities:\n    note: { bogus: 1 }\n")}, "bogus"},

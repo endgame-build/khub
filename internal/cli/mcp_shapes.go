@@ -130,9 +130,9 @@ var mcpSpecs = map[string]mcpSpec{
 		"types", jsList(jsTypeView()),
 		"unevaluated", jsList(jsObject("concept", jsType("string", "null"),
 			"relationship", jsType("string", "null"), "rule", jsType("string"), "reason", jsType("string"))),
-	)))},
+	), jsRenames...))},
 	"schema types": {output: fixedShape(jsStrings())},
-	"schema show":  {output: fixedShape(jsWithDefs(jsTypeView()))},
+	"schema show":  {output: fixedShape(jsWithDefs(jsTypeView(), jsRenames...))},
 	"schema edges": {output: fixedShape(jsList(jsRelation("from", jsStrings())))},
 	"schema base": {output: fixedShape(jsWithDefs(jsObject(
 		"fields", jsList(jsRef("#/$defs/field")), "relations", jsList(jsRelation()))))},
@@ -218,7 +218,7 @@ func jsTypeView() *omap.Map {
 		"retention", jsObject("days", jsType("integer"), "no_outbound", jsType("boolean")),
 		"when", jsType("string", "null"),
 		"fields", jsList(jsRef("#/$defs/field")),
-		"relations", jsList(jsRelation()),
+		"relations", jsList(jsRelation(jsRenames[:2]...)),
 	)
 }
 
@@ -230,14 +230,18 @@ func jsRelation(extra ...any) *omap.Map {
 	}, extra...)...)
 }
 
+// jsRenames are the keys of a field that declares former names or values. Only a
+// workspace's own type can.
+var jsRenames = []any{"renamed_from", jsStrings(), "renamed_values", jsMapOf(jsType("string"))}
+
 // jsWithDefs adds the field declaration, which nests in itself.
-func jsWithDefs(s *omap.Map) *omap.Map {
+func jsWithDefs(s *omap.Map, extra ...any) *omap.Map {
 	field := jsRef("#/$defs/field")
 	defs := omap.New()
-	defs.Set("field", jsObject("name", jsType("string"), "type", jsType("string"),
+	defs.Set("field", jsObject(append([]any{"name", jsType("string"), "type", jsType("string"),
 		"required", jsType("boolean"), "enum", jsNullable(jsList(omap.New())),
 		"pattern", jsType("string", "null"), "default", omap.New(),
-		"fields", jsList(field), "items", field))
+		"fields", jsList(field), "items", field}, extra...)...))
 	s.Set("$defs", defs)
 	return s
 }

@@ -29,8 +29,8 @@ func describe(s *ResolvedSchema) string {
 			if r.Inverse != nil {
 				inv = *r.Inverse
 			}
-			fmt.Fprintf(&b, "  rel %s to=%v kind=%s many=%v required=%v inverse=%s acyclic=%v\n",
-				r.Predicate, r.Targets, r.Kind, r.Many, r.Required, inv, r.Acyclic)
+			fmt.Fprintf(&b, "  rel %s to=%v kind=%s many=%v required=%v inverse=%s acyclic=%v renamed=%q\n",
+				r.Predicate, r.Targets, r.Kind, r.Many, r.Required, inv, r.Acyclic, r.RenamedFrom)
 		}
 	}
 	return b.String()
@@ -41,8 +41,8 @@ func describeAttr(b *strings.Builder, indent string, a *ResolvedAttribute) {
 	if a.Pattern != nil {
 		pat = *a.Pattern
 	}
-	fmt.Fprintf(b, "%sattr %s type=%s required=%v enum=%q pattern=%s default=%#v overridden=%v\n",
-		indent, a.Name, a.BaseType, a.Required, a.Enum, pat, a.Default, a.OverriddenFromBase)
+	fmt.Fprintf(b, "%sattr %s type=%s required=%v enum=%q pattern=%s default=%#v overridden=%v renamed=%q values=%q\n",
+		indent, a.Name, a.BaseType, a.Required, a.Enum, pat, a.Default, a.OverriddenFromBase, a.RenamedFrom, a.RenamedValues)
 	if a.Fields != nil {
 		for _, k := range a.Fields.Keys() {
 			f, _ := a.Fields.Get(k)

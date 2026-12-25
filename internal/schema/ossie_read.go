@@ -52,6 +52,9 @@ const (
 	khubTo        = "to"        // relationship: the types an Any role accepts
 	khubInverse   = "inverse"   // relationship
 	khubAcyclic   = "acyclic"   // relationship
+
+	khubRenamedFrom   = keyRenamedFrom   // relationship: its former names
+	khubRenamedValues = keyRenamedValues // value type: the former values of its enum
 )
 
 var (
@@ -68,6 +71,7 @@ type valueFacets struct {
 	scalar    string
 	enum      []string
 	pattern   *string
+	renamed   []ValueRename
 	parents   []string
 	loc       []string
 	resolving bool
@@ -211,12 +215,15 @@ func (r *ossieReader) valueConcept(name string, m *omap.Map) {
 	for _, rel := range r.relationships(name, m, f.loc) {
 		r.note(name, rel.name, rel.name, reasonOnValue)
 	}
-	r.khubAnnotations(m, f.loc)
+	if km := r.khubAnnotations(m, f.loc, khubRenamedValues); km != nil {
+		f.renamed = takeRenamedValues(km, at(f.loc, "annotations", "khub"), r.c)
+	}
 	r.extras(m, f.loc, ossieConceptKeys)
 }
 
 // resolveValue gives a value type its scalar type, and the enum and pattern it
-// does not declare itself, from its first supertype.
+// does not declare itself, from its first supertype. The former values of an
+// enum come with it, each unless the type maps that value itself.
 func (r *ossieReader) resolveValue(name string) *valueFacets {
 	if scalar := ossie.BuiltinValue[name]; scalar != "" {
 		return &valueFacets{scalar: scalar, resolved: true}
@@ -240,6 +247,11 @@ func (r *ossieReader) resolveValue(name string) *valueFacets {
 		f.scalar = p.scalar
 		if f.enum == nil {
 			f.enum = p.enum
+			for _, was := range p.renamed {
+				if !slices.ContainsFunc(f.renamed, func(own ValueRename) bool { return own.Old == was.Old }) {
+					f.renamed = append(f.renamed, was)
+				}
+			}
 		}
 		if f.pattern == nil {
 			f.pattern = p.pattern
@@ -389,7 +401,7 @@ func (r *ossieReader) relationships(concept string, m *omap.Map, loc []string) [
 			rel.singleValue = takeLiteral(mv, ossieMultiplicities, at(rel.loc, "multiplicity"), r.c) != ""
 		}
 		rel.roles = r.roles(rm, rel.loc)
-		rel.khub = r.khubAnnotations(rm, rel.loc, khubAttribute, khubDefault, khubTo, khubInverse, khubAcyclic)
+		rel.khub = r.khubAnnotations(rm, rel.loc, khubAttribute, khubDefault, khubTo, khubInverse, khubAcyclic, khubRenamedFrom)
 		r.extras(rm, rel.loc, ossieRelationKeys)
 		rel.derivedBy = r.strings(rm, "derived_by", rel.loc)
 		rel.requires = r.strings(rm, "requires", rel.loc)
@@ -432,6 +444,12 @@ func (r *ossieReader) classify(concept string, td *TypeDecl, rel *ossieRel) bool
 		if rel.khubHas(khubDefault) {
 			ad.Default, _ = rel.khub.Get(khubDefault)
 		}
+		if rel.khubHas(khubRenamedFrom) {
+			if rel.khubHas(khubAttribute) {
+				r.c.add("value_error", at(kloc, khubRenamedFrom), "Value error, 'renamed_from' goes inside 'attribute', beside the rest of the declaration")
+			}
+			ad.RenamedFrom = takeRenamedFrom(rel.khub, kloc, r.c)
+		}
 		td.Attributes.Set(rel.name, ad)
 		return true
 	}
@@ -458,6 +476,7 @@ func (r *ossieReader) classify(concept string, td *TypeDecl, rel *ossieRel) bool
 	if rel.khub != nil {
 		rd.Inverse = takeStrOrNil(rel.khub, khubInverse, kloc, r.c)
 		rd.Acyclic = takeBool(rel.khub, khubAcyclic, kloc, r.c)
+		rd.RenamedFrom = takeRenamedFrom(rel.khub, kloc, r.c)
 	}
 	td.Relations.Set(rel.name, rd)
 	return true
@@ -468,7 +487,7 @@ func (r *ossieReader) classify(concept string, td *TypeDecl, rel *ossieRel) bool
 // declares no items, as `type: list` does.
 func attrOfValue(concept string, f *valueFacets, singleValue bool) *AttrDecl {
 	scalar := f.scalar
-	ad := &AttrDecl{Type: &scalar, Enum: f.enum, Pattern: f.pattern}
+	ad := &AttrDecl{Type: &scalar, Enum: f.enum, Pattern: f.pattern, RenamedValues: f.renamed}
 	if singleValue {
 		return ad
 	}

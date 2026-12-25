@@ -652,6 +652,9 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 			return nil, errs.AttributeIsRelation(name, an)
 		}
 	}
+	if err := checkRenames(name, decl, base, attributes, relations); err != nil {
+		return nil, err
+	}
 	if err := checkIDPrefix(name, decl, attributes); err != nil {
 		return nil, err
 	}
@@ -765,6 +768,8 @@ func resolveAttr(name string, ad *AttrDecl, overridden bool) *ResolvedAttribute 
 		OverriddenFromBase: overridden,
 		Fields:             resolveFields(ad.Fields),
 		Items:              resolveItems(name, ad.Items),
+		RenamedFrom:        ad.RenamedFrom,
+		RenamedValues:      ad.RenamedValues,
 	}
 }
 
@@ -870,6 +875,8 @@ func overrideAttr(name string, baseAttr *ResolvedAttribute, ad *AttrDecl) *Resol
 		OverriddenFromBase: true,
 		Fields:             fields,
 		Items:              items,
+		RenamedFrom:        ad.RenamedFrom,
+		RenamedValues:      ad.RenamedValues,
 	}
 }
 
@@ -878,6 +885,7 @@ func resolveRelation(typeName, predicate string, rd *RelationDecl, declared map[
 		return &ResolvedRelation{
 			Predicate: predicate, Targets: targets, Kind: kind,
 			Many: rd.Many, Required: rd.Required, Inverse: rd.Inverse, Acyclic: rd.Acyclic,
+			RenamedFrom: rd.RenamedFrom,
 		}
 	}
 	if !rd.To.IsList && rd.To.One == "any" {

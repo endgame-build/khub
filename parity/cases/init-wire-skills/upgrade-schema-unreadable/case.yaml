@@ -23,7 +23,7 @@ steps:
     cat > kb/.khub/ontology.yaml <<'Y'
     ontology:
       entities:
-        note: { attributes: { label: { type: text }, owner: { type: text, renamed_from: [lead] } } }
+        note: { attributes: { label: { type: text }, owner: { type: text, cast_from: [number] } } }
     Y
 - argv: ["-C", "kb", "upgrade", "--dry-run", "--format", "json"]
 - argv: ["-C", "kb", "upgrade", "--no-wire", "--accept-loss", "note"]

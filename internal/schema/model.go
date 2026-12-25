@@ -86,6 +86,10 @@ type ResolvedAttribute struct {
 	OverriddenFromBase bool
 	Fields             *Ordered[*ResolvedAttribute]
 	Items              *ResolvedAttribute
+	// RenamedFrom lists the field's former names, and RenamedValues the former
+	// values of the enum declared here.
+	RenamedFrom   []string
+	RenamedValues []ValueRename
 }
 
 // HoldsObjects reports whether the attribute's value is a mapping or a list of
@@ -138,6 +142,8 @@ type ResolvedRelation struct {
 	// it from the base block. A type may redeclare a base predicate (build-hub's
 	// adr narrows `supersedes` to adr), and that relation is its own.
 	Declared bool
+	// RenamedFrom lists the relation's former names.
+	RenamedFrom []string
 }
 
 // PrefixMember is one (enum value, prefix) pair of a by-value IDPrefix.

@@ -68,9 +68,11 @@ func snapshotType(rtype *schema.ResolvedType) *omap.Map {
 }
 
 // DiffSnapshot lists what changed from old to cur, one record per changed
-// node: `op` (added | removed | changed), a dotted `path`, and `from`/`to`.
-// Key order never counts as a change. Records follow cur's declaration order,
-// and removals at each level follow the additions and changes, in old's order.
+// node: `op` (added | removed | changed | renamed), a dotted `path`, and
+// `from`/`to`. Key order never counts as a change. The renames cur declares
+// come first, and every other record is told under the current names. Records
+// follow cur's declaration order, and removals at each level follow the
+// additions and changes, in old's order.
 func DiffSnapshot(old, cur *omap.Map) []any {
 	changes := []any{}
 	for _, c := range Changes(old, cur) {
@@ -100,7 +102,7 @@ func (c Change) Record() *omap.Map {
 
 // Changes is DiffSnapshot before it is rendered.
 func Changes(old, cur *omap.Map) []Change {
-	var out []Change
+	old, out := renamedView(old, cur)
 	diffMaps(old, cur, nil, &out)
 	return out
 }
