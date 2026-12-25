@@ -224,7 +224,9 @@ fields; an older one refuses the call before any JSON, so they need no
 
 Rows of `query`, `get`, `search` and `neighbors` end with `trust`, and
 `status` carries `expired` and `trust` counts and the `okf_nonconformant`
-paths; the mod reads none of them, so they need no `MIN_KHUB` bump. `check`'s `superseded_verifications` never fails
+paths; the mod reads none of them, so they need no `MIN_KHUB` bump. Nor does
+it read the `revision` that `get`, `retrieve`, the `query` and `run` receipts
+and the writes carry. `check`'s `superseded_verifications` never fails
 the gate and is listed in `INFORMATIONAL`, and so are `retention`, `waived` and
 `mentions`, the last present only under `check --mentions`. `stale_waivers`
 fails the gate and is not listed. `expired` appears only under

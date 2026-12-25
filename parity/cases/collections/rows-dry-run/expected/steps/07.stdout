@@ -1,1 +1,1 @@
-{"id": "repo/khub", "type": "repo", "slug": "khub", "path": "repos.jsonl", "draft": false, "locator": "repos.jsonl#khub", "changed": true, "dry_run": true}
+{"id": "repo/khub", "type": "repo", "slug": "khub", "path": "repos.jsonl", "draft": false, "locator": "repos.jsonl#khub", "revision": "ce3a1fcc42c6", "changed": true, "dry_run": true}

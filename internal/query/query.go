@@ -40,6 +40,14 @@ type Match struct {
 	Title string
 	// Trust is the review tier (trust.Tier), derived on every read.
 	Trust string
+
+	idx *index.Index // the scan the row came from
+}
+
+// Revision is the one `get` returns (entity.EntityView), of the bytes this row
+// was read from.
+func (m Match) Revision() (string, error) {
+	return m.idx.Revision(index.Node{Type: m.Type, Slug: m.Slug})
 }
 
 // Filters is core.query.QueryFilters: the ANDed filter set parsed from the CLI.
@@ -156,6 +164,7 @@ func queryAll(root string, filters Filters, now time.Time) ([]Match, error) {
 			Stale:  stale,
 			Title:  Title(meta, node.Slug),
 			Trust:  tier,
+			idx:    idx,
 		})
 	}
 	return matches, nil

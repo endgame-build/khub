@@ -1,0 +1,1 @@
+{"id": "repo/khub", "type": "repo", "slug": "khub", "path": "repos.jsonl", "frontmatter": {"created": "2026-01-15", "updated": "2026-01-15", "title": "khub", "generated": {"by": "khub", "at": "2026-01-15T00:00:00Z"}, "stack": "go", "type": "repo"}, "body": "", "locator": "repos.jsonl#khub", "revision": "ce3a1fcc42c6", "trust": "unverified"}

@@ -36,7 +36,7 @@ func TestRevsAgreeWithVerify(t *testing.T) {
 		return get(t, revs, "capability/cap-pay")
 	}
 	before := read()
-	res, err := entity.Verify(root, "cap-pay", "human:ana", "", nil)
+	res, err := entity.Verify(root, "cap-pay", "human:ana", "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

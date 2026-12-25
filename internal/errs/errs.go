@@ -830,6 +830,18 @@ func InboundEdgeRefusal(type_, slug string, count int) *Located {
 	}
 }
 
+// ConcurrentModification is `concurrent_modification`: a write guarded by the
+// revision its caller read met another one. expected holds the current one.
+func ConcurrentModification(id, given, current string) *Located {
+	return &Located{
+		Code: "concurrent_modification",
+		Message: fmt.Sprintf("'%s' is at revision '%s', not '%s': it changed after that reading, so nothing was written. "+
+			"Read it again with `khub get %s`, then retry with the revision that read returns",
+			id, current, given, id),
+		Expected: []string{current},
+	}
+}
+
 // --- serve --------------------------------------------------------------------
 
 // PortInUse is the `khub serve` bind refusal. Naming the corrective flag is

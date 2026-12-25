@@ -56,6 +56,7 @@ commands:
   - '--body'
   - '--body-file'
   - '--dry-run'
+  - '--if-revision'
   - '--format'
 - name: 'verify'
   params:
@@ -63,6 +64,7 @@ commands:
   - '--by'
   - '--at'
   - '--commit'
+  - '--if-revision'
   - '--format'
 - name: 'review'
   params:
@@ -78,6 +80,7 @@ commands:
   - 'arg:predicate'
   - 'arg:target'
   - '--dry-run'
+  - '--if-revision'
   - '--format'
 - name: 'unlink'
   params:
@@ -86,12 +89,14 @@ commands:
   - 'arg:predicate'
   - 'arg:target'
   - '--dry-run'
+  - '--if-revision'
   - '--format'
 - name: 'remove'
   params:
   - 'arg:id_'
   - '--force'
   - '--dry-run'
+  - '--if-revision'
   - '--format'
 - name: 'query'
   params:
@@ -283,6 +288,7 @@ error_codes:
 - clock_pin_invalid
 - collection_path_collision
 - commit_refused
+- concurrent_modification
 - config_missing
 - date_violation
 - draft_retired

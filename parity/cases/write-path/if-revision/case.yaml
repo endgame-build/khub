@@ -1,0 +1,30 @@
+# --if-revision on the five verbs that change an existing entity. A writer
+# holding the revision from before another writer's edit is refused by each, dry
+# run or real, and the other edit stands. The current revision passes, and each
+# write returns the next one, so the chain below reads nothing in between.
+# The tokens are the ones the steps above them print.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["add", "component", "--title", "C", "--kind", "service"]
+- argv: ["add", "requirement", "--title", "T", "--kind", "functional", "--body", "First."]
+- argv: ["get", "req-t"]
+- argv: ["edit", "req-t", "tags", "theirs"]
+- argv: ["edit", "req-t", "--body", "Mine.", "--if-revision", "c46f7333900e", "--dry-run"]
+- argv: ["edit", "req-t", "--body", "Mine.", "--if-revision", "c46f7333900e"]
+- argv: ["link", "req-t", "realized_in", "cmp-c", "--if-revision", "c46f7333900e"]
+- argv: ["unlink", "req-t", "realized_in", "cmp-c", "--if-revision", "c46f7333900e"]
+- argv: ["remove", "req-t", "--if-revision", "c46f7333900e"]
+- argv: ["verify", "req-t", "--by", "human:ana", "--if-revision", "c46f7333900e"]
+- argv: ["edit", "req-t", "--body", "Mine.", "--if-revision", ""]
+- argv: ["get", "req-t"]
+- argv: ["edit", "req-t", "--body", "Mine.", "--if-revision", "22a0dc9e8e91", "--dry-run"]
+- argv: ["edit", "req-t", "--body", "Mine.", "--if-revision", "22a0dc9e8e91"]
+- argv: ["link", "req-t", "realized_in", "cmp-c", "--if-revision", "1d91e37ca0c3"]
+- argv: ["link", "req-t", "realized_in", "cmp-c", "--if-revision", "3bc27f3a8b95"]
+- argv: ["verify", "req-t", "--by", "human:ana", "--if-revision", "3bc27f3a8b95"]
+- argv: ["unlink", "req-t", "realized_in", "cmp-c", "--if-revision", "0d48300de0a1"]
+- argv: ["query", "--type", "requirement", "--receipt"]
+- argv: ["query", "--type", "requirement"]
+- argv: ["retrieve", "--id", "req-t"]
+- argv: ["remove", "req-t", "--if-revision", "b52bf0c9dc8d", "--dry-run"]
+- argv: ["remove", "req-t", "--if-revision", "b52bf0c9dc8d"]

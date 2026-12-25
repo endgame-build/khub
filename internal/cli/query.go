@@ -140,6 +140,13 @@ func emitMatches(filters query.Filters, matches []query.Match, matched int, rcpt
 		record.Set("draft", m.Draft)
 		record.Set("orphan", m.Orphan)
 		record.Set("stale", m.Stale)
+		if rcpt {
+			revision, err := m.Revision()
+			if err != nil {
+				return err
+			}
+			record.Set("revision", revision)
+		}
 		record.Set("trust", m.Trust)
 		records = append(records, record)
 		rows = append(rows, []string{

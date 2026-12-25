@@ -126,7 +126,7 @@ func seedWS() (string, error) {
 		// A review event: `verified[].at` is a datetime inside a list of
 		// objects, and `generated.at` one inside an object; both must come
 		// back as the scalars `add` and `verify` wrote.
-		if _, err := entity.Verify(root, name+"/rich-"+name, "human:reviewer", "", nil); err != nil {
+		if _, err := entity.Verify(root, name+"/rich-"+name, "human:reviewer", "", nil, nil); err != nil {
 			return "", err
 		}
 		// A body with no trailing newline: md gets one from `add`, every
@@ -512,12 +512,12 @@ func TestRefusals(t *testing.T) {
 	add(t, root, "note", entity.CreateOpts{Fields: fields("title", "Bodied", "body", "x"), UseTemplate: true})
 	refuses(t, try("note", layout.Target{Format: "json"}), "migrate_lossy")
 	refuses(t, try("note", layout.Target{Layout: "collection", Format: "yaml"}), "migrate_lossy")
-	if _, err := entity.Delete(root, "note/bodied", true, false); err != nil {
+	if _, err := entity.Delete(root, "note/bodied", true, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	add(t, root, "note", entity.CreateOpts{Fields: fields("title", "Slugged", "slug", "other"), UseTemplate: true})
 	refuses(t, try("note", layout.Target{Layout: "collection", Format: "yaml"}), "migrate_lossy")
-	if _, err := entity.Delete(root, "note/slugged", true, false); err != nil {
+	if _, err := entity.Delete(root, "note/slugged", true, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	add(t, root, "repo", entity.CreateOpts{Fields: fields("title", "Con"), ID: "con"})

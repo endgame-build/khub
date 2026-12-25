@@ -1,1 +1,1 @@
-{"id": "requirement/req-first", "type": "requirement", "slug": "req-first", "predicate": "related", "target": "req-second", "changed": true}
+{"id": "requirement/req-first", "type": "requirement", "slug": "req-first", "predicate": "related", "target": "req-second", "changed": true, "revision": "c324f135f704"}

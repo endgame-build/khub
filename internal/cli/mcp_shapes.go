@@ -52,7 +52,7 @@ var mcpSpecs = map[string]mcpSpec{
 		// One id answers with the record, several with a list of them.
 		s := jsObject("id", jsType("string"), "type", jsType("string"), "slug", jsType("string"),
 			"path", jsType("string"), "frontmatter", jsFrontmatter(fields), "body", jsType("string"),
-			"locator", jsType("string"), "edges", jsEdges(), "trust", jsTier())
+			"locator", jsType("string"), "edges", jsEdges(), "revision", jsType("string"), "trust", jsTier())
 		s.Set("type", []any{"object", "array"})
 		s.Set("items", jsRef("#"))
 		return s
@@ -93,7 +93,7 @@ var mcpSpecs = map[string]mcpSpec{
 					"score", jsType("number"), "snippet", jsType("string"), "predicate", jsType("string"),
 					"direction", jsType("string"), "from", jsType("string")),
 				"path", jsType("string"), "frontmatter", jsFrontmatter(fields), "body", jsType("string"),
-				"locator", jsType("string"), "edges", jsEdges(), "trust", jsTier())...)),
+				"locator", jsType("string"), "edges", jsEdges(), "revision", jsType("string"), "trust", jsTier())...)),
 			"omitted", jsObject("limit", jsType("integer"), "max_entities", jsType("integer"),
 				"max_bytes", jsType("integer"), "ids", jsStrings(),
 				"truncated", jsType("boolean"), "insufficient", jsType("boolean")),
@@ -179,7 +179,7 @@ func jsCheck() *omap.Map {
 // jsQueryRows is what query and run print.
 func jsQueryRows() *omap.Map {
 	return jsRowsOrReceipt(
-		jsNode(append(jsFlags(), "trust", jsTier())...),
+		jsNode(append(jsFlags(), "revision", jsType("string"), "trust", jsTier())...), // revision under receipt
 		jsObject("type", jsType("string", "null"), "fields", jsMapOf(jsType("string")),
 			"tag", jsType("string", "null"), "has", jsType("string", "null"), "missing", jsType("string", "null"),
 			"under", jsType("string", "null"), "via", jsType("string", "null"),

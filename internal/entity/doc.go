@@ -70,6 +70,69 @@ func locator(rtype *schema.ResolvedType, slug string) string {
 	return rtype.CollectionRelpath() + "#" + slug
 }
 
+// stored is an entity as a write found it under the lock. The write is checked
+// against these bytes and made from them, with no second read in between.
+type stored struct {
+	path     string
+	raw      []byte    // the file: the entity's own, or its collection's
+	text     string    // raw, as canon.ReadText decodes it
+	rows     *omap.Map // a collection's rows, the entity's among them
+	revision string
+}
+
+// readStored reads the entity a write is about to change and refuses unless it
+// is at ifRevision. nil makes no check. id is the caller's spelling.
+func readStored(root string, idx *index.Index, node index.Node, id string, ifRevision *string) (*stored, error) {
+	rtype, _ := idx.Resolved.Types.Get(node.Type)
+	s := &stored{path: entityPath(root, idx, node)}
+	var err error
+	if s.raw, err = fsio.ReadFile(root, s.path); err != nil {
+		return nil, err
+	}
+	if s.text, err = canon.DecodeText(s.path, s.raw); err != nil {
+		return nil, err
+	}
+	s.revision = canon.Revision(s.raw)
+	if rtype.Storage.Layout == schema.LayoutCollection {
+		if s.rows, err = loadRows(s.path, s.text, rtype.Storage.Fmt); err != nil {
+			return nil, err
+		}
+		row, has := s.rows.Get(node.Slug)
+		if !has {
+			return nil, errs.LookupError(id)
+		}
+		if s.revision, err = index.RowRevision(node.Slug, row.(*omap.Map), rtype.Storage.Fmt); err != nil {
+			return nil, err
+		}
+	}
+	return s, requireRevision(node.ID(), s.revision, ifRevision)
+}
+
+func requireRevision(id, current string, want *string) error {
+	if want == nil || *want == current {
+		return nil
+	}
+	return errs.ConcurrentModification(id, *want, current)
+}
+
+// writeRow applies mutate to the entity's row and writes the collection when it
+// reports a change. It returns whether the file's bytes change, and the row's
+// revision after the write (a dry run's stays the stored one).
+func (s *stored) writeRow(
+	root string, rtype *schema.ResolvedType, slug string, out sink, mutate func(row *omap.Map) (bool, error),
+) (bool, string, error) {
+	row, _ := s.rows.Get(slug)
+	write, err := mutate(row.(*omap.Map))
+	if err != nil || !write {
+		return false, s.revision, err
+	}
+	text, revision, err := publishRows(root, rtype, out, s.text, s.rows, slug)
+	if out.dry {
+		revision = s.revision
+	}
+	return text != s.text, revision, err
+}
+
 // sink is where a write verb's publication goes. The real one writes through
 // fsio. A dry one runs fsio's checks — workspace confinement, the symlink and
 // reparse-point refusals, an existing file where a new one must go — and
@@ -115,44 +178,42 @@ func locked[T any](root string, out sink, fn func() (T, error)) (T, error) {
 	return fsio.Locked(root, fn)
 }
 
-// mutateCollection is the one write path for every collection mutation.
+// publishRows is the one write path for every collection mutation: rows, changed
+// from the ones text held, written over it. It returns the written text and the
+// revision slug's row has in it ("" when slug was removed), read back from that
+// text before it is published, so that it is the one the next read finds.
 //
-// Caller holds the workspace lock: fresh in-lock read (the O_EXCL replacement;
-// the pre-built index is only a hint), mutate, then write-temp + fsync + rename
-// — a crash never leaves a torn file. mutate reports whether to write: false
-// skips the rewrite (idempotent no-op). A malformed collection refuses the
-// write: khub never rewrites a file it cannot fully round-trip.
-//
-// The bool reports whether the file's bytes change. A dry run (out.dry) runs
+// Caller holds the workspace lock and read text under it (the O_EXCL
+// replacement; the pre-built index is only a hint). The write is write-temp +
+// fsync + rename, so a crash never leaves a torn file. A dry run (out.dry) runs
 // all of it but the publication.
-func mutateCollection(
-	root string, rtype *schema.ResolvedType, out sink, mutate func(rows *omap.Map) (bool, error),
-) (bool, error) {
+func publishRows(
+	root string, rtype *schema.ResolvedType, out sink, text string, rows *omap.Map, slug string,
+) (written, revision string, err error) {
 	path := collectionFile(root, rtype)
-	text, rows, err := readCollection(root, rtype)
-	if err != nil {
-		return false, err
-	}
-	write, err := mutate(rows)
-	if err != nil {
-		return false, err
-	}
-	if !write { // no-op: leave the file untouched (no spurious rewrite)
-		return false, nil
-	}
+
 	// Comment-preserving write first: a hand-maintained yaml collection
 	// carries a header, inter-row and trailing comments that ruamel keeps
 	// across an edit (docs/collections-design.md). A change not expressible
 	// in place re-emits the whole file, which is byte-correct but drops the
 	// comments.
-	dumped, dumpErr := canon.SpliceOrDumpCollection(text, rows, rtype.Storage.Fmt)
-	if dumpErr != nil {
-		return false, dumpErr
+	if written, err = canon.SpliceOrDumpCollection(text, rows, rtype.Storage.Fmt); err != nil {
+		return "", "", err
+	}
+	if _, kept := rows.Get(slug); kept {
+		back, err := loadRows(path, written, rtype.Storage.Fmt)
+		if err != nil {
+			return "", "", err
+		}
+		row, _ := back.Get(slug)
+		if revision, err = index.RowRevision(slug, row.(*omap.Map), rtype.Storage.Fmt); err != nil {
+			return "", "", err
+		}
 	}
 	if err := out.mkdirAll(root, filepath.Dir(path)); err != nil {
-		return false, err
+		return "", "", err
 	}
-	return dumped != text, out.publish(root, path, []byte(dumped), false)
+	return written, revision, out.publish(root, path, []byte(written), false)
 }
 
 // readCollection is the collection file's text and rows as a write reads them;
@@ -163,36 +224,34 @@ func readCollection(root string, rtype *schema.ResolvedType) (string, *omap.Map,
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", nil, err
 	}
-	rows, err := canon.LoadCollection(text, rtype.Storage.Fmt)
+	rows, err := loadRows(path, text, rtype.Storage.Fmt)
+	return text, rows, err
+}
+
+// loadRows is a collection's rows for a write. One khub cannot fully round-trip
+// refuses: it is never rewritten.
+func loadRows(path, text, format string) (*omap.Map, error) {
+	rows, err := canon.LoadCollection(text, format)
 	if err != nil {
-		return "", nil, errs.New("malformed_entity", fmt.Sprintf(
+		return nil, errs.New("malformed_entity", fmt.Sprintf(
 			"Refusing to write %s: cannot round-trip it (%s)", filepath.Base(path), err.Error()))
 	}
-	return text, rows, nil
+	return rows, nil
 }
 
-// writeNew writes a brand-new entity file exclusively (O_EXCL): fs.ErrExist if
-// the slug is taken.
-func writeNew(root, path string, out sink, meta *omap.Map, body string) error {
+// writeNew writes a brand-new entity file exclusively (O_EXCL) and returns its
+// revision: fs.ErrExist if the slug is taken.
+func writeNew(root, path string, out sink, meta *omap.Map, body string) (string, error) {
 	text, err := canon.Render(meta, body, canon.FmtOf(path))
 	if err != nil {
-		return err
+		return "", err
 	}
-	return out.publish(root, path, []byte(text), true)
+	return canon.Revision([]byte(text)), out.publish(root, path, []byte(text), true)
 }
 
-// readDoc is the edit-altitude round-trip load: (meta, body) with formatting
+// parseDoc is the edit-altitude round-trip load: (meta, body) with formatting
 // preserved. md fence-splits strictly and loads the frontmatter; yaml/json go
 // through the shared per-item parser, which pops the reserved `body` key.
-func readDoc(root, path string) (*omap.Map, string, error) {
-	text, err := canon.ReadTextIn(root, path)
-	if err != nil {
-		return nil, "", err
-	}
-	return parseDoc(path, text)
-}
-
-// parseDoc is readDoc over text the caller already read from path.
 func parseDoc(path, text string) (*omap.Map, string, error) {
 	if canon.FmtOf(path) != "md" {
 		return canon.Parse(text, canon.FmtOf(path))
@@ -217,23 +276,22 @@ func parseDoc(path, text string) (*omap.Map, string, error) {
 // writeDoc re-serializes a round-trip map and the (unchanged) body — a minimal
 // diff, published atomically while the workspace lock is held.
 //
-// The document already exists here (writeDoc is only ever reached through
-// readDoc), so its current bytes are the comment channel a plain re-emit would
-// destroy: canon.SpliceDoc rewrites just the values that moved and leaves every
-// other byte — comments included — alone. canon.ErrNoSplice means the change
+// The document already exists, so its stored text is the comment channel a plain
+// re-emit would destroy: canon.SpliceDoc rewrites just the values that moved and
+// leaves every other byte — comments included — alone. canon.ErrNoSplice means the change
 // cannot be expressed in place; the whole-document emitter takes over, exactly
-// as before. The bool reports whether the file's bytes change.
-func writeDoc(root, path string, out sink, meta *omap.Map, body string) (bool, error) {
-	fmtName := canon.FmtOf(path)
-	old, readErr := canon.ReadTextIn(root, path)
-	if readErr != nil {
-		return false, readErr
-	}
-	text, err := canon.SpliceOrRender(old, meta, body, fmtName)
+// as before. It returns whether the file's bytes change, and the revision after
+// the write (a dry run's stays the stored one).
+func (s *stored) writeDoc(root string, out sink, meta *omap.Map, body string) (bool, string, error) {
+	text, err := canon.SpliceOrRender(s.text, meta, body, canon.FmtOf(s.path))
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
-	return text != old, out.publish(root, path, []byte(text), false)
+	revision := canon.Revision([]byte(text))
+	if out.dry {
+		revision = s.revision
+	}
+	return text != s.text, revision, out.publish(root, s.path, []byte(text), false)
 }
 
 // mdNormalized ends newly supplied md prose in a newline (file-format nicety).

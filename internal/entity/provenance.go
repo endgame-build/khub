@@ -84,23 +84,25 @@ func appendEvent(m *omap.Map, key string, event *omap.Map) {
 type VerifyResult struct {
 	Type, Slug, Path, Locator string
 	By, At, Rev               string
+	Revision                  string // the entity's revision after the event landed
 }
 
 // Verify appends a review event `{by, at, rev}` to id's `verified`. at ""
 // is now. rev is trust.Rev over the content as the scan reads it, the same
 // reading every later trust check uses. A bare `verified` mapping becomes a
 // list. A review is not a write of content: it bumps no `updated` and stamps
-// no `generated`.
+// no `generated`. ifRevision, when not nil, refuses the event unless the entity
+// is at that revision.
 //
 // publish, when not nil, runs on the written file while the workspace lock is
 // still held (`--commit` makes its signed commit there). If it fails, the
 // file's original bytes are restored, so a refused publish leaves nothing
 // written.
-func Verify(root, id, by, at string, publish func(path string) error) (*VerifyResult, error) {
-	return fsio.Locked(root, func() (*VerifyResult, error) { return verify(root, id, by, at, publish) })
+func Verify(root, id, by, at string, ifRevision *string, publish func(path string) error) (*VerifyResult, error) {
+	return fsio.Locked(root, func() (*VerifyResult, error) { return verify(root, id, by, at, ifRevision, publish) })
 }
 
-func verify(root, id, by, at string, publish func(path string) error) (*VerifyResult, error) {
+func verify(root, id, by, at string, ifRevision *string, publish func(path string) error) (*VerifyResult, error) {
 	if !trust.ValidActor(by) {
 		return nil, errs.InvalidActor(by)
 	}
@@ -117,6 +119,10 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 		return nil, err
 	}
 	rtype, _ := resolved.Types.Get(node.Type)
+	cur, err := readStored(root, idx, node, id, ifRevision)
+	if err != nil {
+		return nil, err
+	}
 	attr, ok := rtype.Attributes.Get(trust.ReviewKey)
 	if !ok || attr.Items == nil || attr.Items.Fields == nil {
 		return nil, errs.NoReviewList(node.Type)
@@ -138,37 +144,28 @@ func verify(root, id, by, at string, publish func(path string) error) (*VerifyRe
 	event.Set("rev", rev)
 	record := func(m *omap.Map) { appendEvent(m, trust.ReviewKey, event) }
 
-	path := entityPath(root, idx, node)
 	res := &VerifyResult{
-		Type: node.Type, Slug: node.Slug, Path: path, Locator: locator(rtype, node.Slug), By: by, At: at, Rev: rev,
-	}
-	original, err := fsio.ReadFile(root, path)
-	if err != nil {
-		return nil, err
+		Type: node.Type, Slug: node.Slug, Path: cur.path, Locator: locator(rtype, node.Slug), By: by, At: at, Rev: rev,
 	}
 	if rtype.Storage.Layout == schema.LayoutCollection {
-		_, err = mutateCollection(root, rtype, sink{}, func(rows *omap.Map) (bool, error) {
-			row, has := rows.Get(node.Slug)
-			if !has {
-				return false, errs.LookupError(id)
-			}
-			record(row.(*omap.Map))
+		_, res.Revision, err = cur.writeRow(root, rtype, node.Slug, sink{}, func(row *omap.Map) (bool, error) {
+			record(row)
 			return true, nil
 		})
 	} else {
 		var meta *omap.Map
 		var body string
-		if meta, body, err = readDoc(root, path); err == nil {
+		if meta, body, err = parseDoc(cur.path, cur.text); err == nil {
 			record(meta)
-			_, err = writeDoc(root, path, sink{}, meta, body)
+			_, res.Revision, err = cur.writeDoc(root, sink{}, meta, body)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	if publish != nil {
-		if perr := publish(path); perr != nil {
-			if rerr := fsio.AtomicWriteIn(root, path, original); rerr != nil {
+		if perr := publish(cur.path); perr != nil {
+			if rerr := fsio.AtomicWriteIn(root, cur.path, cur.raw); rerr != nil {
 				return nil, rerr
 			}
 			return nil, perr

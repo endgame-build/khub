@@ -5,8 +5,6 @@
 package trust
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"regexp"
 	"slices"
 	"strings"
@@ -50,7 +48,8 @@ func Bookkeeping(name string) bool { return bookkeeping[name] }
 // and relations, bookkeeping excluded), by name in sorted order, and its body
 // with line endings normalized and trailing newlines dropped. An undeclared
 // key is not content. Every reader hashes through here, so `get` and `query`
-// agree on a CRLF file.
+// agree on a CRLF file. It is not the token a guarded write takes: that is the
+// `revision` of the stored bytes (entity.EntityView), which bookkeeping moves.
 func Rev(rtype *schema.ResolvedType, meta *omap.Map, body string) string {
 	names := slices.Concat(rtype.Attributes.Keys(), rtype.Relations.Keys())
 	slices.Sort(names)
@@ -68,8 +67,7 @@ func Rev(rtype *schema.ResolvedType, meta *omap.Map, body string) string {
 	if err != nil {
 		panic(err) // loaded values always encode; a failure is a bug, not input
 	}
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])[:12]
+	return canon.Revision([]byte(text))
 }
 
 // LensKey is the undeclared OKF extension key (§4.1) that holds an entity's
