@@ -2,7 +2,6 @@ package integrity
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +17,7 @@ const ratedOntology = `ontology:
         label: { type: text }
         size: { type: text }
         kind: { enum: [big, small] }
+        marks: { type: list, items: { type: text } }
         steps: { type: list, items: { type: object, fields: { do: { type: text }, by: { type: text } } } }
       relations:
         cites: { to: note, many: true }
@@ -40,7 +40,7 @@ func ratedWorkspace(t *testing.T) (string, *schema.ResolvedSchema) {
 	for name, text := range map[string]string{
 		".khub/ontology.yaml": ratedOntology,
 		".khub/storage.yaml":  ratedStorage,
-		"notes/a.md":          "---\ntype: note\n" + stamped + "label: red\nsize: '3'\nkind: big\ncites: [b, c]\nnext: b\nsteps:\n  - do: x\n    by: me\n---\n",
+		"notes/a.md":          "---\ntype: note\n" + stamped + "label: red\nsize: '3'\nkind: big\nmarks: [red, 2x]\ncites: [b, c]\nnext: b\nsteps:\n  - do: x\n    by: me\n---\n",
 		"notes/b.md":          "---\ntype: note\n" + stamped + "label: blue\nkind: small\ncites: [a]\n---\n",
 		"notes/c.md":          "---\ntype: note\n" + stamped + "status: draft\n---\n",
 		"notes/bad.md":        "---\ntype: note\n" + stamped + "size: big\nkind: huge\ntopic: red\n---\n",
@@ -108,6 +108,21 @@ func TestRateChanges(t *testing.T) {
 			"changed note.relations.cites.acyclic": "needs_data 2",
 			"changed note.relations.next.to":       "needs_data 1",
 		}},
+		{"each constraint of one field answers for itself", map[string]string{
+			".khub/ontology.yaml": ontology("size: { type: text }", "size: { type: number, pattern: '.*' }"),
+		}, map[string]string{"changed note.attributes.size.type": "needs_data 1", "changed note.attributes.size.pattern": "safe 0"}},
+		{"and each constraint of a list's items", map[string]string{
+			".khub/ontology.yaml": ontology("marks: { type: list, items: { type: text } }", "marks: { type: list, items: { type: number, pattern: '.*' } }"),
+		}, map[string]string{"changed note.attributes.marks.items.type": "needs_data 1", "changed note.attributes.marks.items.pattern": "safe 0"}},
+		{"constraints that report an entity only together share it", map[string]string{
+			".khub/ontology.yaml": ontology("kind: { enum: [big, small] }", "kind: { type: text, pattern: 'b.*' }"),
+		}, map[string]string{"changed note.attributes.kind.enum": "needs_data 1", "changed note.attributes.kind.pattern": "needs_data 1"}},
+		{"each constraint of one relation answers for itself", map[string]string{
+			".khub/ontology.yaml": ontology("cites: { to: note, many: true }", "cites: { to: [note, vendor] }"),
+		}, map[string]string{"changed note.relations.cites.to": "safe 0", "changed note.relations.cites.many": "needs_data 1"}},
+		{"each part of an id scheme answers for itself", map[string]string{
+			".khub/storage.yaml": storage("path: notes }", "path: notes, id_prefix: nt, id_ordinal: true }"),
+		}, map[string]string{"changed note.id_prefix": "needs_data 4", "added note.id_ordinal": "safe 0"}},
 		{"a new place loses what stays in the old one", map[string]string{
 			".khub/storage.yaml": storage("path: notes", "path: memos"),
 			"memos/a.md":         "---\ntype: note\n" + stamped + "---\n",
@@ -130,7 +145,7 @@ func TestRateChanges(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root, old := ratedWorkspace(t)
 			for name, text := range c.files {
-				writeRaw(t, root, filepath.FromSlash(name), text)
+				writeRaw(t, root, name, text)
 			}
 			changes, err := RateChanges(root, old)
 			if err != nil {

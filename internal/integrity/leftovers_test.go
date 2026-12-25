@@ -52,7 +52,7 @@ const stamped = "created: 2026-01-01\n"
 func TestCheckListsUndeclaredKeys(t *testing.T) {
 	root := leftoverWorkspace(t, map[string]string{
 		"notes/a.md":   "---\ntype: note\n" + stamped + "label: x\nold: 1\nx-mine: 2\nrelated: [b]\n---\n",
-		"notes/b.md":   "---\ntype: note\n" + stamped + "old: null\nsources:\n  - { resource: 'https://a.test', grade: A, x-g: 1 }\n  - { resource: 'https://b.test', grade: B }\n---\n",
+		"notes/b.md":   "---\ntype: note\n" + stamped + "old: null\nsources:\n  - { resource: 'https://a.test', grade: A, x-g: 1 }\n  - { resource: 'https://b.test', grade: B }\nsources.grade: A\n---\n",
 		"vendors.yaml": "acme:\n  " + stamped + "  title: Acme\n  seats: 3\n  related: [note/a]\n",
 	})
 	r := checked(t, root)

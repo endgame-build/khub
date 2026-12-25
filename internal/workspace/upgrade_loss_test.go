@@ -254,6 +254,30 @@ func TestUpgradeSaysWhenItCouldNotCompare(t *testing.T) {
 	}
 }
 
+// policy.yaml may hold the storage block too. An invalid policy beside it does
+// not hide where the entities are.
+func TestUpgradeFindsStorageBesideAnInvalidPolicy(t *testing.T) {
+	root, src := lossWorkspace(t)
+	writeFile(t, filepath.Join(root, ".khub", "storage.yaml"), "{}\n")
+	policy := "policy:\n  note: { retired_flag: true }\nstorage:\n  note: { layout: file, path: elsewhere }\n"
+	writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), policy)
+	writeFile(t, filepath.Join(root, "elsewhere", "far.md"), "---\ntype: note\nkept: here\n---\n")
+	releasePreset(t, src, strings.Replace(lossOntology, "        kept: { type: text }\n", "", 1), lossStorage)
+	if got := refusedLoss(t, root, UpgradeOptions{}); !reflect.DeepEqual(got, []errs.Loss{{Kind: "field", Type: "note", Name: "kept", Entities: 1}}) {
+		t.Fatalf("losses = %+v", got)
+	}
+	// Text that does not parse may hold the storage block, so nothing is guessed.
+	writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), "policy: [broken\n"+policy)
+	if result := mustUpgrade(t, root, UpgradeOptions{DryRun: true}); result.NotCompared == "" {
+		t.Fatal("compared without knowing where the entities are")
+	}
+	writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), "policy: [broken\n")
+	writeFile(t, filepath.Join(root, ".khub", "storage.yaml"), lossStorage)
+	if got := refusedLoss(t, root, UpgradeOptions{}); len(got) != 1 || got[0].ID() != "note.kept" {
+		t.Fatalf("losses = %+v", got)
+	}
+}
+
 // A key inside an object field is lost with its declaration. An object that
 // declares no keys takes any, so nothing is lost to it.
 func TestUpgradeCountsKeysInsideObjects(t *testing.T) {

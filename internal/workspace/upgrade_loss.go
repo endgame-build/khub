@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/evolve"
 	"github.com/endgame-build/khub/internal/fsio"
@@ -67,7 +68,7 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 
 // declaredSchema resolves what a schema that does not resolve still declares:
 // its ontology and storage without the policy, which declares no type, field
-// or relation. A type's own `status` (errs.IsStatusRedeclared) is renamed first,
+// or relation. Any layer file may hold any of the three blocks. A type's own `status` (errs.IsStatusRedeclared) is renamed first,
 // as upgrade renames it, and the renamed field is left out, because no entity
 // holds it yet and the entity migration places its values. cause is why the
 // whole schema did not resolve, returned when nothing helps.
@@ -80,7 +81,7 @@ func declaredSchema(root string, cause error) (*schema.ResolvedSchema, error) {
 	if err := os.Mkdir(filepath.Join(dir, ".khub"), 0o777); err != nil {
 		return nil, err
 	}
-	for _, name := range []string{presets.OntologyFile, presets.StorageFile} {
+	for _, name := range []string{presets.OntologyFile, presets.PolicyFile, presets.StorageFile} {
 		rel := filepath.Join(".khub", name)
 		raw, err := fsio.ReadFile(root, filepath.Join(root, rel))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -89,7 +90,14 @@ func declaredSchema(root string, cause error) (*schema.ResolvedSchema, error) {
 		if err != nil {
 			return nil, cause
 		}
-		if err := os.WriteFile(filepath.Join(dir, rel), raw, 0o666); err != nil {
+		text, err := withoutPolicy(rel, string(raw))
+		if err != nil {
+			return nil, cause
+		}
+		if text == "" {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(text), 0o666); err != nil {
 			return nil, err
 		}
 	}
@@ -118,4 +126,25 @@ func declaredSchema(root string, cause error) (*schema.ResolvedSchema, error) {
 		}
 	}
 	return resolved, nil
+}
+
+// withoutPolicy is a layer file's text without its policy block, and "" when
+// nothing else is in it. A file with no such block keeps its bytes. A
+// policy.yaml that does not parse holds nothing else unless it says `storage`.
+func withoutPolicy(rel, text string) (string, error) {
+	doc, err := schema.ParseDoc(rel, text)
+	if err != nil {
+		if filepath.Base(rel) == presets.PolicyFile && !strings.Contains(text, "storage") {
+			return "", nil
+		}
+		return "", err
+	}
+	if _, has := doc.Get("policy"); !has {
+		return text, nil
+	}
+	doc.Delete("policy")
+	if doc.Len() == 0 {
+		return "", nil
+	}
+	return canon.DumpWide(doc)
 }

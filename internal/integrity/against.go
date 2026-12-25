@@ -7,6 +7,7 @@ import (
 	"github.com/endgame-build/khub/internal/graph"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -77,13 +78,14 @@ func (f findings) add(n index.Node, a aspect) {
 type rater struct {
 	old, cur *schema.ResolvedSchema
 	was, is  *index.Index // the entities under the old rules and the current ones, at their current places
+	changes  []introspect.Change
 	lost     map[string]int
 	before   findings
 	after    findings
 }
 
 func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect.Change) (*rater, error) {
-	r := &rater{old: old, cur: cur, lost: map[string]int{}}
+	r := &rater{old: old, cur: cur, changes: changes, lost: map[string]int{}}
 	var err error
 	if r.is, err = readable(root, cur); err != nil {
 		return nil, err
@@ -173,22 +175,131 @@ func judge(root string, resolved *schema.ResolvedSchema, idx *index.Index, bodie
 	return out
 }
 
-// newly counts the entities of a type with a finding that wanted accepts and
-// the old rules do not raise.
-func (r *rater) newly(typeName string, wanted func(aspect) bool) int {
+// newly counts the entities c makes validate or check report: those with a
+// finding that wanted accepts, the old rules do not raise and c is behind.
+func (r *rater) newly(c introspect.Change, wanted func(aspect) bool) int {
 	n := 0
 	for _, node := range r.is.Order {
-		if node.Type != typeName {
+		if node.Type != c.Path[1] {
 			continue
 		}
 		for a := range r.after[node] {
-			if wanted(a) && !r.before[node][a] {
+			if wanted(a) && !r.before[node][a] && r.behind(c, node, a) {
 				n++
 				break
 			}
 		}
 	}
 	return n
+}
+
+// behind reports whether c is behind a finding, when other changes bear on the
+// same id or value. The changes that raise it alone are. When none does, they
+// raise it together, and each of them is.
+func (r *rater) behind(c introspect.Change, n index.Node, a aspect) bool {
+	if a.missing || a.cycle || a.name == aspectBody {
+		return true // one facet each
+	}
+	bearing := func(o introspect.Change) bool {
+		return len(o.Path) > 2 && o.Path[1] == n.Type && r.bearsOn(o, a)
+	}
+	if !bearing(c) || r.raises(c, n, a) {
+		return true
+	}
+	return !slices.ContainsFunc(r.changes, func(o introspect.Change) bool { return bearing(o) && r.raises(o, n, a) })
+}
+
+// bearsOn reports whether a change to a facet can decide the finding a.
+func (r *rater) bearsOn(c introspect.Change, a aspect) bool {
+	switch c.Path[2] {
+	case "id_prefix", "id_date", "id_ordinal":
+		return a.name == aspectID
+	case "path_refs":
+		return a.name != aspectID
+	case "attributes", "relations":
+		return len(c.Path) > 4 && a.name == "."+c.Path[3]
+	}
+	return false
+}
+
+// raises reports whether the old schema with c alone applied raises a.
+func (r *rater) raises(c introspect.Change, n index.Node, a aspect) bool {
+	alone, meta := r.alone(c), r.is.Meta[n]
+	if a.name == aspectID {
+		_, bad := idError(alone, n.Slug, meta)
+		return bad
+	}
+	key := a.name[1:]
+	value, _ := meta.Get(key)
+	only := omap.New()
+	only.Set(key, value)
+	return len(fieldFindings(alone, n.Type, n.Slug, only, r.is, false)) > 0
+}
+
+// alone is c's type as the old schema declares it, at its current place, with
+// c applied and no other change.
+func (r *rater) alone(c introspect.Change) *schema.ResolvedType {
+	ot, _ := r.old.Types.Get(c.Path[1])
+	ct, _ := r.cur.Types.Get(c.Path[1])
+	t := *ot
+	t.Storage = ct.Storage
+	switch c.Path[2] {
+	case "id_prefix":
+		t.IDPrefix = ct.IDPrefix
+	case "id_date":
+		t.IDDate = ct.IDDate
+	case "id_ordinal":
+		t.IDOrdinal = ct.IDOrdinal
+	case "path_refs":
+		t.Relations = schema.NewOrdered[*schema.ResolvedRelation]()
+		for _, name := range ot.Relations.Keys() {
+			or, _ := ot.Relations.Get(name)
+			rel := *or
+			if cr, kept := ct.Relations.Get(name); kept {
+				rel.ByPath = cr.ByPath
+			}
+			t.Relations.Set(name, &rel)
+		}
+	case "attributes":
+		oa, _ := ot.Attributes.Get(c.Path[3])
+		ca, _ := ct.Attributes.Get(c.Path[3])
+		t.Attributes = schema.NewOrdered[*schema.ResolvedAttribute]()
+		t.Attributes.Set(oa.Name, withFacet(oa, ca, c.Path[4:]))
+	case "relations":
+		or, _ := ot.Relations.Get(c.Path[3])
+		cr, _ := ct.Relations.Get(c.Path[3])
+		rel := *or
+		switch c.Path[4] {
+		case "to":
+			rel.Targets, rel.Kind = cr.Targets, cr.Kind
+		case "many":
+			rel.Many = cr.Many
+		}
+		t.Relations = schema.NewOrdered[*schema.ResolvedRelation]()
+		t.Relations.Set(or.Predicate, &rel)
+	}
+	return &t
+}
+
+// withFacet is old with the one facet at path taken from cur. path goes on
+// inside a list's items.
+func withFacet(old, cur *schema.ResolvedAttribute, path []string) *schema.ResolvedAttribute {
+	a := &schema.ResolvedAttribute{Name: old.Name, BaseType: old.BaseType, Pattern: old.Pattern, Enum: old.Enum, Fields: old.Fields, Items: old.Items}
+	switch path[0] {
+	case "type":
+		a.BaseType = cur.BaseType
+	case "enum":
+		a.Enum = cur.Enum
+	case "pattern":
+		a.Pattern = cur.Pattern
+	case "fields":
+		a.Fields = cur.Fields
+	case "items":
+		if a.Items = cur.Items; len(path) > 1 {
+			a.Items = withFacet(old.Items, cur.Items, path[1:])
+		}
+	}
+	return a
 }
 
 // rate is the rating of one change and the entities behind it.
@@ -200,7 +311,7 @@ func (r *rater) rate(c introspect.Change) (string, int) {
 		return RateLoses, n
 	}
 	needs := func(wanted func(aspect) bool) (string, int) {
-		n := r.newly(c.Path[1], wanted)
+		n := r.newly(c, wanted)
 		if n == 0 {
 			return RateSafe, 0
 		}

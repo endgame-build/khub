@@ -153,7 +153,7 @@ What counts:
 
 An upgrade that removes elements no entity holds goes through and names what it removed. `removed_types` lists the types. `schema_changes` lists the rest as `{op, path, from, to}`, the rows of [`khub schema diff`](#workspace), with `op` one of `removed` and `changed`. Additions are left out. `losses` lists the accepted losses. The three are empty under `--no-schema`. Text prints `removed from your schema, or changed in it:` with one indented line per change, then `left unread in its files: <kind> <name> (<n> entities)`.
 
-When the workspace's schema does not resolve, its ontology and storage are compared without the policy, and only removals are listed. When those two do not resolve either, no command read the entities, so the upgrade goes on and a `note:` on stderr says that nothing was compared.
+When the workspace's schema does not resolve, its ontology and storage are compared without the policy, and only removals are listed. When those two do not resolve either, or `policy.yaml` does not parse and may hold the storage, no command read the entities, so the upgrade goes on and a `note:` on stderr says that nothing was compared.
 
 ### Collections
 
@@ -242,9 +242,9 @@ One gap per dead path per entity (`gone.md`, `./gone.md` and `sub/../gone.md` ar
 | `needs_data` | The change breaks no reading, but `validate` or `check` reports something about an entity that the old schema did not: a required field left empty, a value outside an enum or a pattern, an id of another shape, a relation to a type it may no longer name, a cycle, a body without a heading its template asks for. A singleton that is now required and has no published file is rated so too, with 0 entities | the entities newly reported |
 | `safe` | Neither applies | 0 |
 
-A rating follows the data, so removing a field nobody filled is `safe`. A finding the old schema already raised is not counted. A changed `default`, `inverse` or `orphan` is always `safe`.
+A rating follows the data, so removing a field nobody filled is `safe`. A finding the old schema already raised is not counted. When several constraints of one field change, an entity counts under each one that reports it alone, or under all of them when only the combination does. A changed `default`, `inverse` or `orphan` is always `safe`.
 
-Two limits apply. The base block and `.khub/ignore` are the current ones on both sides, so a change in either is no row. For a changed `template` the count is every entity whose body fails the template now, because the old template's text is not read.
+These limits apply. An edge that dangles because the type it named was removed is counted on no row. The base block and `.khub/ignore` are the current ones on both sides, so a change in either is no row. For a changed `template` the count is every entity whose body fails the template now, because the old template's text is not read.
 
 The workspace may sit in a subfolder of the repository, as long as it sat there at that commit too. A schema still in khub's own vocabulary is read there. The command fetches nothing. The refusals, all exit 2:
 

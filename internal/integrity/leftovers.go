@@ -38,8 +38,14 @@ func undeclaredKeys(resolved *schema.ResolvedSchema, idx *index.Index, nodes []i
 	out := []UndeclaredKey{}
 	for _, n := range nodes {
 		rtype, _ := resolved.Types.Get(n.Type)
+		// `a.b` may be one key or a key inside `a`. The entity counts once.
+		held := map[string]bool{}
 		for _, path := range evolve.Undeclared(rtype, idx.Meta[n]) {
 			k := key{n.Type, strings.Join(path, ".")}
+			if held[k.name] {
+				continue
+			}
+			held[k.name] = true
 			i, seen := at[k]
 			if !seen {
 				i = len(out)
