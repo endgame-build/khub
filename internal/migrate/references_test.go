@@ -85,11 +85,25 @@ func TestAQueryKeepsANameThatWouldBecomeAnOption(t *testing.T) {
 // `count` and `via` take relations alone, so a query that uses a relation which
 // became a field is listed and stays as written.
 func TestAQueryOverARelationThatBecameAField(t *testing.T) {
+	for name, more := range map[string]string{
+		"on every type": "",
+		"on one of two": "    memo:\n      relations:\n        refers_to: { to: any, renamed_from: [cites] }\n",
+	} {
+		t.Run(name, func(t *testing.T) { queryOverAField(t, more) })
+	}
+}
+
+func queryOverAField(t *testing.T, more string) {
+	t.Helper()
 	root := t.TempDir()
 	write(t, root, ".khub/config.yaml", "preset: p\nversion: \"0.1.0\"\n")
 	write(t, root, ".khub/ontology.yaml", "version: \"0.1.0\"\nontology:\n  entities:\n    system: {}\n    note:\n"+
-		"      attributes:\n        host: { type: text, renamed_from: [cites] }\n")
-	write(t, root, ".khub/storage.yaml", "storage:\n  system: { layout: file, path: systems }\n  note: { layout: file, path: notes }\n")
+		"      attributes:\n        host: { type: text, renamed_from: [cites] }\n"+more)
+	storage := "storage:\n  system: { layout: file, path: systems }\n  note: { layout: file, path: notes }\n"
+	if more != "" {
+		storage += "  memo: { layout: file, path: memos }\n"
+	}
+	write(t, root, ".khub/storage.yaml", storage)
 	const count, via = "count: { type: note, count: [\"cites>0\"] }\n", "via: { type: note, under: system/core, via: cites }\n"
 	write(t, root, ".khub/queries.yaml", count+"has: { type: note, has: cites }\n"+via)
 	resolved, err := introspect.LoadSchemaAnyVocabulary(root)

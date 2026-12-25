@@ -190,24 +190,21 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 		switch {
 		case key == "via":
 			old, _ := v.(string)
-			targets := 0
+			targets, toField := 0, false
 			for _, t := range all {
-				if to, former := t.RenamedTo(old); former && t.Relations.Has(to) && change(Change{OpMapValue, key, old, to}) {
+				to, former := t.RenamedTo(old)
+				if !former || !t.Relations.Has(to) && hasRelation(resolved, old) {
+					continue
+				}
+				toField = toField || !t.Relations.Has(to)
+				if change(Change{OpMapValue, key, old, to}) {
 					edits.value(at, old, to)
 					targets++
 				}
 			}
-			switch {
-			case targets > 0:
-				edits.uncertain = edits.uncertain || targets > 1 || hasRelation(resolved, old)
-			case !hasRelation(resolved, old):
-				// The relation became a field, which `via` cannot walk.
-				for _, t := range all {
-					if to, former := t.RenamedTo(old); former {
-						change(Change{OpMapValue, key, old, to})
-						edits.uncertain = true
-					}
-				}
+			// `via` cannot walk a relation that became a field on some type.
+			if targets > 0 {
+				edits.uncertain = edits.uncertain || toField || targets > 1 || hasRelation(resolved, old)
 			}
 		case key == "has" || key == "missing":
 			old, _ := v.(string)
