@@ -199,7 +199,7 @@ func (r *rater) newly(c introspect.Change, wanted func(aspect) bool) int {
 	n := 0
 	for _, node := range r.is.Order {
 		for a := range r.after[node] {
-			if node.Type != c.Path[1] && !r.detects(c, a) {
+			if node.Type != c.Path[1] && !r.closes(c, a) {
 				continue
 			}
 			if wanted(a) && !r.before[node][a] && r.behind(c, node, a) {
@@ -211,18 +211,12 @@ func (r *rater) newly(c introspect.Change, wanted func(aspect) bool) int {
 	return n
 }
 
-// detects reports whether a is a cycle that c makes check look for. It looks in
-// the edges of every type that has the predicate, not of c's type alone.
-func (r *rater) detects(c introspect.Change, a aspect) bool {
-	acyclic := func(s *schema.ResolvedSchema) bool {
-		t, ok := s.Types.Get(c.Path[1])
-		if !ok {
-			return false
-		}
-		rel, ok := t.Relations.Get(a.name[1:])
-		return ok && rel.Acyclic
-	}
-	return a.cycle && (wholeElement(c) || c.Path[len(c.Path)-1] == "acyclic") && acyclic(r.cur) && !acyclic(r.old)
+// closes reports whether a is a cycle of a relation c's type has. check looks
+// for one in the edges of every type that has the predicate, so such a finding
+// can sit on an entity of another type.
+func (r *rater) closes(c introspect.Change, a aspect) bool {
+	ct, ok := r.cur.Types.Get(c.Path[1])
+	return ok && a.cycle && ct.Relations.Has(a.name[1:])
 }
 
 // behind reports whether c is behind the finding a.

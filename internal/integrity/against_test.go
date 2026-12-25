@@ -429,6 +429,39 @@ func TestRateChangesCountsACycleThatNewEdgesClose(t *testing.T) {
 	}
 }
 
+// The entity whose edge closes a new cycle may sit in one that check reported
+// before, so the entities of other types say what is new.
+func TestRateChangesCountsANewCycleThroughAnOldOne(t *testing.T) {
+	ontology := func(note string) string {
+		return "ontology:\n  entities:\n    memo: { relations: { cites: { to: any, many: true, acyclic: true } } }\n    note: { relations: { cites: { to: " + note + ", many: true, acyclic: true } } }\n"
+	}
+	for _, c := range []struct {
+		name, oldTo, policy, target string
+		want                        []string
+	}{
+		{"to", "note", "policy: {}\n", "b", []string{"changed note.relations.cites.to needs_data 1"}},
+		{"path_refs", "any", "policy:\n  note: { path_refs: true }\n", "memos/b.md", []string{"added note.path_refs needs_data 1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeRaw(t, root, ".khub/ontology.yaml", ontology(c.oldTo))
+			writeRaw(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes }\n  memo: { layout: file, path: memos }\n")
+			writeRaw(t, root, "notes/n.md", "---\ntype: note\n"+stamped+"cites: ["+c.target+", m]\n---\n")
+			writeRaw(t, root, "notes/m.md", "---\ntype: note\n"+stamped+"cites: [n]\n---\n")
+			writeRaw(t, root, "memos/b.md", "---\ntype: memo\n"+stamped+"cites: [n]\n---\n")
+			old, err := introspect.LoadSchema(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeRaw(t, root, ".khub/ontology.yaml", ontology("any"))
+			writeRaw(t, root, ".khub/policy.yaml", c.policy)
+			if got := ratedRows(t, root, old); !slices.Equal(got, c.want) {
+				t.Fatalf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}
+
 func ratedRows(t *testing.T, root string, old *schema.ResolvedSchema) []string {
 	t.Helper()
 	changes, err := RateChanges(root, old)
