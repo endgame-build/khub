@@ -305,8 +305,10 @@ func undeclaredIn(fields *schema.Ordered[*schema.ResolvedAttribute], path []stri
 		return nil
 	}
 	var out [][]string
+	seen := map[string]bool{}
 	add := func(p []string) {
-		if !slices.ContainsFunc(out, func(q []string) bool { return slices.Equal(p, q) }) {
+		if k := strings.Join(p, "\x00"); !seen[k] {
+			seen[k] = true
 			out = append(out, p)
 		}
 	}

@@ -194,6 +194,21 @@ sources:
 	}
 }
 
+// A retired `draft` flag gets its own error and no second one, and the keys
+// after it are still judged.
+func TestValidateStrictNamesARetiredDraftOnce(t *testing.T) {
+	root := freshWS(t)
+	seed(t, root, "clients/acme.md", kv{"type", "client"}, kv{"name", "Acme"}, kv{"draft", true},
+		kv{"vibe", "high"}, kv{"created", "2026-06-01"}, kv{"updated", "2026-06-01"})
+	var got []string
+	for _, e := range mustValidate(t, root, nil, true).Errors {
+		got = append(got, e.Field)
+	}
+	if want := []string{"draft", "vibe"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 // Review #4: a stray (wrong internal type) is not counted or validated as its
 // layout type.
 func TestValidateSkipsStrays(t *testing.T) {

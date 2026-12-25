@@ -312,24 +312,26 @@ func fieldFindings(
 	}
 	for _, key := range meta.Keys() {
 		value, _ := meta.Get(key)
+		retired := key == "draft" && !rtype.Declares(key)
 		if attr, ok := rtype.Attributes.Get(key); ok {
 			for _, reason := range legacyAttrErrors(rtype, attr, value) {
 				errors = append(errors, FieldError{tname, slug, key, reason})
 			}
 		} else if _, ok := rtype.Relations.Get(key); ok {
 			errors = append(errors, relationErrors(rtype, tname, slug, key, value, idx)...)
-		} else if key == "draft" {
+		} else if retired {
 			errors = append(errors, FieldError{tname, slug, key,
 				"'draft' is retired; status carries the publish state — run `khub upgrade` to migrate it"})
-			continue // one error names it, --strict included
 		}
-		// Without --strict an undeclared key is an allowed extension.
-		for _, path := range rejected {
-			if path[0] == key {
-				errors = append(errors, FieldError{
-					tname, slug, strings.Join(path, "."), "undeclared key rejected under --strict",
-				})
+		// Without --strict an undeclared key is an allowed extension. The
+		// rejected paths run in the order of meta, so those of key come first.
+		for ; len(rejected) > 0 && rejected[0][0] == key; rejected = rejected[1:] {
+			if retired {
+				continue // the error above names it
 			}
+			errors = append(errors, FieldError{
+				tname, slug, strings.Join(rejected[0], "."), "undeclared key rejected under --strict",
+			})
 		}
 	}
 	return errors
