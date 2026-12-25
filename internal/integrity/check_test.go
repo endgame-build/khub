@@ -638,6 +638,50 @@ func TestRetentionNeverGates(t *testing.T) {
 	}
 }
 
+// A name two entities of one type hold is listed once, with every holder:
+// drafts count, and so does an entity that holds it as an alias. A name held
+// only as an alias is an alias conflict, a name in another type is another
+// thing, and a dated type repeats its titles.
+func TestSharedNames(t *testing.T) {
+	root := cleanWS(t)
+	client := func(slug string, pairs ...kv) {
+		seed(t, root, "clients/"+slug+".md", append([]kv{{"type", "client"}}, pairs...)...)
+	}
+	client("umbrella", kv{"name", "Umbrella"}, kv{"aliases", []any{"Umbrella Corporation"}})
+	client("umbrella-corporation", kv{"name", "umbrella  corporation"}, kv{"status", "draft"})
+	client("umbrella-three", kv{"name", "Three"}, kv{"title", "Umbrella Corporation"})
+	client("only-one", kv{"name", "Solo"}, kv{"title", "Solo"}, kv{"aliases", []any{"SOLO"}})
+	client("alias-one", kv{"name", "One"}, kv{"aliases", []any{"Shared Alias"}})
+	client("alias-two", kv{"name", "Two"}, kv{"aliases", []any{"shared alias"}})
+	seed(t, root, "identity/team/solo.md", kv{"type", "person"}, kv{"name", "Solo"}, kv{"role", "partner"})
+
+	report := mustCheckAt(t, root, false, testNow)
+	want := []SharedName{{Type: "client", Name: "umbrella  corporation",
+		Entities: []string{"client/umbrella", "client/umbrella-corporation", "client/umbrella-three"}}}
+	if !reflect.DeepEqual(report.SharedNames, want) {
+		t.Errorf("shared names = %+v, want %+v", report.SharedNames, want)
+	}
+
+	hub := wsFor(t, "build-hub")
+	for _, day := range []string{"2026-01-01", "2026-02-01"} {
+		seed(t, hub, "knowledge/decisions/ad-"+day+"-use-postgres.md", kv{"type", "adr"}, kv{"title", "Use Postgres"}, kv{"created", day})
+	}
+	if got := mustCheckAt(t, hub, false, testNow).SharedNames; len(got) != 0 {
+		t.Errorf("a dated type shares a title: %+v", got)
+	}
+}
+
+// A shared name is informational under both gates: it breaks no lookup, and a
+// workspace that passed before khub listed one still passes.
+func TestSharedNamesNeverGate(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		r := &CheckReport{Strict: strict, SharedNames: []SharedName{{Type: "client", Name: "Globex"}}}
+		if !r.Passed() || len(r.Findings()) != 0 {
+			t.Errorf("strict=%v: a shared name failed the gate", strict)
+		}
+	}
+}
+
 func retentionIDs(r *CheckReport) []string {
 	ids := []string{}
 	for _, e := range r.Retention {

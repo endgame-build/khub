@@ -388,6 +388,17 @@ func checkPayload(report *integrity.CheckReport) *omap.Map {
 		retention = append(retention, record)
 	}
 	payload.Set("retention", retention)
+	// Names two or more entities of a type hold. Two things may carry one
+	// name, so khub lists them for a person to judge.
+	shared := make([]any, 0, len(report.SharedNames))
+	for _, s := range report.SharedNames {
+		record := omap.New()
+		record.Set("type", s.Type)
+		record.Set("name", s.Name)
+		record.Set("entities", strList(s.Entities))
+		shared = append(shared, record)
+	}
+	payload.Set("shared_names", shared)
 	// Findings a policy waiver accepts, each with the bucket it left, the
 	// waiver's reason, and the finding as that bucket would have held it.
 	waived := make([]any, 0, len(report.Waived))
@@ -510,6 +521,7 @@ func checkHuman(report *integrity.CheckReport) {
 		}
 		printSuperseded(report, " (informational)")
 		printRetention(report)
+		printSharedNames(report)
 		for _, w := range report.Waived {
 			fmt.Println(waivedLine(w))
 		}
@@ -605,6 +617,7 @@ func checkHuman(report *integrity.CheckReport) {
 	}
 	printSuperseded(report, "")
 	printRetention(report)
+	printSharedNames(report)
 	for _, w := range report.Waived {
 		fmt.Println(waivedLine(w))
 	}
@@ -626,6 +639,14 @@ func printRetention(report *integrity.CheckReport) {
 	for _, e := range report.Retention {
 		fmt.Printf("retention %s: dated %s, %d days old, past its type's retention (informational)\n",
 			e.ID(), e.Date, e.AgeDays)
+	}
+}
+
+// printSharedNames prints the shared names, marked informational on both paths:
+// the gate never fails because of them.
+func printSharedNames(report *integrity.CheckReport) {
+	for _, s := range report.SharedNames {
+		fmt.Println(printable(fmt.Sprintf("shared name '%s': %s (informational)", s.Name, strings.Join(s.Entities, ", "))))
 	}
 }
 

@@ -50,6 +50,7 @@ export const INFORMATIONAL = new Set([
   'mentions',
   'orphans',
   'retention',
+  'shared_names',
   'thin',
   'superseded_verifications',
   'waived',
