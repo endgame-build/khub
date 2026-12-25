@@ -324,11 +324,10 @@ func beyondLosses(idx *index.Index, e Element) []errs.Loss {
 
 // Undeclared lists the keys of meta its type does not declare, in the order
 // written, as paths. It looks inside an object field that declares its keys.
-// An `x-` key is an OKF extension (§4.1) and is never listed, and
-// neither is a former name the type declares, which validate reports with the
-// current one. `--strict` on
-// validate, add and edit rejects these keys, and check's `undeclared_keys`
-// lists them.
+// An `x-` key is an OKF extension (§4.1) and is never listed. Neither is a
+// former name the type declares, which validate reports with the current one.
+// `--strict` on validate, add and edit rejects the listed keys, and check's
+// `undeclared_keys` lists them.
 func Undeclared(t *schema.ResolvedType, meta *omap.Map) [][]string {
 	var out [][]string
 	for _, key := range meta.Keys() {
