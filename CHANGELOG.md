@@ -49,9 +49,6 @@ without the keys works with every version as before.
   nothing. An interrupted run is rolled back, and one that was killed leaves a
   journal that `khub doctor` names. See
   [Renaming fields, relations and values](docs/cli.md#renaming-fields-relations-and-values).
-- **`khub schema migrate --move <type>.<old>=<new>`** moves the values of one
-  field once, without a declaration, for a name that `renamed_from` cannot hold.
-  A move khub cannot make refuses with `move_invalid`.
 - **`khub upgrade` applies the renames a preset ships**, in the same transaction
   as the schema. `migrated` lists the entities, and the JSON gains
   `saved_queries` and `templates`. An entity that needs a person's choice stops

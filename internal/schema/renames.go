@@ -147,8 +147,8 @@ func checkRenames(typeName string, decl *TypeDecl, base *BaseBlock, attributes *
 				return errs.New("invalid_schema", at+" is renamed from an empty name")
 			case declHas(base.Attributes, old) || declHas(base.Relations, old):
 				return errs.New("schema_error", fmt.Sprintf(
-					"%s is renamed from '%s', which khub declares on every type; remove the rename and move the values once with "+
-						"`khub schema migrate --move %s.%s=%s`", at, old, typeName, old, name))
+					"%s is renamed from '%s', which khub declares on every type; remove the rename and move the values by hand",
+					at, old))
 			case attributes.Has(old) || relations.Has(old):
 				return errs.New("schema_error", fmt.Sprintf(
 					"%s is renamed from '%s', which %s declares again; remove the rename once no entity and no branch uses the old name",

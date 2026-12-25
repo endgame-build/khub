@@ -101,7 +101,7 @@ func TestRefusesAmbiguousRenames(t *testing.T) {
 		{"a field renamed from itself", entity(rel("team", "String", "{ renamed_from: [team] }")),
 			"schema_error", "note.team is renamed from 'team', which note declares again"},
 		{"the old name is built in", entity(rel("heading", "String", "{ renamed_from: [title] }")),
-			"schema_error", "note.heading is renamed from 'title', which khub declares on every type"},
+			"schema_error", "note.heading is renamed from 'title', which khub declares on every type; remove the rename and move the values by hand"},
 		{"two elements claim one old name", entity(rel("team", "String", "{ renamed_from: [owner] }") + rel("lead", "note", "{ renamed_from: [owner] }")),
 			"schema_error", "note.team and note.lead are both renamed from 'owner'"},
 		{"an empty old name", entity(rel("team", "String", "{ renamed_from: [' '] }")),

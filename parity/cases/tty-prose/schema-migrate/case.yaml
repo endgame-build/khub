@@ -69,8 +69,3 @@ steps:
     perl -pi -e 's/name: squad,/name: squad, annotations: { khub: { renamed_from: [team] } },/' .khub/ontology.yaml
 - argv: ["schema", "migrate", "--execute"]
 - argv: ["validate"]
-# --move takes a name renamed_from cannot hold, once. The schema stays as it is.
-- sh: "printf -- '---\\ntype: component\\ntitle: Cli\\ndescription: ana\\n---\\n' > components/cli.md"
-- argv: ["schema", "migrate", "--move", "component.description=nope"]
-- argv: ["schema", "migrate", "--move", "component.description=squad", "--execute"]
-- sh: "cat components/cli.md"

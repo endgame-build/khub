@@ -1,1 +1,1 @@
-{"error": {"code": "move_invalid", "message": "Cannot apply --move 'component.description=nope': type 'component' declares no 'nope'"}}
+Reindexed 4 entities into index.md

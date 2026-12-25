@@ -773,7 +773,6 @@ Options:
   --execute  Perform the migration (default: dry run).
   --against <str>  Find dropped names by comparing with the schema at this commit, branch or tag (default: HEAD).
   --accept-loss <str>  Leave a dropped name unread in its files: a type, or a field or relation as type.name; repeatable.
-  --move <str>  Move the values of one name once, as type.old=new, for a name renamed_from cannot hold; repeatable.
   --format <str>  text (default) or json (emits the plan and what ran). [default: text]
   --help  Show this message and exit.
 

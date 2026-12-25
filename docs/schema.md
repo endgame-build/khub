@@ -181,7 +181,7 @@ khub refuses to load a schema whose rename could be read two ways (`schema_error
 
 - a former name or value that the type or the enum declares again. So two names cannot swap in one step
 - a former name that two elements of a type claim
-- a former name that khub declares on every type, such as `description`. `khub schema migrate --move` moves its values once
+- a former name that khub declares on every type, such as `description`. Move its values by hand
 - a former value mapped to one the enum does not list
 - a rename on a key inside an object field. khub renames only the fields and relations of a type
 
