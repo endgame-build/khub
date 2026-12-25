@@ -193,20 +193,35 @@ func (r *rater) newly(c introspect.Change, wanted func(aspect) bool) int {
 	return n
 }
 
-// behind reports whether c is behind a finding, when other changes bear on the
-// same id or value. The changes that raise it alone are. When none does, they
-// raise it together, and each of them is.
+// behind reports whether c is behind the finding a.
 func (r *rater) behind(c introspect.Change, n index.Node, a aspect) bool {
-	if a.missing || a.cycle || a.name == aspectBody {
-		return true // one facet each
+	if a.missing || a.cycle || a.name == aspectBody || wholeElement(c) {
+		return true // no other facet decides these
 	}
-	bearing := func(o introspect.Change) bool {
-		return len(o.Path) > 2 && o.Path[1] == n.Type && r.bearsOn(o, a)
-	}
-	if !bearing(c) || r.raises(c, n, a) {
+	ct, _ := r.cur.Types.Get(n.Type)
+	return r.raises(ct, n, a) && r.answers(c,
+		func(o introspect.Change) bool { return r.bearsOn(o, a) },
+		func(o introspect.Change) bool { return r.raises(r.alone(o), n, a) })
+}
+
+// answers reports whether c is behind an effect that several changes to its
+// type may bear on. The changes that have the effect alone are. When none
+// does, they have it together, and each of them is.
+func (r *rater) answers(c introspect.Change, bears, alone func(introspect.Change) bool) bool {
+	if wholeElement(c) {
 		return true
 	}
-	return !slices.ContainsFunc(r.changes, func(o introspect.Change) bool { return bearing(o) && r.raises(o, n, a) })
+	if !bears(c) || alone(c) {
+		return bears(c)
+	}
+	return !slices.ContainsFunc(r.changes, func(o introspect.Change) bool {
+		return len(o.Path) > 2 && o.Path[1] == c.Path[1] && bears(o) && alone(o)
+	})
+}
+
+// wholeElement reports whether c adds or removes a type, a field or a relation.
+func wholeElement(c introspect.Change) bool {
+	return len(c.Path) == 2 || len(c.Path) == 4 && (c.Path[2] == "attributes" || c.Path[2] == "relations")
 }
 
 // bearsOn reports whether a change to a facet can decide the finding a.
@@ -215,25 +230,53 @@ func (r *rater) bearsOn(c introspect.Change, a aspect) bool {
 	case "id_prefix", "id_date", "id_ordinal":
 		return a.name == aspectID
 	case "path_refs":
-		return a.name != aspectID
+		ot, _ := r.old.Types.Get(c.Path[1])
+		return a.name != aspectID && ot.Relations.Has(a.name[1:])
 	case "attributes", "relations":
-		return len(c.Path) > 4 && a.name == "."+c.Path[3]
+		return a.name == "."+c.Path[3] && judgesValues(c)
 	}
 	return false
 }
 
-// raises reports whether the old schema with c alone applied raises a.
-func (r *rater) raises(c introspect.Change, n index.Node, a aspect) bool {
-	alone, meta := r.alone(c), r.is.Meta[n]
+// judgesValues reports whether c changes a facet that a value is held to.
+func judgesValues(c introspect.Change) bool {
+	if len(c.Path) < 5 {
+		return false
+	}
+	switch c.Path[len(c.Path)-1] {
+	case "type", "enum", "pattern", "fields", "items", "to", "many":
+		return true
+	}
+	return false
+}
+
+// shapesObjects reports whether c changes which keys an object field declares.
+func shapesObjects(c introspect.Change) bool {
+	switch c.Path[len(c.Path)-1] {
+	case "type", "fields", "items":
+		return len(c.Path) > 4
+	}
+	return false
+}
+
+// raises reports whether the rules of rtype raise a. An edge that dangles
+// under the old rules too, because entities of another type are no longer read,
+// is not the work of these rules.
+func (r *rater) raises(rtype *schema.ResolvedType, n index.Node, a aspect) bool {
+	meta := r.is.Meta[n]
 	if a.name == aspectID {
-		_, bad := idError(alone, n.Slug, meta)
+		_, bad := idError(rtype, n.Slug, meta)
 		return bad
 	}
 	key := a.name[1:]
 	value, _ := meta.Get(key)
-	only := omap.New()
-	only.Set(key, value)
-	return len(fieldFindings(alone, n.Type, n.Slug, only, r.is, false)) > 0
+	field := omap.New()
+	field.Set(key, value)
+	finds := func(t *schema.ResolvedType, idx *index.Index) bool {
+		return len(fieldFindings(t, n.Type, n.Slug, field, idx, false)) > 0
+	}
+	ot, _ := r.old.Types.Get(n.Type)
+	return finds(rtype, r.was) || finds(rtype, r.is) && !finds(ot, r.is)
 }
 
 // alone is c's type as the old schema declares it, at its current place, with
@@ -245,7 +288,7 @@ func (r *rater) alone(c introspect.Change) *schema.ResolvedType {
 	t.Storage = ct.Storage
 	switch c.Path[2] {
 	case "id_prefix":
-		t.IDPrefix = ct.IDPrefix
+		t.IDPrefix = withPrefix(ot.IDPrefix, ct.IDPrefix, c.Path[3:])
 	case "id_date":
 		t.IDDate = ct.IDDate
 	case "id_ordinal":
@@ -279,6 +322,25 @@ func (r *rater) alone(c introspect.Change) *schema.ResolvedType {
 		t.Relations.Set(or.Predicate, &rel)
 	}
 	return &t
+}
+
+// withPrefix is old with the part at path taken from cur: all of it, the
+// deciding field, or the prefix of one value.
+func withPrefix(old, cur *schema.IDPrefix, path []string) *schema.IDPrefix {
+	if len(path) == 0 {
+		return cur
+	}
+	p := *old
+	if path[0] == "by" {
+		p.By = cur.By
+		return &p
+	}
+	is := func(m schema.PrefixMember) bool { return m.Value == path[1] }
+	p.Members = slices.DeleteFunc(slices.Clone(old.Members), is)
+	if i := slices.IndexFunc(cur.Members, is); i >= 0 {
+		p.Members = append(p.Members, cur.Members[i])
+	}
+	return &p
 }
 
 // withFacet is old with the one facet at path taken from cur. path goes on
@@ -352,24 +414,12 @@ func (r *rater) rate(c introspect.Change) (string, int) {
 
 // rateField rates a change to one attribute or relation, or to a facet of it.
 func (r *rater) rateField(c introspect.Change, loses func(int) (string, int), needs func(func(aspect) bool) (string, int)) (string, int) {
-	typeName, name := c.Path[1], c.Path[3]
-	facet := ""
+	name, facet := c.Path[3], ""
 	if len(c.Path) > 4 {
 		facet = c.Path[4]
 	}
-	removed := facet == "" && c.Op == "removed"
-	if removed || facet == "fields" || facet == "items" || facet == "type" {
-		holders := map[index.Node]bool{}
-		for _, e := range evolve.Dropped(r.old, r.cur) {
-			if e.Type == typeName && len(e.Path) > 0 && e.Path[0] == name {
-				for _, n := range evolve.Holders(r.was, e) {
-					holders[n] = true
-				}
-			}
-		}
-		if removed || len(holders) > 0 {
-			return loses(len(holders))
-		}
+	if n := len(r.losers(c)); n > 0 || facet == "" && c.Op == "removed" {
+		return loses(n)
 	}
 	return needs(func(a aspect) bool {
 		if a.name != "."+name {
@@ -387,6 +437,40 @@ func (r *rater) rateField(c introspect.Change, loses func(int) (string, int), ne
 		}
 		return !a.missing && !a.cycle
 	})
+}
+
+// losers are the entities that hold data under c's field which the current
+// schema does not read and c is behind.
+func (r *rater) losers(c introspect.Change) map[index.Node]bool {
+	typeName, name := c.Path[1], c.Path[3]
+	drops := func(o introspect.Change, e evolve.Element) bool {
+		ot, _ := r.old.Types.Get(typeName)
+		return slices.ContainsFunc(evolve.Dropped(oneType(ot), oneType(r.alone(o))), func(d evolve.Element) bool {
+			return slices.Equal(d.Path, e.Path)
+		})
+	}
+	out := map[index.Node]bool{}
+	for _, e := range evolve.Dropped(r.old, r.cur) {
+		if e.Type != typeName || len(e.Path) == 0 || e.Path[0] != name {
+			continue
+		}
+		bears := func(o introspect.Change) bool {
+			return o.Path[2] == "attributes" && o.Path[3] == name && shapesObjects(o)
+		}
+		if r.answers(c, bears, func(o introspect.Change) bool { return drops(o, e) }) {
+			for _, n := range evolve.Holders(r.was, e) {
+				out[n] = true
+			}
+		}
+	}
+	return out
+}
+
+// oneType is a schema that declares t and nothing else.
+func oneType(t *schema.ResolvedType) *schema.ResolvedSchema {
+	types := schema.NewOrdered[*schema.ResolvedType]()
+	types.Set(t.Name, t)
+	return &schema.ResolvedSchema{Types: types}
 }
 
 // lacksSingleton reports whether t is a required singleton with no published

@@ -114,6 +114,17 @@ func TestRateChanges(t *testing.T) {
 		{"and each constraint of a list's items", map[string]string{
 			".khub/ontology.yaml": ontology("marks: { type: list, items: { type: text } }", "marks: { type: list, items: { type: number, pattern: '.*' } }"),
 		}, map[string]string{"changed note.attributes.marks.items.type": "needs_data 1", "changed note.attributes.marks.items.pattern": "safe 0"}},
+		{"a dropped key is lost to the change that drops it", map[string]string{
+			".khub/ontology.yaml": ontology("items: { type: object, fields: { do: { type: text }, by: { type: text } } }", "items: { type: object, default: { do: x }, fields: { do: { type: text } } }"),
+		}, map[string]string{"changed note.attributes.steps.items.fields": "loses_data 1", "changed note.attributes.steps.items.default": "safe 0"}},
+		{"changes that drop a key only together share it", map[string]string{
+			".khub/ontology.yaml": ontology("steps: { type: list, items: { type: object, fields: { do: { type: text }, by: { type: text } } } }", "steps: { type: object, default: { do: x }, fields: { do: { type: text } } }"),
+		}, map[string]string{
+			"changed note.attributes.steps.type":    "loses_data 1",
+			"changed note.attributes.steps.default": "safe 0",
+			"added note.attributes.steps.fields":    "loses_data 1",
+			"removed note.attributes.steps.items":   "loses_data 1",
+		}},
 		{"constraints that report an entity only together share it", map[string]string{
 			".khub/ontology.yaml": ontology("kind: { enum: [big, small] }", "kind: { type: text, pattern: 'b.*' }"),
 		}, map[string]string{"changed note.attributes.kind.enum": "needs_data 1", "changed note.attributes.kind.pattern": "needs_data 1"}},
@@ -187,16 +198,97 @@ func TestRateChangesOfThePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeRaw(t, root, ".khub/policy.yaml", "policy:\n  note: { orphan: true }\n  guide: { required: true }\n  plan: { required: true }\n")
-	changes, err := RateChanges(root, old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := []string{}
-	for _, c := range changes {
-		got = append(got, fmt.Sprintf("%s %s %s %d", c.Op, strings.Join(c.Path[1:], "."), c.Rating, c.Entities))
-	}
+	got := ratedRows(t, root, old)
 	want := []string{"changed note.orphan safe 0", "removed note.path_refs needs_data 1", "changed guide.required safe 0", "changed plan.required needs_data 0"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
+}
+
+// Each member of a by-value prefix is a row of its own.
+func TestRateChangesOfPrefixMembers(t *testing.T) {
+	const ontology = "ontology:\n  entities:\n    note:\n      attributes:\n        kind: { enum: [big, small, odd], required: true }\n        size: { enum: [big, small, odd], required: true }\n"
+	storage := func(prefix string) string {
+		return "storage:\n  note: { layout: file, path: notes, id_prefix: " + prefix + " }\n"
+	}
+	for _, c := range []struct {
+		name, prefix string
+		want         []string
+	}{
+		{"members", "{ by: kind, map: { big: bi, small: si, odd: od } }", []string{
+			"changed note.id_prefix.map.big needs_data 1", "changed note.id_prefix.map.small safe 0",
+		}},
+		{"the deciding field", "{ by: size, map: { big: bg, small: sm, odd: ox } }", []string{
+			"changed note.id_prefix.by needs_data 1", "changed note.id_prefix.map.odd safe 0",
+		}},
+		{"one prefix for all", "nt", []string{"changed note.id_prefix needs_data 1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeRaw(t, root, ".khub/ontology.yaml", ontology)
+			writeRaw(t, root, ".khub/storage.yaml", storage("{ by: kind, map: { big: bg, small: sm, odd: od } }"))
+			writeRaw(t, root, "notes/bg-one.md", "---\ntype: note\n"+stamped+"kind: big\nsize: small\n---\n")
+			old, err := introspect.LoadSchema(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeRaw(t, root, ".khub/storage.yaml", storage(c.prefix))
+			if got := ratedRows(t, root, old); !slices.Equal(got, c.want) {
+				t.Fatalf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}
+
+// A relation added while path references go away is behind its own findings.
+func TestRateChangesOfAnAddedRelationWithoutPathRefs(t *testing.T) {
+	root := t.TempDir()
+	writeRaw(t, root, ".khub/ontology.yaml", "ontology:\n  entities:\n    note: {}\n")
+	writeRaw(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes }\n")
+	writeRaw(t, root, ".khub/policy.yaml", "policy:\n  note: { path_refs: true }\n")
+	writeRaw(t, root, "notes/a.md", "---\ntype: note\n"+stamped+"cites: [gone]\n---\n")
+	old, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, root, ".khub/ontology.yaml", "ontology:\n  entities:\n    note: { relations: { cites: { to: note, many: true } } }\n")
+	writeRaw(t, root, ".khub/policy.yaml", "policy: {}\n")
+	want := []string{"added note.relations.cites needs_data 1", "removed note.path_refs safe 0"}
+	if got := ratedRows(t, root, old); !slices.Equal(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+// An edge into a removed type dangles whatever else changed on its relation.
+func TestRateChangesBlamesNoFacetForARemovedTarget(t *testing.T) {
+	root := t.TempDir()
+	ontology := "ontology:\n  entities:\n    note: { relations: { cites: { to: any } } }\n"
+	storage := "storage:\n  note: { layout: file, path: notes }\n"
+	writeRaw(t, root, ".khub/ontology.yaml", ontology+"    gone: {}\n")
+	writeRaw(t, root, ".khub/storage.yaml", storage+"  gone: { layout: file, path: gone }\n")
+	writeRaw(t, root, "notes/a.md", "---\ntype: note\n"+stamped+"cites: g\n---\n")
+	writeRaw(t, root, "gone/g.md", "---\ntype: gone\n"+stamped+"---\n")
+	old, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, root, ".khub/ontology.yaml", strings.Replace(ontology, "to: any", "to: any, many: true", 1))
+	writeRaw(t, root, ".khub/storage.yaml", storage)
+	want := []string{"changed note.relations.cites.many safe 0", "removed gone loses_data 1"}
+	if got := ratedRows(t, root, old); !slices.Equal(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func ratedRows(t *testing.T, root string, old *schema.ResolvedSchema) []string {
+	t.Helper()
+	changes, err := RateChanges(root, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, c := range changes {
+		out = append(out, fmt.Sprintf("%s %s %s %d", c.Op, strings.Join(c.Path[1:], "."), c.Rating, c.Entities))
+	}
+	return out
 }
