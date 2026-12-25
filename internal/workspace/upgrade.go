@@ -138,8 +138,8 @@ type UpgradeResult struct {
 // predicates. all is every such element; blocked is all minus the unlocked
 // names. A predicate goes with its type, so a removed type's locked
 // predicates need their own unlock — every locked element a migration
-// removes is named, never implied. A declared rename keeps the predicate and
-// its edges, so it removes nothing. An unlock that names nothing is inert.
+// removes is named, never implied. A declared rename to another relation keeps
+// the edges, so it removes nothing. An unlock that names nothing is inert.
 func lockedRemovals(old, next *schema.ResolvedSchema, unlock []string) (blocked, all []string) {
 	unlocked := map[string]bool{}
 	for _, n := range unlock {
@@ -160,7 +160,7 @@ func lockedRemovals(old, next *schema.ResolvedSchema, unlock []string) (blocked,
 		}
 		for _, pred := range ot.LockedRelations {
 			if kept {
-				if _, renamed := nt.RenamedTo(pred); renamed || nt.Relations.Has(pred) {
+				if to, _ := nt.RenamedTo(pred); nt.Relations.Has(pred) || nt.Relations.Has(to) {
 					continue
 				}
 			}

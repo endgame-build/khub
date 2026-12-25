@@ -149,3 +149,24 @@ func TestUpgradeRewritesTheWorkspacesOwnTemplate(t *testing.T) {
 		t.Errorf("templates %+v\n%s", result.Templates, got)
 	}
 }
+
+// A locked relation that becomes a field under a new name loses its edges, so
+// the rename does not stand in for the unlock.
+func TestUpgradeKeepsTheLockOfARelationRenamedToAField(t *testing.T) {
+	root, src := renameWorkspace(t)
+	releasePreset(t, src, strings.Replace(strings.Replace(lossOntology, "1.0.0", "2.0.0", 1),
+		"kept: { type: text }", "kept: { type: text }\n        tone: { enum: [quiet, loud] }\n        source: { type: list, renamed_from: [cites] }", 1), lossStorage)
+	ontology := filepath.Join(src, "note", "ontology.yaml")
+	writeFile(t, ontology, strings.Replace(readFile(t, ontology), "cites: { to: any, many: true }", "about: { to: any }", 1))
+	writeFile(t, filepath.Join(src, "note", "policy.yaml"), "policy:\n  note: {}\n")
+	before := upgradeTree(t, root)
+
+	_, err := Upgrade(root, UpgradeOptions{})
+	if l := located(t, err); l.Code != "locked_removed" || !strings.Contains(l.Message, "note.cites") {
+		t.Errorf("%s: %s", l.Code, l.Message)
+	}
+	if !reflect.DeepEqual(upgradeTree(t, root), before) {
+		t.Error("a refused upgrade wrote")
+	}
+	mustUpgrade(t, root, UpgradeOptions{Unlock: []string{"note.cites"}})
+}
