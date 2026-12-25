@@ -96,7 +96,7 @@ func ObjectFields(a *schema.ResolvedAttribute) *schema.Ordered[*schema.ResolvedA
 	for a != nil && a.BaseType == "list" {
 		a = a.Items
 	}
-	if a == nil {
+	if a == nil || a.Fields == nil || a.Fields.Len() == 0 {
 		return nil
 	}
 	return a.Fields

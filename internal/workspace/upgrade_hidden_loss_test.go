@@ -167,6 +167,8 @@ func TestUpgradeCountsTheKeysAnObjectStopsTaking(t *testing.T) {
 		lost                   []string
 	}{
 		{"an open object", "{type: object}", street, "{street: Main, zip: '1', city: null, x-k: 1}", []string{"note.addr.zip"}},
+		{"an object with no keys to declare", "{type: object, fields: {}}", street, "{zip: '1'}", []string{"note.addr.zip"}},
+		{"an object that stops declaring its keys", street, "{type: object, fields: {}}", "{street: Main, zip: '1'}", nil},
 		{"a text field", "{type: text}", street, "{zip: '1'}", []string{"note.addr.zip"}},
 		{"the items of a list", "{type: list, items: {type: object}}", "{type: list, items: " + street + "}", "[{street: a}, {zip: 1, floor: 2}]", []string{"note.addr.zip", "note.addr.floor"}},
 		{"an object inside an object", "{type: object, fields: {geo: {type: object}}}", "{type: object, fields: {geo: {type: object, fields: {lat: {type: number}}}}}", "{geo: {lat: 1, lon: 2}, never: 1}", []string{"note.addr.geo.lon"}},
