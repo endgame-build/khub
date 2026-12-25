@@ -6,6 +6,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -95,6 +96,7 @@ func registerSchema(root *cobra.Command) {
 	diffCmd.Flags().StringVar(&diffFormat, "format", "text", formatHelp)
 
 	schemaCmd.AddCommand(typesCmd, showCmd, edgesCmd, baseCmd, snapshotCmd, diffCmd)
+	registerSchemaMigrate(schemaCmd)
 	registerExtract(schemaCmd)
 	root.AddCommand(schemaCmd)
 }
@@ -172,6 +174,9 @@ func schemaDiffAgainst(ref, format string) error {
 	payload.Set("pending", len(changes) > 0)
 	payload.Set("changes", rows)
 	payload.Set("against", against)
+	if slices.ContainsFunc(changes, integrity.RatedChange.NeedsMigrate) {
+		Note("entities still use a former name: run `khub schema migrate` to preview the rewrite, then again with --execute")
+	}
 	return Emit(payload, format, func() {
 		if len(changes) == 0 {
 			fmt.Printf("No schema changes since %s (%s)\n", ref, commit[:7])

@@ -76,3 +76,16 @@ func (l Leftover) WayOut() string {
 	return "manifest.yaml there lists the files in order, counted from 0: N.original is file N as it was, " +
 		"N.replacement as the run writes it. Put every file in one of the two states, then remove the directory"
 }
+
+// RefuseMigrateJournal refuses to plan a migration while an earlier one's
+// journal holds a manifest: that run published something before it stopped, and
+// a plan over its half-moved tree would read the leftovers as the state.
+func RefuseMigrateJournal(root string) error {
+	for _, l := range Leftovers(root) {
+		if l.Journal == MigrateJournal {
+			return errs.New("migrate_journal_present", fmt.Sprintf(
+				"Refusing to plan a migration: an earlier run stopped part way and left its journal at %s. %s", l.Dir, l.WayOut()))
+		}
+	}
+	return nil
+}

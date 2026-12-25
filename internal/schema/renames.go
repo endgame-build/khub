@@ -37,6 +37,17 @@ func (t *ResolvedType) RenamedTo(old string) (string, bool) {
 	return "", false
 }
 
+// FormerNames are the names the field or relation name replaced.
+func (t *ResolvedType) FormerNames(name string) []string {
+	if a, isAttr := t.Attributes.Get(name); isAttr {
+		return a.RenamedFrom
+	}
+	if r, isRel := t.Relations.Get(name); isRel {
+		return r.RenamedFrom
+	}
+	return nil
+}
+
 // EnumHolder is the part of the attribute that declares its enum: the
 // attribute, or the element of its list. nil means neither does.
 func (a *ResolvedAttribute) EnumHolder() *ResolvedAttribute {
@@ -216,4 +227,14 @@ func renameInside(a *ResolvedAttribute) string {
 		}
 	}
 	return ""
+}
+
+// CurrentValue is the value a former value of the enum declared here became.
+func (a *ResolvedAttribute) CurrentValue(old string) (string, bool) {
+	for _, r := range a.RenamedValues {
+		if r.Old == old {
+			return r.New, true
+		}
+	}
+	return "", false
 }

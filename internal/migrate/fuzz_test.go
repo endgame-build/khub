@@ -129,7 +129,7 @@ func FuzzMigrateIdempotent(f *testing.F) {
 		if err != nil {
 			t.Fatalf("rewrite failed: %v\n%q", err, doc)
 		}
-		if first.Conflict != nil || len(first.Changes) == 0 {
+		if len(first.Conflicts) > 0 || len(first.Changes) == 0 {
 			if first.Text != "" {
 				t.Fatalf("unmigrated document rewritten (%+v):\n--- in\n%q", first, doc)
 			}
@@ -153,7 +153,7 @@ func FuzzMigrateIdempotent(f *testing.F) {
 		movesBareSources(t, in, got, first.Changes, doc, out)
 
 		second, err := migrate.Doc(rtype, out, k.format, outScan)
-		if err != nil || second.Conflict != nil || len(second.Changes) != 0 {
+		if err != nil || len(second.Conflicts) > 0 || len(second.Changes) != 0 {
 			t.Fatalf("second run is not a no-op (err %v, %+v):\n--- in\n%q\n--- first\n%q", err, second, doc, out)
 		}
 	})

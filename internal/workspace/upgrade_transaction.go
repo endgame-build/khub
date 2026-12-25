@@ -97,7 +97,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 		return nil, err
 	}
 	defer cleanup()
-	defer func() { err = realPaths(err, candidate, root) }()
+	defer func() { err = RealPaths(err, candidate, root) }()
 	result, err = upgradeCandidate(candidate, opt, source)
 	if err != nil {
 		return nil, err
@@ -123,12 +123,10 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 			return nil, errs.LockedRemoved(blocked, all)
 		}
 	}
-	// Entity rewrites land in the candidate, so upgradeDiff stages them with
+	// Entity rewrites land in the candidate, so CandidateChanges stages them with
 	// the schema files: one journal, one rollback, one dry run. migrate takes
 	// no lock, and nothing may lock the candidate before the diff.
-	migrated, err := migrate.Run(candidate, func(_, path string, data []byte) error {
-		return os.WriteFile(path, data, 0o666) // a private temporary copy: no sync needed
-	})
+	migrated, err := migrate.Run(candidate, WriteCandidate)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +137,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	if err := compareSchemas(candidate, root, old, oldErr, resolved, opt, result); err != nil {
 		return nil, err
 	}
-	writes, newDirs, err := upgradeDiff(candidate, before, dirs)
+	writes, newDirs, err := CandidateChanges(candidate, before, dirs)
 	if err != nil {
 		return nil, err
 	}
@@ -174,9 +172,9 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	return result, nil
 }
 
-// realPaths is err with each path inside candidate named by its place in root.
+// RealPaths is err with each path inside candidate named by its place in root.
 // Any other error comes back as it is.
-func realPaths(err error, candidate, root string) error {
+func RealPaths(err error, candidate, root string) error {
 	if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), filepath.ToSlash(candidate)) {
 		return err
 	}
@@ -223,6 +221,10 @@ func Candidate(root string, old *schema.ResolvedSchema) (dir string, files map[s
 	}
 	return dir, files, dirs, cleanup, nil
 }
+
+// WriteCandidate writes a file of a candidate. The copy is private and
+// temporary, so the write needs no sync.
+func WriteCandidate(_, path string, data []byte) error { return os.WriteFile(path, data, 0o666) }
 
 func copyCandidate(root, dest string, old *schema.ResolvedSchema) (map[string]FileState, map[string]bool, error) {
 	files := map[string]FileState{}
@@ -326,7 +328,10 @@ func ReadFileState(root, name string) (*FileState, error) {
 	return &FileState{data, info.Mode().Perm()}, nil
 }
 
-func upgradeDiff(root string, before map[string]FileState, dirs map[string]bool) ([]FileChange, []string, error) {
+// CandidateChanges lists what a verb changed in a candidate: the files that
+// differ from files, and the directories dirs lacks. They are what
+// PublishChanges takes, in path order with config.yaml last.
+func CandidateChanges(root string, before map[string]FileState, dirs map[string]bool) ([]FileChange, []string, error) {
 	writes := []FileChange{}
 	newDirs := []string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

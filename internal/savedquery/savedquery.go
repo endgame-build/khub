@@ -29,12 +29,13 @@ import (
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/fsio"
+	"github.com/endgame-build/khub/internal/migrate"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/query"
 )
 
 // File is the store's workspace-relative path.
-const File = ".khub/queries.yaml"
+const File = migrate.QueriesFile
 
 const header = "# khub saved queries: `khub query … --save-as <name>` writes one, `khub run <name>` replays it.\n"
 
@@ -50,10 +51,7 @@ var ambiguousNames = []string{"null", "true", "false", "yes", "no", "on", "off",
 // that name. A field filter's key is its field name, which never collides:
 // the declared flag binds first on the command line, and a field name holds
 // no dash, so `in-count` and `out-count` are free of the `in_count` field.
-var Keys = []string{
-	"type", "tag", "has", "missing", "under", "via", "count", "in-count", "out-count",
-	"orphan", "stale", "draft", "active", "trust", "limit",
-}
+var Keys = migrate.QueryOptions
 
 // Outcome says what a save did.
 type Outcome string

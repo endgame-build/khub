@@ -2,6 +2,7 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -473,4 +474,112 @@ func ratedRows(t *testing.T, root string, old *schema.ResolvedSchema) []string {
 		out = append(out, fmt.Sprintf("%s %s %s %d", c.Op, strings.Join(c.Path[1:], "."), c.Rating, c.Entities))
 	}
 	return out
+}
+
+const renamedRated = `ontology:
+  entities:
+    note:
+      attributes:
+        color: { type: text, renamed_from: [label] }
+        size: { type: number }
+        kind: { enum: [large, small], renamed_values: { big: large } }
+        marks: { type: list, items: { type: text } }
+        parts: { type: list, items: { type: object, fields: { do: { type: text } } }, renamed_from: [steps] }
+      relations:
+        quotes: { to: note, many: true, renamed_from: [cites] }
+        next: { to: note }
+    vendor: {}
+    gone: {}
+    empty: {}
+`
+
+// A declared rename needs data while entities use the former name. Every other
+// row is rated as if they had moved, so nothing is counted twice, and the
+// workspace stays as it is.
+func TestRateDeclaredRenames(t *testing.T) {
+	root, old := ratedWorkspace(t)
+	writeRaw(t, root, ".khub/ontology.yaml", renamedRated)
+	writeRaw(t, root, "notes/bad.md", "---\ntype: note\n"+stamped+"size: big\nkind: big\ntopic: red\n---\n")
+	before, err := os.ReadFile(filepath.Join(root, "notes", "a.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rated := func() map[string]string {
+		t.Helper()
+		rows, err := RateChanges(root, old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, r := range rows {
+			key := r.Op + " " + strings.Join(r.Path[1:], ".")
+			got[key] = fmt.Sprintf("%s %d", r.Rating, r.Entities)
+			if r.NeedsMigrate() {
+				got[key] += " migrate"
+			}
+		}
+		return got
+	}
+	want := map[string]string{
+		"renamed note.attributes.color":              "needs_data 2 migrate",
+		"renamed note.attributes.kind.enum":          "needs_data 2 migrate",
+		"renamed note.attributes.parts":              "needs_data 1 migrate",
+		"renamed note.relations.quotes":              "needs_data 2 migrate",
+		"changed note.attributes.size.type":          "needs_data 1",
+		"changed note.attributes.parts.items.fields": "loses_data 1",
+	}
+	if got := rated(); !maps.Equal(got, want) {
+		t.Errorf("\n got %v\nwant %v", got, want)
+	}
+	if now, _ := os.ReadFile(filepath.Join(root, "notes", "a.md")); string(now) != string(before) {
+		t.Error("the diff wrote to the workspace")
+	}
+
+	// Once the entities have moved, the renames are safe.
+	for _, f := range []string{"a", "b", "bad"} {
+		rel := "notes/" + f + ".md"
+		text, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		writeRaw(t, root, rel, strings.NewReplacer("label:", "color:", "kind: big", "kind: large", "steps:", "parts:", "cites:", "quotes:").Replace(string(text)))
+	}
+	for key := range want {
+		if strings.HasPrefix(key, "renamed") {
+			want[key] = "safe 0"
+		}
+	}
+	if got := rated(); !maps.Equal(got, want) {
+		t.Errorf("after the move\n got %v\nwant %v", got, want)
+	}
+}
+
+// A rename declared after the change itself was committed, and one dropped
+// while an entity still needs it.
+func TestRateRenameFacets(t *testing.T) {
+	root, _ := ratedWorkspace(t)
+	bare := strings.Replace(ratedOntology, "label: { type: text }", "color: { type: text }", 1)
+	declared := strings.Replace(bare, "color: { type: text }", "color: { type: text, renamed_from: [label] }", 1)
+	at := func(ontology string) *schema.ResolvedSchema {
+		writeRaw(t, root, ".khub/ontology.yaml", ontology)
+		s, err := introspect.LoadSchema(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for _, c := range []struct{ name, from, to, want string }{
+		{"added", bare, declared, "added needs_data 2"},
+		{"dropped", declared, bare, "removed loses_data 2"},
+		{"dropped with its field", declared, strings.Replace(bare, "        color: { type: text }\n", "", 1), "removed loses_data 2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			old := at(c.from)
+			at(c.to)
+			rows, err := RateChanges(root, old)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("%+v, %v", rows, err)
+			}
+			if got := fmt.Sprintf("%s %s %d", rows[0].Op, rows[0].Rating, rows[0].Entities); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
 }

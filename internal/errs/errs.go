@@ -36,20 +36,31 @@ type Located struct {
 	Field      string
 	Expected   []string
 	Suggestion string
-	// Losses is set by UpgradeDataLoss alone.
-	Losses []Loss
+	// Losses is set by UpgradeDataLoss and UndeclaredRename alone, and
+	// Conflicts by RenameStopped.
+	Losses    []Loss
+	Conflicts []Conflict
+}
+
+// Conflict is one entity or file a migration cannot settle by itself. ID is
+// empty for a file whose entities could not be told apart, and Code for a
+// conflict that is reported without stopping the run.
+type Conflict struct {
+	Code, ID, Path, Field, Reason string
 }
 
 // Loss is one schema element an upgrade would drop while entities hold it.
 // Kind is type, field or relation; Name is empty for a type, and dotted for a
 // key inside an object field. Unreadable names what khub could not read in a
-// removed type's storage, by workspace-relative path.
+// removed type's storage, by workspace-relative path. Added, which
+// UndeclaredRename alone sets, holds the names of that kind the type gained.
 type Loss struct {
 	Kind       string
 	Type       string
 	Name       string
 	Entities   int
 	Unreadable []string
+	Added      []string
 }
 
 // ID is the name --accept-loss takes: `type`, or `type.name`.
@@ -452,6 +463,61 @@ func UpgradeDataLoss(losses []Loss) *Located {
 		Target:   names[0],
 		Expected: names,
 		Losses:   losses,
+	}
+}
+
+// UndeclaredRename is `undeclared_rename`: a migration that finds names the
+// schema dropped since a commit while entities hold them. losses is every one
+// of them, accepted or not, each with the names its type gained in Added.
+func UndeclaredRename(losses []Loss) *Located {
+	held := make([]string, len(losses))
+	flags := make([]string, len(losses))
+	names := make([]string, len(losses))
+	for i, l := range losses {
+		held[i], names[i] = l.String(), l.ID()
+		if len(l.Added) > 0 {
+			held[i] += ", where the type gained " + strings.Join(l.Added, ", ")
+		}
+		flags[i] = "--accept-loss " + shellWord(names[i])
+	}
+	return &Located{
+		Code: "undeclared_rename",
+		Message: fmt.Sprintf("The schema dropped names that entities still hold: %s. Nothing was written. "+
+			"If a name was renamed, list it under `renamed_from` on the field or relation that replaced it and rerun. "+
+			"Otherwise leave the data unread in its files with %s", strings.Join(held, "; "), strings.Join(flags, " ")),
+		Target:   names[0],
+		Expected: names,
+		Losses:   losses,
+	}
+}
+
+// maxConflictsShown bounds the conflicts a message spells. Conflicts holds
+// every one.
+const maxConflictsShown = 10
+
+// RenameStopped is `rename_conflict` or `value_unmapped`, the code of the first
+// conflict: entities whose data a declared rename cannot settle. verb is the
+// command that stopped.
+func RenameStopped(verb string, conflicts []Conflict) *Located {
+	shown := make([]string, 0, maxConflictsShown)
+	for _, c := range conflicts[:min(len(conflicts), maxConflictsShown)] {
+		at := c.ID
+		if at == "" {
+			at = c.Path
+		}
+		shown = append(shown, visible(at)+": "+strings.ReplaceAll(c.Reason, "<id>", visible(at)))
+	}
+	text := strings.Join(shown, "; ")
+	if more := len(conflicts) - len(shown); more > 0 {
+		text += fmt.Sprintf("; and %d more", more)
+	}
+	return &Located{
+		Code: conflicts[0].Code,
+		Message: fmt.Sprintf("%s stopped, because a declared rename cannot settle this data by itself: %s. "+
+			"Nothing was written. Settle each entity, then rerun", verb, text),
+		Target:    conflicts[0].ID,
+		Field:     conflicts[0].Field,
+		Conflicts: conflicts,
 	}
 }
 

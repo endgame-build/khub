@@ -1,0 +1,238 @@
+package migrate_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/endgame-build/khub/internal/fsio"
+	"github.com/endgame-build/khub/internal/index"
+	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/migrate"
+	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/workspace"
+)
+
+// component is one type in every place khub stores entities, with a renamed
+// field, relation, enum value and list of enum values.
+const component = `
+      attributes:
+        team: { renamed_from: [owner, lead] }
+        kind: { enum: [service, library], renamed_values: { lib: library } }
+        uses: { type: list, items: { enum: [go, rust] , renamed_values: { golang: go } }, renamed_from: [langs] }
+      relations:
+        platform: { to: system, many: true, renamed_from: [system] }
+`
+
+const renamedOntology = `
+version: "0.1.0"
+ontology:
+  entities:
+    system: {}
+    filed:` + component + `    foldered:` + component + `    yamled:` + component +
+	`    jsoned:` + component + `    rowed:` + component + `    jrowed:` + component + `    lrowed:` + component +
+	`    lone:` + component + `    placed:` + component
+
+const renamedStorage = `
+storage:
+  system: { layout: file, path: systems }
+  filed: { layout: file, path: filed }
+  foldered: { layout: folder, path: foldered }
+  yamled: { layout: file, path: yamled, format: yaml }
+  jsoned: { layout: file, path: jsoned, format: json }
+  rowed: { layout: collection, format: yaml, path: rowed.yaml }
+  jrowed: { layout: collection, format: json, path: jrowed.json }
+  lrowed: { layout: collection, format: jsonl, path: lrowed.jsonl }
+  lone: { layout: singleton, path: lone.md }
+  placed: { layout: file, path: "placed/{kind}/{team}/{slug}.md" }
+`
+
+func renamedWS(t testing.TB) (string, *schema.ResolvedSchema) {
+	t.Helper()
+	src, root := t.TempDir(), t.TempDir()
+	write(t, src, "p/ontology.yaml", renamedOntology)
+	write(t, src, "p/storage.yaml", renamedStorage)
+	if _, err := workspace.Init("p", root, workspace.InitOptions{PresetSource: src}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "lone.md")); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "systems/core.md", "---\ntype: system\n---\n")
+	return root, resolved
+}
+
+func renames(t *testing.T, root string, resolved *schema.ResolvedSchema) *migrate.Result {
+	t.Helper()
+	res, err := migrate.Renames(root, resolved, fsio.AtomicWriteIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func uses(t *testing.T, root string, resolved *schema.ResolvedSchema) ([]migrate.RenameUse, []migrate.ValueUse) {
+	t.Helper()
+	idx, err := index.Build(root, resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return migrate.Uses(resolved, idx)
+}
+
+// Each layout moves to the current names with every other byte as written, and
+// a second run finds nothing.
+func TestRenamesInEveryLayout(t *testing.T) {
+	front := "# head\ntype: %s\ntitle: T   # kept\nowner: ana   # who\nkind: lib   # what\nlangs: [golang, go, rust]\nsystem:\n- core   # where\nother: 1\n"
+	moved := "# head\ntype: %s\ntitle: T   # kept\nteam: ana   # who\nkind: library # what\nuses:\n- go\n- rust\nplatform:\n- core   # where\nother: 1\n"
+	name := func(s, typ string) string { return strings.ReplaceAll(s, "%s", typ) }
+	cases := []struct{ typ, file, before, after string }{
+		{"filed", "filed/a.md", "---\n" + front + "---\nBody.\n", "---\n" + moved + "---\nBody.\n"},
+		{"foldered", "foldered/a/_index.md", "---\n" + front + "---\nBody.\n", "---\n" + moved + "---\nBody.\n"},
+		{"yamled", "yamled/a.yaml", front + "body: text\n", moved + "body: text\n"},
+		{"lone", "lone.md", "---\n" + front + "---\nBody.\n", "---\n" + moved + "---\nBody.\n"},
+		{"rowed", "rowed.yaml", "# rows\na:\n  owner: ana   # who\n  kind: lib\nb:\n  team: bo\n", "# rows\na:\n  team: ana   # who\n  kind: library\nb:\n  team: bo\n"},
+		{"jsoned", "jsoned/a.json", "{\n  \"type\": \"jsoned\",\n  \"owner\": \"ana\",\n  \"kind\": \"lib\"\n}\n", "{\n  \"type\": \"jsoned\",\n  \"team\": \"ana\",\n  \"kind\": \"library\"\n}\n"},
+		{"jrowed", "jrowed.json", "{\n  \"a\": {\n    \"owner\": \"ana\"\n  }\n}\n", "{\n  \"a\": {\n    \"team\": \"ana\"\n  }\n}\n"},
+		{"lrowed", "lrowed.jsonl", "{\"slug\": \"a\", \"owner\": \"ana\", \"kind\": \"lib\"}\n{\"slug\": \"b\", \"kind\": \"service\"}\n", "{\"slug\": \"a\", \"team\": \"ana\", \"kind\": \"library\"}\n{\"slug\": \"b\", \"kind\": \"service\"}\n"},
+		{"placed", "placed/service/ana/a.md", "---\ntype: placed\nlead: ana\nkind: service\n---\n", "---\ntype: placed\nteam: ana\nkind: service\n---\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.typ, func(t *testing.T) {
+			root, resolved := renamedWS(t)
+			write(t, root, c.file, name(c.before, c.typ))
+			res := renames(t, root, resolved)
+			if len(res.Conflicts) > 0 || len(res.Migrated) != 1 {
+				t.Fatalf("first run: %+v", res)
+			}
+			if got, want := read(t, root, c.file), name(c.after, c.typ); got != want {
+				t.Fatalf("\n got: %q\nwant: %q", got, want)
+			}
+			if n, v := uses(t, root, resolved); len(n)+len(v) > 0 {
+				t.Errorf("still used: %+v %+v", n, v)
+			}
+			if again := renames(t, root, resolved); len(again.Migrated)+len(again.Conflicts) > 0 {
+				t.Errorf("second run: %+v", again)
+			}
+			if got, want := read(t, root, c.file), name(c.after, c.typ); got != want {
+				t.Errorf("second run moved the file: %q", got)
+			}
+		})
+	}
+}
+
+func TestBothNamesInOneEntity(t *testing.T) {
+	cases := []struct{ name, before, after, conflict string }{
+		{"equal values", "owner: ana\nteam: ana\n", "team: ana\n", ""},
+		{"current name empty", "owner: ana\nteam:\n", "team: ana\n", ""},
+		{"former name empty", "owner: ''\nteam: ana\n", "team: ana\n", ""},
+		{"two former names, equal", "lead: ana\nowner: ana\n", "team: ana\n", ""},
+		{"a scalar and a list of it", "system: core\nplatform: [core]\n", "platform: [core]\n", ""},
+		{"equal once the value is mapped", "langs: [golang]\nuses: [go]\n", "uses: [go]\n", ""},
+		{"different values", "owner: ana\nteam: bo\n", "", "rename_conflict team holds 'team' (bo) and its former name 'owner' (ana)"},
+		{"two former names, different", "lead: ana\nowner: bo\n", "", "rename_conflict team holds 'team' (bo) and its former name 'lead' (ana)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root, resolved := renamedWS(t)
+			write(t, root, "filed/a.md", "---\ntype: filed\n"+c.before+"---\n")
+			res := renames(t, root, resolved)
+			got := strings.TrimSuffix(strings.TrimPrefix(read(t, root, "filed/a.md"), "---\ntype: filed\n"), "---\n")
+			if c.conflict == "" {
+				if len(res.Conflicts) > 0 || got != c.after {
+					t.Fatalf("got %q, %+v", got, res.Conflicts)
+				}
+				return
+			}
+			if got != c.before || len(res.Conflicts) != 1 {
+				t.Fatalf("got %q, %+v", got, res.Conflicts)
+			}
+			k := res.Conflicts[0]
+			if said := k.Code + " " + k.Field + " " + k.Reason; k.ID != "filed/a" || k.Path != "filed/a.md" || !strings.HasPrefix(said, c.conflict) {
+				t.Errorf("conflict %+v", k)
+			}
+		})
+	}
+}
+
+func TestValueWithNoMappingStops(t *testing.T) {
+	root, resolved := renamedWS(t)
+	write(t, root, "filed/a.md", "---\ntype: filed\nkind: gadget\nuses: [golang, cobol]\n---\n")
+	want := []migrate.Conflict{
+		{Code: "value_unmapped", ID: "filed/a", Path: "filed/a.md", Field: "kind", Reason: "'gadget' is not a value of kind (service, library), and no rename maps it"},
+		{Code: "value_unmapped", ID: "filed/a", Path: "filed/a.md", Field: "uses", Reason: "'cobol' is not a value of uses (go, rust), and no rename maps it"},
+	}
+	if res := renames(t, root, resolved); !reflect.DeepEqual(res.Conflicts, want) || len(res.Migrated) > 0 {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+// A value that places the file is left to the author, because the file has to
+// move with it.
+func TestValueThatPlacesTheFileStops(t *testing.T) {
+	root, resolved := renamedWS(t)
+	write(t, root, "placed/lib/ana/a.md", "---\ntype: placed\nteam: ana\nkind: lib\n---\n")
+	res := renames(t, root, resolved)
+	if len(res.Conflicts) != 1 || res.Conflicts[0].Code != "rename_conflict" ||
+		!strings.Contains(res.Conflicts[0].Reason, "'lib' is now 'library', and kind places the file by it") {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+// One conflicting row leaves its neighbours to be written; the caller throws
+// the copy away. Every row is named.
+func TestEveryConflictingRowIsNamed(t *testing.T) {
+	root, resolved := renamedWS(t)
+	write(t, root, "rowed.yaml", "a:\n  owner: ana\n  team: bo\nb:\n  kind: gadget\nc:\n  owner: cy\n")
+	res := renames(t, root, resolved)
+	if len(res.Conflicts) != 2 || res.Conflicts[0].ID != "rowed/a" || res.Conflicts[1].ID != "rowed/b" {
+		t.Fatalf("got %+v", res.Conflicts)
+	}
+}
+
+// A stray is no entity of the type, and a file whose rewrite would drop its
+// second document cannot be written.
+func TestStraysAndSeveralDocuments(t *testing.T) {
+	root, resolved := renamedWS(t)
+	stray := "---\ntype: system\nowner: ana\n---\n"
+	write(t, root, "filed/s.md", stray)
+	write(t, root, "yamled/two.yaml", "{type: yamled, owner: ana, team: }\n---\nsecond: 1\n")
+	res := renames(t, root, resolved)
+	if read(t, root, "filed/s.md") != stray {
+		t.Error("a stray was rewritten")
+	}
+	for _, c := range res.Conflicts {
+		if c.Code != "rename_conflict" {
+			t.Errorf("conflict %+v does not stop the run", c)
+		}
+	}
+	if len(res.Conflicts)+len(res.Migrated) != 1 {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestUsesCountsEntities(t *testing.T) {
+	root, resolved := renamedWS(t)
+	write(t, root, "filed/a.md", "---\ntype: filed\nowner: ana\nsystem: [core]\nkind: lib\n---\n")
+	write(t, root, "filed/b.md", "---\ntype: filed\nlead: bo\nlangs: [golang, golang]\n---\n")
+	n, v := uses(t, root, resolved)
+	wantNames := []migrate.RenameUse{
+		{Kind: "field", Type: "filed", From: "owner", To: "team", Entities: 1},
+		{Kind: "field", Type: "filed", From: "lead", To: "team", Entities: 1},
+		{Kind: "field", Type: "filed", From: "langs", To: "uses", Entities: 1},
+		{Kind: "relation", Type: "filed", From: "system", To: "platform", Entities: 1},
+	}
+	wantValues := []migrate.ValueUse{
+		{Type: "filed", Field: "kind", From: "lib", To: "library", Entities: 1},
+		{Type: "filed", Field: "uses", From: "golang", To: "go", Entities: 1},
+	}
+	if !reflect.DeepEqual(n, wantNames) || !reflect.DeepEqual(v, wantValues) {
+		t.Fatalf("\n got %+v\n     %+v", n, v)
+	}
+}

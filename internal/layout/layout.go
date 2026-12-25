@@ -190,7 +190,7 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := refuseJournal(root); err != nil {
+	if err := workspace.RefuseMigrateJournal(root); err != nil {
 		return nil, err
 	}
 	rtype, ok := resolved.Types.Get(typeName)
@@ -382,19 +382,6 @@ func plan(root, typeName string, target Target, now time.Time) (*Plan, error) {
 		return nil, err
 	}
 	return p, nil
-}
-
-// refuseJournal refuses to plan while an earlier migration's journal holds
-// a manifest: that run published something before it stopped, and a plan
-// over its half-moved tree would read the leftovers as the type's state.
-func refuseJournal(root string) error {
-	for _, l := range workspace.Leftovers(root) {
-		if l.Journal == Journal {
-			return errs.New("migrate_journal_present", fmt.Sprintf(
-				"Refusing to plan a migration: an earlier run stopped part way and left its journal at %s. %s", l.Dir, l.WayOut()))
-		}
-	}
-	return nil
 }
 
 // graphBody is an md body as a format that keeps every byte must store it for

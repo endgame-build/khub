@@ -1,0 +1,71 @@
+# What `schema migrate` prints for a person, over the case schema/migrate.
+mode: human
+steps:
+- sh: |
+    c() { GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm "$1"; }
+    mkdir -p .khub/templates components systems
+    printf 'preset: kb\nversion: "1.0.0"\n' > .khub/config.yaml
+    printf '.khub/generated/\n' > .gitignore
+    cat > .khub/storage.yaml <<'Y'
+    storage:
+      system: { layout: file, path: systems }
+      component: { layout: file, path: components }
+    Y
+    cat > .khub/ontology.yaml <<'Y'
+    version: 0.3.0.dev0
+    name: kb
+    ontology:
+    - concept: ComponentKind
+      type: ValueType
+      extends: [String]
+      requires: ["ComponentKind IN ('service', 'lib')"]
+    - { concept: system, type: EntityType }
+    - concept: component
+      type: EntityType
+      relationships:
+      - { name: owner, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{component} has owner {String}'] }
+      - { name: kind, roles: [{ concept: ComponentKind }], multiplicity: ManyToOne, verbalizes: ['{component} has kind {ComponentKind}'] }
+      - { name: system, roles: [{ concept: system }], multiplicity: ManyToOne, verbalizes: ['{component} runs on {system}'] }
+    Y
+    printf 'sections: []\nlenses:\n- { code: own, instruction: Is it owned?, when: { kind: lib } }\n' > .khub/templates/component.yaml
+    printf 'mine:\n  type: component\n  owner: ana\nanyone:\n  owner: ana\n' > .khub/queries.yaml
+    printf -- '---\ntype: system\ntitle: Core\n---\n' > systems/core.md
+    printf -- '---\ntype: component\ntitle: Web\nowner: ana # on call\nkind: lib\nsystem: core\n---\nThe web page.\n' > components/web.md
+    printf -- '---\ntype: component\ntitle: Api\nkind: service\n---\n' > components/api.md
+- argv: ["verify", "component/web", "--by", "human:ana"]
+- sh: |
+    c() { GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm "$1"; }
+    git init -q . && git add -A && c start
+    perl -pi -e 's/name: owner/name: team/; s/name: system,/name: platform,/' .khub/ontology.yaml
+# The new names with nothing declared: the run stops and shows what to declare.
+- argv: ["schema", "migrate"]
+- argv: ["schema", "migrate", "--accept-loss", "component.owner", "--accept-loss", "component.system", "--accept-loss", "component.nope"]
+- sh: |
+    perl -pi -e 's/name: team,/name: team, annotations: { khub: { renamed_from: [owner] } },/; s/name: platform,/name: platform, annotations: { khub: { renamed_from: [system] } },/; s/^(  requires: .*)\x27lib\x27(.*)$/$1\x27library\x27$2\n  annotations: { khub: { renamed_values: { lib: library } } }/' .khub/ontology.yaml
+- argv: ["schema", "diff", "--against", "HEAD"]
+- argv: ["schema", "migrate"]
+# Two values for one field, and a value with no mapping, stop the whole run.
+- sh: "printf -- '---\\ntype: component\\ntitle: Both\\nowner: ana\\nteam: bo\\nkind: tool\\n---\\n' > components/both.md"
+- argv: ["schema", "migrate", "--execute"]
+- sh: "printf -- '---\\ntype: component\\ntitle: Both\\nkind: tool\\n---\\n' > components/both.md"
+- argv: ["schema", "migrate"]
+- sh: "rm components/both.md"
+- argv: ["schema", "migrate", "--execute"]
+- sh: "cat components/*.md .khub/queries.yaml .khub/templates/component.yaml"
+- argv: ["schema", "migrate", "--execute"]
+# Dropped names an earlier commit renamed show no difference against HEAD.
+- sh: |
+    c() { GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm "$1"; }
+    git add -A && c moved
+    printf 'mine:\n  type: component\n  team: ana\n' > .khub/queries.yaml
+    perl -pi -e 's/name: team, annotations: \{.*?\} \},/name: squad,/' .khub/ontology.yaml
+    git add -A && c renamed
+- argv: ["schema", "migrate"]
+- argv: ["schema", "migrate", "--against", "HEAD~1"]
+- argv: ["schema", "migrate", "--against", "nope"]
+# Without a repository the declared renames still apply.
+- sh: |
+    rm -rf .git
+    perl -pi -e 's/name: squad,/name: squad, annotations: { khub: { renamed_from: [team] } },/' .khub/ontology.yaml
+- argv: ["schema", "migrate", "--execute"]
+- argv: ["validate"]

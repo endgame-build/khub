@@ -113,7 +113,20 @@ func errorEnvelope(e *errs.Located) string {
 		inner.Set("suggestion", e.Suggestion)
 	}
 	if len(e.Losses) > 0 {
-		inner.Set("losses", lossRecords(e.Losses))
+		rows := lossRecords(e.Losses)
+		for i, l := range e.Losses {
+			if l.Added != nil {
+				rows[i].(*omap.Map).Set("added", strList(l.Added))
+			}
+		}
+		inner.Set("losses", rows)
+	}
+	if len(e.Conflicts) > 0 {
+		rows := conflictRecords(e.Conflicts)
+		for i, c := range e.Conflicts {
+			rows[i].(*omap.Map).Set("code", c.Code)
+		}
+		inner.Set("conflicts", rows)
 	}
 	env := omap.New()
 	env.Set("error", inner)

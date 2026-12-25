@@ -31,6 +31,12 @@ type UnknownType struct {
 	Paths []string // the first maxLeftoverNames, sorted
 }
 
+// UndeclaredKeys is the `undeclared_keys` bucket of check over an index the
+// caller has scanned and stripped of strays.
+func UndeclaredKeys(resolved *schema.ResolvedSchema, valid *index.Index) []UndeclaredKey {
+	return undeclaredKeys(resolved, valid, sortedNodes(valid))
+}
+
 // undeclaredKeys groups the undeclared keys of nodes, by type and then by key.
 func undeclaredKeys(resolved *schema.ResolvedSchema, idx *index.Index, nodes []index.Node) []UndeclaredKey {
 	type key struct{ typ, name string }

@@ -1,0 +1,1 @@
+{"against": {"ref": "HEAD", "commit": "bac63b03f570a07dbfd46376f4bf7eac4b88b9f9"}, "renames": [], "values": [], "migrated": [], "reviews_lapsed": [], "saved_queries": [], "templates": [], "losses": [], "undeclared_keys": [{"type": "component", "key": "team", "entities": 1, "ids": ["component/web"]}], "unreadable": [], "dry_run": true}

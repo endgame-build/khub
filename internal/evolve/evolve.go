@@ -38,7 +38,8 @@ type Element struct {
 // order. A dropped type stands for everything it declared. Both schemas are
 // resolved, so a field the base block still supplies is not dropped, and a
 // field that became a relation, or the reverse, is still declared. An object
-// field that starts to declare its keys drops every other key.
+// field that starts to declare its keys drops every other key. A former name
+// that old declares and next neither declares nor renames is dropped too.
 func Dropped(old, next *schema.ResolvedSchema) []Element {
 	var out []Element
 	for _, name := range old.Types.Keys() {
@@ -48,8 +49,16 @@ func Dropped(old, next *schema.ResolvedSchema) []Element {
 			out = append(out, Element{Kind: KindType, Type: name})
 			continue
 		}
+		former := func(kind string, was []string) {
+			for _, key := range was {
+				if _, renamed := nt.RenamedTo(key); !renamed && !nt.Declares(key) {
+					out = append(out, Element{Kind: kind, Type: name, Path: []string{key}})
+				}
+			}
+		}
 		for _, key := range ot.Attributes.Keys() {
 			oa, _ := ot.Attributes.Get(key)
+			former(KindField, oa.RenamedFrom)
 			na, isAttr := nt.Attributes.Get(key)
 			switch {
 			case isAttr:
@@ -59,6 +68,8 @@ func Dropped(old, next *schema.ResolvedSchema) []Element {
 			}
 		}
 		for _, key := range ot.Relations.Keys() {
+			or, _ := ot.Relations.Get(key)
+			former(KindRelation, or.RenamedFrom)
 			if !nt.Declares(key) {
 				out = append(out, Element{Kind: KindRelation, Type: name, Path: []string{key}})
 			}
@@ -200,11 +211,13 @@ func Unread(idx *index.Index, typeName string, current []string) []string {
 	return out
 }
 
-// Losses counts the entities that hold what next drops from old. candidate is
+// Losses counts the entities that hold what next drops from old. What next
+// renames is not dropped, and the names in the answer are next's. candidate is
 // the workspace as next will read it, so a key a migration already converted is
 // not counted. A removed type is read at root, where a link is still what it is
 // in the workspace.
 func Losses(candidate, root string, old, next *schema.ResolvedSchema) ([]errs.Loss, error) {
+	old = Renamed(old, next)
 	dropped := Dropped(old, next)
 	if len(dropped) == 0 {
 		return nil, nil
@@ -278,7 +291,8 @@ func beyondLosses(idx *index.Index, e Element) []errs.Loss {
 
 // Undeclared lists the keys of meta its type does not declare, in the order
 // written, as paths. It looks inside an object field that declares its keys.
-// An `x-` key is an OKF extension and is never listed.
+// An `x-` key is an OKF extension and is never listed, and neither is a former
+// name the type declares: validate reports it with the current one.
 func Undeclared(t *schema.ResolvedType, meta *omap.Map) [][]string {
 	var out [][]string
 	for _, key := range meta.Keys() {
@@ -287,7 +301,7 @@ func Undeclared(t *schema.ResolvedType, meta *omap.Map) [][]string {
 		}
 		attr, isAttr := t.Attributes.Get(key)
 		if !isAttr {
-			if !t.Relations.Has(key) {
+			if _, renamed := t.RenamedTo(key); !renamed && !t.Relations.Has(key) {
 				out = append(out, []string{key})
 			}
 			continue

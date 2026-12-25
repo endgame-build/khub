@@ -1,0 +1,1 @@
+The migration stopped, because a declared rename cannot settle this data by itself: component/both: 'tool' is not a value of kind (service, library), and no rename maps it. Nothing was written. Settle each entity, then rerun
