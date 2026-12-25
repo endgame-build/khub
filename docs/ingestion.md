@@ -123,9 +123,9 @@ It stops short of the importer in four places:
 - No second pass. A reference to a later record in the same source resolves
   in the importer's second pass, but here it does not, because `add` refuses a
   target that does not exist yet.
-- When a minted id collides with an entity the workspace holds, conform
-  reports the collision as `add` would. It does not decide whether that
-  entity is the same thing, which is the
-  [slug-collision rung](ingestion-conflicts.md#identity).
+- When a minted id collides with an entity the workspace holds, or the entry's
+  name or title already names one, conform reports the collision as `add`
+  would. It does not decide whether that entity is the same thing, which is
+  the [slug-collision rung](ingestion-conflicts.md#identity).
 
 OKF bundles have their own consume path, `khub import --okf`.

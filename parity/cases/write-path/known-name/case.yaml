@@ -1,0 +1,17 @@
+# add refuses a name or title that another entity of the type already holds as
+# its name, title or alias (exit 2, nothing written), and names that entity.
+# Case, runs of spaces and --draft make no difference. --id says the new entity
+# is a different thing, so add writes it and a note names the entity that holds
+# the name; a dry run prints the same note. Another type may use the name.
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- argv: ["add", "client", "--name", "Globex", "--aliases", "Globex Corporation"]
+- argv: ["add", "client", "--name", "Globex Corporation"]
+- argv: ["add", "client", "--name", "globex  CORPORATION", "--draft", "--dry-run"]
+- argv: ["add", "client", "--name", "Other", "--title", "Globex Corporation"]
+- argv: ["add", "person", "--name", "Globex Corporation"]
+- argv: ["add", "meeting", "--title", "Weekly sync"]
+- argv: ["add", "meeting", "--title", "Weekly sync", "--id", "weekly-sync-2", "--dry-run"]
+- argv: ["add", "meeting", "--title", "Weekly sync", "--id", "weekly-sync-2"]
+- argv: ["edit", "weekly-sync-2", "title", "Weekly Sync"]
+- argv: ["query", "--format", "ids"]

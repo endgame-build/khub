@@ -1203,6 +1203,18 @@ func AliasTaken(slug, owner string, naming Naming) *Located {
 		"'%s' is an alias of %s; %s", slug, owner, naming.advice()), Target: slug}
 }
 
+// NameTaken is `name_taken`: the name or title of a new entity already names
+// holder, an entity of the same type. It says to edit that entity first, since
+// the same name is most often the same thing.
+func NameTaken(name, holder string, naming Naming) *Located {
+	other := "pass --id <slug>"
+	if naming == Extracted {
+		other = naming.advice()
+	}
+	return &Located{Code: "name_taken", Message: fmt.Sprintf(
+		"'%s' already names %s; edit that entity, or %s if this is a different one", name, holder, other), Target: holder}
+}
+
 // --- did you mean -------------------------------------------------------------
 
 // Nearest is the candidate closest to want, or "" when nothing is close enough

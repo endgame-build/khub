@@ -113,10 +113,10 @@ and Windows (non-blocking) and runs it. See `RELEASING.md`.
 
 - **Plugin evals** (an agent with the skill loaded, scored against a no-plugin
   arm) need an API key, real model calls and a sandbox on the runner — #140.
-- **The token trend** (what an agent spends per task) and `count_tokens`
-  calibration of the footprint — #141.
+  The token trend (what an agent spends per task) and `count_tokens`
+  calibration of the footprint are part of the same issue.
 - **`tsc` over the plugin** needs type declarations only an interactive session
-  lays — #142.
+  lays. It is not planned.
 
 ## Recorded numbers
 

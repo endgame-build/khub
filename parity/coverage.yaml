@@ -342,6 +342,7 @@ error_codes:
 # missing_base: unreachable through the CLI since the ontology/policy/storage
 # split — LoadSchema always supplies the embedded base as the layered fallback,
 # and the legacy shape that could still trip it is deleted with legacy.go.
+- name_taken
 - no_preset
 - no_sample
 - no_schema_snapshot

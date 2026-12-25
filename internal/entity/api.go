@@ -17,13 +17,17 @@ import (
 )
 
 // CreateResult is the outcome of a create: where it landed and whether it is a
-// draft. Locator ("path#slug") is set only for a collection row.
+// draft. Locator ("path#slug") is set only for a collection row. HeldName is
+// the name or title another entity of the type already holds, and HeldBy that
+// entity's qualified id; both are "" unless an explicit id accepted one.
 type CreateResult struct {
-	Type    string
-	Slug    string
-	Path    string
-	Draft   bool
-	Locator string // "" when not a collection row
+	Type     string
+	Slug     string
+	Path     string
+	Draft    bool
+	Locator  string // "" when not a collection row
+	HeldName string
+	HeldBy   string
 	// Revision is the entity's revision (EntityView.Revision) once written; ""
 	// on a dry run, which leaves no entity to name.
 	Revision string
@@ -197,12 +201,12 @@ func FieldKey(option string) string { return strings.ReplaceAll(option, "-", "_"
 // minting from name then title in the type's scheme (no_slug_source,
 // invalid_slug, id_prefix_undecided), then every gate placeNew holds (a taken
 // singleton, slug or alias, a Windows device name, an OKF navigation name, an
-// ignored path), then what the write itself checks: a file already at the
-// path, a collection that does not parse, a row under the slug that the index
-// holds no entity for. It runs create's own code, so `schema conform` promises
-// only what add keeps. meta is the record as create assembles it; today's date
-// dates an id_date type, as it does on add. A refusal's advice is worded for an
-// envelope entry, which has no --id.
+// ignored path) and the name gate, then what the write itself checks: a file
+// already at the path, a collection that does not parse, a row under the slug
+// that the index holds no entity for. It runs create's own code, so `schema
+// conform` promises only what add keeps. meta is the record as create
+// assembles it; today's date dates an id_date type, as it does on add. A
+// refusal's advice is worded for an envelope entry, which has no --id.
 func PlanSlug(rtype *schema.ResolvedType, meta *omap.Map, idx *index.Index) (slug, path string, err error) {
 	slug = rtype.Name
 	if rtype.Storage.Layout != schema.LayoutSingleton {
@@ -212,6 +216,9 @@ func PlanSlug(rtype *schema.ResolvedType, meta *omap.Map, idx *index.Index) (slu
 	}
 	file, err := placeNew(idx.Root, idx.Resolved, idx, rtype, slug, meta, errs.Extracted)
 	if err != nil {
+		return "", "", err
+	}
+	if _, _, err := nameTaken(idx, rtype.Name, meta, errs.Extracted); err != nil {
 		return "", "", err
 	}
 	collection := rtype.Storage.Layout == schema.LayoutCollection

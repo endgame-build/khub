@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/integrity"
 	"github.com/endgame-build/khub/internal/okfimport"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -573,5 +575,30 @@ func TestImportDropsSupersededByHeldUnderAnAlias(t *testing.T) {
 	}
 	if got := read(t, root, "memos/new.md"); !strings.Contains(got, "supersedes: old\n") {
 		t.Fatalf("new should still supersede old:\n%s", got)
+	}
+}
+
+// import lands a concept whose title an entity of the workspace, or another
+// concept of the bundle, already holds. add would refuse it; an import never
+// loses a concept for its name, and check reports the pair.
+func TestImportLandsAKnownName(t *testing.T) {
+	root := newWS(t)
+	write(t, root, "notes/held.md", "---\ntype: note\ntitle: Weekly sync\ncreated: 2026-01-01\n---\n")
+	bundle := t.TempDir()
+	for _, stem := range []string{"a", "b"} {
+		write(t, bundle, stem+".md", "---\ntype: note\ntitle: weekly  sync\n---\n")
+	}
+	for _, dry := range []bool{true, false} {
+		res := run(t, root, bundle, okfimport.Options{DryRun: dry})
+		if got := imported(res); len(got) != 2 || len(res.Skipped) != 0 {
+			t.Fatalf("dry run %v: imported %v, skipped %v", dry, got, res.Skipped)
+		}
+	}
+	report, err := integrity.Check(root, false, time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := report.SharedNames; len(got) != 1 || !slices.Equal(got[0].Entities, []string{"note/a", "note/b", "note/held"}) {
+		t.Errorf("shared names = %+v", got)
 	}
 }

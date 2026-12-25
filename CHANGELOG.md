@@ -4,6 +4,33 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Changed
+
+- **`khub add` refuses a name that another entity already holds.** With the alias
+  "Globex Corporation" on `client/globex`, `khub add client --name "Globex
+  Corporation"` wrote a second client. It is now refused (`name_taken`, exit 2),
+  and the message names `client/globex`. These calls worked before and are
+  refused now, all of them without `--id`:
+  - a `name` or `title` equal to an alias of another entity of the type, when the
+    new slug is not spelled like the alias: the alias holds a space, a dot or an
+    accent, or the type's ids carry a prefix;
+  - a `name` or `title` equal to the `name` or `title` of an entity whose slug
+    differs, because it was added with `--id`, imported or renamed later, or has
+    another prefix.
+
+  Case, surrounding and repeated spaces and Unicode composition make no
+  difference. For a different thing with the same name, pass `--id <slug>`: the
+  entity is written, and a `note:` on stderr names the one that holds the name.
+  A type whose ids carry a date (`id_date`) may repeat a title, as before. `edit`
+  and `import --okf` refuse nothing new.
+- **`khub schema conform` can exit 1 for an envelope that conformed before.** It
+  reports what `add` would refuse, so an entry whose name is held, by an entity
+  of the workspace or by an earlier entry, is now an error under `id`.
+- **`khub edit <id> --if-revision <value>` no longer writes a field.** It wrote
+  the value to a field named `if_revision`. It is now the guard, so it refuses
+  unless the value is the entity's revision. Set a field of that name with
+  `--if_revision <value>` or `khub edit <id> if_revision <value>`.
+
 ### Added
 
 - **A write can refuse when the entity changed after it was read.** `edit`,
@@ -16,13 +43,9 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   `run --receipt` and the MCP tools for those commands return the token.
   `add`, `edit`, `link`, `unlink` and `verify` return the revision they left, so
   the next guarded write needs no read in between.
-
-### Changed
-
-- **`khub edit <id> --if-revision <value>` no longer writes a field.** It wrote
-  the value to a field named `if_revision`. It is now the guard, so it refuses
-  unless the value is the entity's revision. Set a field of that name with
-  `--if_revision <value>` or `khub edit <id> if_revision <value>`.
+- **`khub check` lists entities of one type that share a name**, under
+  `shared_names` (`{type, name, entities}`). It never fails the gate, `--strict`
+  included.
 
 ### Fixed
 

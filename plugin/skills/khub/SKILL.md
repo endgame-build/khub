@@ -135,7 +135,10 @@ lists in `inbound` the edges a `--force` would leave dangling. `import` brings a
 
 - **Look before you add.** `search --plain "<title>"`, or `query` on the field that would
   match. If it exists, `edit` or `link` it: a second entity for the same thing splits the
-  edges that should meet.
+  edges that should meet. `add` refuses a name or title an entity of the type already
+  holds (`name_taken`, `slug_taken`, `alias_taken`): read that entity and edit it. Pass
+  `--id` only when the new one is a different thing, such as another meeting with the same
+  title, never to get past the refusal. A `note:` then names the entity that shares the name.
 - **Inferred is `--draft`.** A fact you inferred, guessed or read off an untrusted source
   lands with `--draft`. Drafts stay out of the active graph and out of `check`'s
   completeness gate until a human publishes one with `edit <id> status stable`.
@@ -187,6 +190,7 @@ other agent sets `KHUB_SESSION` to one value for all its calls to get them.
    to `validate`. **Gaps** (`incomplete`, orphans, `thin`) are legal but unfinished: fix
    the ones your change caused. `retention` lists entities past their type's retention
    rule: candidates for removal that a human decides on. Never delete one on your own.
+   `shared_names` lists entities of one type under one name: say so if they look like one thing.
    `waived` lists findings a person accepted in `.khub/policy.yaml`, each with its reason;
    leave them be. A `stale_waivers` row is a waiver that no longer matches anything — say
    so. Never add a waiver to turn `check` green: a waiver is a person's decision.

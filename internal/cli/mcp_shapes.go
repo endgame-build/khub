@@ -171,6 +171,7 @@ func jsCheck() *omap.Map {
 		"superseded_verifications", jsList(jsNode("event", jsType("integer"), "by", jsType("string"),
 			"rev", jsType("string", "null"), "reason", jsType("string"))),
 		"retention", jsList(jsNode("date", jsType("string"), "age_days", jsType("integer"))),
+		"shared_names", jsList(jsObject("type", jsType("string"), "name", jsType("string"), "entities", jsStrings())),
 		"waived", jsList(jsNode(append(waiver, "record", omap.New())...)),
 		"mentions", jsList(jsNode("target", jsType("string"), "text", jsType("string"), "predicates", jsStrings())),
 	)

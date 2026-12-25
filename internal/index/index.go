@@ -79,6 +79,11 @@ type Index struct {
 	// order. Built once, on the first lookup that misses every slug.
 	aliasOnce sync.Once
 	aliases   map[string][]Node
+
+	// names maps each type and nameKey to the nodes it names, in scan order.
+	// Built once, on the first name lookup.
+	nameOnce sync.Once
+	names    map[string]map[string][]Node
 }
 
 // foldIndex builds (once) the casefolded slug lookup.
@@ -176,6 +181,113 @@ func appendNode(ns []Node, n Node) []Node {
 func (idx *Index) AliasOwners(alias string) []Node {
 	idx.aliasIndex()
 	return idx.aliases[casefold(alias)]
+}
+
+// nameKey folds a name for comparing two entities: as an alias is matched
+// (trimmed, composed, casefolded), with a run of white space read as one space.
+func nameKey(s string) string { return casefold(strings.Join(strings.Fields(s), " ")) }
+
+// ownNames is an entity's `name` and `title`, the ones it carries.
+func ownNames(meta *omap.Map) []string {
+	var out []string
+	for _, key := range []string{"name", "title"} {
+		v, _ := meta.Get(key)
+		if s := values.Str(v); v != nil && strings.TrimSpace(s) != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (idx *Index) nameIndex() map[string]map[string][]Node {
+	idx.nameOnce.Do(func() {
+		idx.names = map[string]map[string][]Node{}
+		for _, n := range idx.Order {
+			idx.indexNames(n)
+		}
+	})
+	return idx.names
+}
+
+// indexNames puts n's names into the built index. A type whose ids carry a
+// date records things that recur, such as a decision taken again, so its names
+// identify nothing and are left out.
+func (idx *Index) indexNames(n Node) {
+	if rtype, _ := idx.Resolved.Types.Get(n.Type); rtype.IDDate {
+		return
+	}
+	byKey := idx.names[n.Type]
+	if byKey == nil {
+		byKey = map[string][]Node{}
+		idx.names[n.Type] = byKey
+	}
+	for _, name := range append(ownNames(idx.Meta[n]), AliasesOf(idx.Meta[n])...) {
+		k := nameKey(name)
+
+		// All of n's names arrive together, so a repeat can only be the last.
+		if held := byKey[k]; len(held) == 0 || held[len(held)-1] != n {
+			byKey[k] = append(held, n)
+		}
+	}
+}
+
+// NameHolder is the first entity of the type that already holds the `name` or
+// `title` in meta, as its own name, title or alias, and that name as meta
+// spells it. ok is false when none does, and always for a type whose names
+// recur.
+func (idx *Index) NameHolder(typeName string, meta *omap.Map) (name string, holder Node, ok bool) {
+	for _, name := range ownNames(meta) {
+		if held := idx.nameIndex()[typeName][nameKey(name)]; len(held) > 0 {
+			return name, held[0], true
+		}
+	}
+	return "", Node{}, false
+}
+
+// SharedName is one name that two or more entities of a type hold, at least
+// one as its `name` or `title`.
+type SharedName struct {
+	Type, Name string
+	Nodes      []Node // sorted
+}
+
+// SharedNames lists every shared name, by type and then by name. A name held
+// only as an alias is left out: that is an alias conflict.
+func (idx *Index) SharedNames() []SharedName {
+	out := []SharedName{}
+	for typeName, byKey := range idx.nameIndex() {
+		for k, nodes := range byKey {
+			if len(nodes) < 2 {
+				continue
+			}
+			nodes = slices.Clone(nodes)
+			SortNodes(nodes)
+			if name, ok := idx.spelling(k, nodes); ok {
+				out = append(out, SharedName{typeName, name, nodes})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Type != b.Type {
+			return a.Type < b.Type
+		}
+		return nameKey(a.Name) < nameKey(b.Name)
+	})
+	return out
+}
+
+// spelling is the name behind key as the first of nodes to carry it as its own
+// name or title writes it.
+func (idx *Index) spelling(key string, nodes []Node) (string, bool) {
+	for _, n := range nodes {
+		for _, name := range ownNames(idx.Meta[n]) {
+			if nameKey(name) == key {
+				return name, true
+			}
+		}
+	}
+	return "", false
 }
 
 // ResolveTarget returns the nodes a relation value resolves to.
@@ -593,7 +705,7 @@ func Copy(idx *Index) *Index { return filtered(idx, nil) }
 
 // Add puts n into idx after every scanned node, with meta as its frontmatter
 // and path as its workspace-relative file, "" for one that has none of its
-// own. The lookups idx builds on first use are built again.
+// own. The lookups idx builds on first use are built again, or take n in.
 func (idx *Index) Add(n Node, meta *omap.Map, path string) {
 	idx.Nodes[n] = true
 	idx.Order = append(idx.Order, n)
@@ -606,6 +718,9 @@ func (idx *Index) Add(n Node, meta *omap.Map, path string) {
 		idx.Paths[n] = path
 	}
 	idx.pathOnce, idx.foldOnce, idx.aliasOnce = sync.Once{}, sync.Once{}, sync.Once{}
+	if idx.names != nil {
+		idx.indexNames(n) // rebuilding per entry would make conform quadratic
+	}
 }
 
 func filtered(idx *Index, drop map[Node]bool) *Index {

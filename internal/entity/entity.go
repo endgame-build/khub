@@ -202,6 +202,10 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 	if err != nil {
 		return nil, err
 	}
+	heldName, heldBy, err := nameTaken(idx, typeName, meta, naming)
+	if err != nil {
+		return nil, err
+	}
 	if rtype.Storage.Layout == schema.LayoutCollection {
 		revision, err := createRow(root, rtype, out, typeName, meta, body, slug, naming)
 		if err != nil {
@@ -214,6 +218,8 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 			Draft:    isDraft,
 			Locator:  locator(rtype, slug),
 			Revision: revision,
+			HeldName: heldName,
+			HeldBy:   heldBy,
 		}, nil
 	}
 	if err := out.mkdirAll(root, filepath.Dir(path)); err != nil {
@@ -232,7 +238,10 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 	if out.dry {
 		revision = ""
 	}
-	return &CreateResult{Type: typeName, Slug: slug, Path: path, Draft: isDraft, Revision: revision}, nil
+	return &CreateResult{
+		Type: typeName, Slug: slug, Path: path, Draft: isDraft, HeldName: heldName, HeldBy: heldBy,
+		Revision: revision,
+	}, nil
 }
 
 // placeNew is the file a new entity of rtype under slug is written to, or the
@@ -304,6 +313,20 @@ func aliasTaken(idx *index.Index, slug string, naming errs.Naming) error {
 		return errs.AliasTaken(slug, owners[0].ID(), naming)
 	}
 	return nil
+}
+
+// nameTaken refuses a new entity whose name or title already names another of
+// its type. An explicit id says the two are different things, so there it
+// returns the name and the id of the entity that holds it instead.
+func nameTaken(idx *index.Index, typeName string, meta *omap.Map, naming errs.Naming) (name, holder string, err error) {
+	name, node, held := idx.NameHolder(typeName, meta)
+	switch {
+	case !held:
+		return "", "", nil
+	case naming == errs.NamedByID:
+		return name, node.ID(), nil
+	}
+	return "", "", errs.NameTaken(name, node.ID(), naming)
 }
 
 // createRow inserts one new row into a collection under slug and returns its
