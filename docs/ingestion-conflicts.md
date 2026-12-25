@@ -1,8 +1,8 @@
 # Ingestion conflicts: the policy
 
-**Status: design, apart from the first import of an OKF bundle.** [`khub
-import --okf`](cli.md#projection-and-output) ships. It creates each concept as
-a draft and never replaces or changes an entity: a concept whose id is taken
+**Status: design, apart from the first import of an OKF bundle.**
+[`khub import --okf`](cli.md#projection-and-output) ships. It creates each
+concept as a draft and never replaces or changes an entity: a concept whose id is taken
 is skipped, so a second import of a bundle brings in no change to a concept
 that landed before. Updating an entity from an earlier import is tracked in
 #216. Matching a record to an entity, comparing field values, strategies and

@@ -201,7 +201,11 @@ func (idx *Index) indexNames(n Node) {
 	}
 	for _, name := range append(ownNames(idx.Meta[n]), AliasesOf(idx.Meta[n])...) {
 		k := nameKey(name)
-		byKey[k] = appendNode(byKey[k], n)
+
+		// All of n's names arrive together, so a repeat can only be the last.
+		if held := byKey[k]; len(held) == 0 || held[len(held)-1] != n {
+			byKey[k] = append(held, n)
+		}
 	}
 }
 
