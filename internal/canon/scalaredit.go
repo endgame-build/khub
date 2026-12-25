@@ -152,6 +152,10 @@ func CommentsBelow(text, format string, paths [][]string) []bool {
 		}
 		text = yamlText
 	}
+	text, _, err := firstDocument(text)
+	if err != nil {
+		return found
+	}
 	toks := lexYAML(text)
 	locs, err := keyLocs(text)
 	if err != nil {

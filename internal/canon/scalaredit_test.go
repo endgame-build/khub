@@ -2,6 +2,7 @@ package canon
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/endgame-build/khub/internal/omap"
@@ -56,6 +57,19 @@ func TestSetItems(t *testing.T) {
 		if refused := errors.Is(err, ErrNoSplice); got != c.want || refused != (c.want == "") {
 			t.Errorf("%s: err %v, got %q, want %q", c.name, err, got, c.want)
 		}
+	}
+}
+
+// Only the comments a rewrite of the value would drop count, in the first
+// document alone.
+func TestCommentsBelow(t *testing.T) {
+	text := "a: # on the key's line\n- x\n# inside\n- y\nb: 1 # b\n# between\nc: { d: [x] }\n---\nb:\n- x\n# later\n- y\n"
+	paths := [][]string{{"a"}, {"b"}, {"c"}, {"c", "d"}, {"e"}}
+	if got, want := CommentsBelow(text, "yaml", paths), []bool{true, false, false, false, false}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got := CommentsBelow("---\na:\n- x # c\n---\nBody\n", "md", paths[:1]); !got[0] {
+		t.Error("the comment in the frontmatter was missed")
 	}
 }
 
