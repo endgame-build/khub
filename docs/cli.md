@@ -325,7 +325,7 @@ A change that is committed already shows no difference against `HEAD`. So the co
 
 **Uncommitted work.** The command reads and writes the files as they are on disk and never runs a git command that changes anything. An uncommitted edit is kept and stays uncommitted, and a file without a former name is not touched. When another program changes a file while the run publishes, the run stops and puts its own changes back.
 
-**An interrupted run.** SIGINT, SIGTERM and SIGHUP roll back. A kill that cannot be caught leaves the journal in `.khub/generated/migrate-*`, and the next plan refuses (`migrate_journal_present`) until the files are [settled by hand](#storage-migration).
+**An interrupted run.** SIGINT, SIGTERM and SIGHUP roll back. A kill that cannot be caught leaves the journal in `.khub/generated/migrate-*`, and the next plan refuses (`migrate_journal_present`) until the files are [settled by hand](#storage-migration). It can also leave one temporary copy named `.khub-write-…` beside a file. khub never reads it, and it can be deleted.
 
 **Reviews lapse.** The revision a review records covers the field names, so a review of a migrated entity no longer counts (see [Trust](#trust)). khub does not write into a person's review. The plan lists the entities as `reviews_lapsed`, and each needs a new one. Their lens verdicts go stale the same way.
 
