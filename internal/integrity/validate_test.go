@@ -194,6 +194,17 @@ sources:
 	}
 }
 
+// Two undeclared keys count as two, whatever characters their names hold.
+func TestValidateStrictTellsPathsApart(t *testing.T) {
+	root := t.TempDir()
+	writeRaw(t, root, ".khub/ontology.yaml", "ontology:\n  entities:\n    note:\n      attributes:\n        addr: { type: object, fields: { b: { type: object, fields: { d: {} } } } }\n")
+	writeRaw(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes, format: json }\n")
+	writeRaw(t, root, "notes/a.json", `{"type": "note", "created": "2026-01-01", "addr": {"b\u0000c": 1, "b": {"c": 1}, "b\" \"c": 1}}`)
+	if got := mustValidate(t, root, nil, true).Errors; len(got) != 3 {
+		t.Fatalf("want three errors, got %q", got)
+	}
+}
+
 // A retired `draft` flag gets its own error and no second one, and the keys
 // after it are still judged.
 func TestValidateStrictNamesARetiredDraftOnce(t *testing.T) {

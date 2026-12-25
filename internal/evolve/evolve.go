@@ -5,6 +5,7 @@
 package evolve
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -307,7 +308,7 @@ func undeclaredIn(fields *schema.Ordered[*schema.ResolvedAttribute], path []stri
 	var out [][]string
 	seen := map[string]bool{}
 	add := func(p []string) {
-		if k := strings.Join(p, "\x00"); !seen[k] {
+		if k := fmt.Sprintf("%q", p); !seen[k] {
 			seen[k] = true
 			out = append(out, p)
 		}
