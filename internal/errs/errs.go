@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,11 +70,30 @@ func (l Loss) String() string {
 	if len(l.Unreadable) > 0 {
 		held += ", and " + UnreadablePaths(l.Unreadable)
 	}
-	return fmt.Sprintf("%s %s (%s)", l.Kind, l.ID(), held)
+	return fmt.Sprintf("%s %s (%s)", l.Kind, visible(l.ID()), held)
 }
 
-// UnreadablePaths counts paths and names ten of them at most. One that holds a
-// control character is quoted, because a terminal would act on it.
+// visible is s as a message prints it: quoted when it holds a control
+// character, because a terminal would act on that.
+func visible(s string) string {
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+var shellPlain = regexp.MustCompile(`^[A-Za-z0-9_./:-]+$`)
+
+// shellWord is s as one word of a command to paste. An entity's own key can be
+// in it, so nothing there may reach the shell as syntax.
+func shellWord(s string) string {
+	if s = visible(s); shellPlain.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// UnreadablePaths counts paths and names ten of them at most.
 func UnreadablePaths(paths []string) string {
 	n, noun := len(paths), "paths"
 	if n == 1 {
@@ -81,9 +101,7 @@ func UnreadablePaths(paths []string) string {
 	}
 	named := slices.Clone(paths[:min(n, 10)])
 	for i, p := range named {
-		if strings.ContainsFunc(p, unicode.IsControl) {
-			named[i] = strconv.Quote(p)
-		}
+		named[i] = visible(p)
 	}
 	out := fmt.Sprintf("%d %s khub cannot read: %s", n, noun, strings.Join(named, ", "))
 	if n > 10 {
@@ -405,7 +423,7 @@ func UpgradeDataLoss(losses []Loss) *Located {
 	names := make([]string, len(losses))
 	for i, l := range losses {
 		held[i], names[i] = l.String(), l.ID()
-		flags[i] = "--accept-loss " + names[i]
+		flags[i] = "--accept-loss " + shellWord(names[i])
 	}
 	return &Located{
 		Code: "upgrade_data_loss",

@@ -278,6 +278,7 @@ func TestUpgradeRefusesASchemaItCannotRead(t *testing.T) {
 		{"a storage key khub does not know", []func(*testing.T, string){edit("storage.yaml", "path: notes", "path: notes\n    shard: 2")}, "shard"},
 		{"a missing storage beside an invalid policy", []func(*testing.T, string){remove("storage.yaml"), write("policy.yaml", badPolicy)}, "`storage`"},
 		{"a policy that may hold the storage", []func(*testing.T, string){write("policy.yaml", "policy: [broken\nstorage:\n")}, "policy.yaml"},
+		{"a policy that may hold the storage under an escaped key", []func(*testing.T, string){write("policy.yaml", "policy: [broken\n\"stora\\u0067e\": {}\n")}, "policy.yaml"},
 		{"a policy that may hold the ontology", []func(*testing.T, string){write("policy.yaml", "policy: [broken\nontology:\n")}, "policy.yaml"},
 		{"a block khub does not know", []func(*testing.T, string){write("policy.yaml", "future: 1\n")}, "future"},
 	} {

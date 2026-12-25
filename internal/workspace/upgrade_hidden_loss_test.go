@@ -66,6 +66,10 @@ func TestUpgradeCountsWhatItCannotReadInARemovedType(t *testing.T) {
 			map[string]string{"far.md": "x\n", "notes/a.md": good}, link("../far.md", "notes/far.md"), 1, []string{"notes/far.md"}},
 		{"a linked folder", "{layout: folder, path: notes}",
 			map[string]string{"far/_index.md": good}, link("../far", "notes/far"), 0, []string{"notes/far"}},
+		{"a linked folder a path template runs through", "{layout: file, path: 'here/notes/{slug}.md'}",
+			map[string]string{"far/a.md": good}, link("../far", "here/notes"), 0, []string{"here/notes"}},
+		{"a linked folder a path template matches", "{layout: file, path: 'notes/{author}/{slug}.md'}",
+			map[string]string{"far/a.md": good}, link("../far", "notes/far"), 0, []string{"notes/far"}},
 		{"a linked storage folder", "{layout: file, path: here/notes}",
 			map[string]string{"far/a.md": good}, link("../far", "here/notes"), 0, []string{"here/notes"}},
 	} {

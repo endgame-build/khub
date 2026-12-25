@@ -149,10 +149,10 @@ What counts:
 - The entities are read as the upgrade leaves them. A key one of its entity migrations converts, such as `draft`, is no loss.
 - An entity holds a field when the field has a value. A `null` or empty value holds nothing, and neither does a list or an object with nothing else in it.
 - Collection rows and folder types count as files do. Strays do not count, since no command read them as entities before.
-- Whatever khub cannot read in a removed type's storage counts as a loss of that type: a file that does not parse, a collection with a row that does not, a symlink. `unreadable` names each one by its path in the workspace, and the message names ten at most. `--accept-loss <type>` accepts them with the entities. A path that a type of the new schema also reads is left out.
+- Whatever khub cannot read in a removed type's storage counts as a loss of that type: a file that does not parse, a collection with a row that does not, a symlink to a file or a folder. `unreadable` names each one by its path in the workspace, and the message names ten at most. `--accept-loss <type>` accepts them with the entities. A path that a type of the new schema also reads is left out.
 - A file of a type that stays is not counted when it does not parse, because `check` reports it before and after the upgrade. A symlink in the storage of such a type refuses the upgrade (`unsafe_path`), as it refuses every read.
 - An object field that took any key and now declares its keys loses each other key that has a value, one loss per key. A field of another kind that becomes such an object is treated the same way.
-- A value of a type's own `status`, from khub 0.30.0 or older, is a loss of `<type>.status` when the entity migration has no place for it: no field of the new schema lists the value, and it stands for no lifecycle value.
+- A value of a type's own `status`, from khub 0.30.0 or older, is a loss of `<type>.status` when the entity migration has no place for it: no field of the new schema lists the value, and it stands for no lifecycle value. When that field already holds something else, the upgrade goes on, leaves both as they are and lists the entity under `migration_conflicts`; `validate` reports it as an error.
 - A base field a type redeclares is no loss when the redeclaration goes, because the base block still declares the field. Neither is a field that becomes a relation, or the reverse.
 - An `x-` key counts only when the old schema declares it.
 
@@ -166,7 +166,7 @@ When the ontology or the storage cannot be read either, khub cannot tell what wo
 - an `ontology.yaml` or `storage.yaml` that does not parse or does not resolve
 - a missing `ontology.yaml`
 - no `storage` block beside a policy that does not resolve, when the preset ships one
-- a `policy.yaml` that does not parse and mentions `ontology` or `storage`, because it may hold that block
+- a `policy.yaml` that does not parse and mentions `ontology` or `storage`, or holds a backslash, because it may hold that block
 
 The message gives the reason the schema does not load. Install the newer khub if one wrote the schema, or repair the file. `--accept-loss schema:unreadable` replaces the schema with the preset's instead. Each replaced file stays beside the new one as `<name>.bak`, and a `note:` on stderr says that nothing was compared. The value accepts none of the losses khub can name. An ontology in an Ossie version this khub does not read is refused as `schema_version_unsupported`, and no flag lifts that. `--no-schema` replaces nothing, so it refuses with the schema's own error.
 

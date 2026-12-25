@@ -35,16 +35,21 @@ func scanTemplated(root string, rtype *schema.ResolvedType, ignore *schema.Ignor
 	var malformed []string
 	var dups []Duplicate
 	located := map[string]string{}
+	unread := func(rel string) {
+		if past {
+			malformed = append(malformed, filepath.Join(root, filepath.FromSlash(rel)))
+		}
+	}
 	refuse := func(rel string, err error) error {
 		if !past {
 			return err
 		}
-		malformed = append(malformed, filepath.Join(root, filepath.FromSlash(rel)))
+		unread(rel)
 		return nil
 	}
 	for _, tp := range rtype.Storage.Templates {
 		var files []string
-		if err := walkTemplate(r, root, tp, 0, "", ignore, refuse, &files); err != nil {
+		if err := walkTemplate(r, root, tp, 0, "", ignore, refuse, unread, &files); err != nil {
 			return nil, nil, nil, err
 		}
 		sort.Strings(files)
@@ -86,8 +91,9 @@ func scanTemplated(root string, rtype *schema.ResolvedType, ignore *schema.Ignor
 
 // walkTemplate collects the files under dir (workspace-relative, slash) that
 // segments i.. of tp can reach. A path it cannot take goes to refuse, which
-// answers with the error that ends the walk, or nil.
-func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir string, ignore *schema.IgnoreList, refuse func(string, error) error, out *[]string) error {
+// answers with the error that ends the walk, or nil. A linked folder is never
+// followed, and linked hears of it.
+func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir string, ignore *schema.IgnoreList, refuse func(string, error) error, linked func(string), out *[]string) error {
 	leaf := i == tp.Depth()-1
 	visit := func(name string) error {
 		rel := path.Join(dir, name)
@@ -108,6 +114,7 @@ func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir s
 				}
 				return nil
 			}
+			linked(rel)
 			return nil
 		}
 		if leaf {
@@ -119,7 +126,7 @@ func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir s
 		if !info.IsDir() {
 			return nil
 		}
-		return walkTemplate(r, root, tp, i+1, rel, ignore, refuse, out)
+		return walkTemplate(r, root, tp, i+1, rel, ignore, refuse, linked, out)
 	}
 	if lit, ok := tp.Literal(i); ok {
 		return visit(lit)

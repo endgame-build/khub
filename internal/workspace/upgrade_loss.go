@@ -232,11 +232,11 @@ func declaresStorage(rel, text string) bool {
 // withoutPolicy is a layer file's text without its policy block, and "" when
 // nothing else is in it. A file with no such block keeps its bytes. A
 // policy.yaml that does not parse holds nothing else unless it names another
-// block.
+// block, or holds a backslash, which can spell a name in escapes.
 func withoutPolicy(rel, text string) (string, error) {
 	doc, err := schema.ParseDoc(rel, text)
 	if err != nil {
-		if filepath.Base(rel) == presets.PolicyFile && !strings.Contains(text, "storage") && !strings.Contains(text, "ontology") {
+		if filepath.Base(rel) == presets.PolicyFile && !strings.Contains(text, "storage") && !strings.Contains(text, "ontology") && !strings.Contains(text, `\`) {
 			return "", nil
 		}
 		return "", err
