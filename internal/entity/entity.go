@@ -911,9 +911,8 @@ func unlink(root, id, predicate, target, actor string, out sink, ifRevision *str
 	matchesTarget := func(v string) bool {
 		return sameTarget(idx, rel, v, target) || sameTarget(idx, rel, v, literal)
 	}
-	apply := func(m *omap.Map) (bool, error) {
-		moveFormer(rel, m)
-		existing, has := m.Get(predicate)
+	removeFrom := func(m *omap.Map, key string) bool {
+		existing, has := m.Get(key)
 		if rel.Many {
 			list := asList(existing)
 			hit := false
@@ -926,20 +925,29 @@ func unlink(root, id, predicate, target, actor string, out sink, ifRevision *str
 				remaining = append(remaining, v)
 			}
 			if !hit {
-				return false, nil
+				return false
 			}
 			if len(remaining) > 0 {
-				m.Set(predicate, toAnyList(uniqueTargets(idx, rel, asTargetList(remaining))))
+				m.Set(key, toAnyList(uniqueTargets(idx, rel, asTargetList(remaining))))
 			} else {
-				m.Delete(predicate)
+				m.Delete(key)
 			}
-			return true, nil
+			return true
 		}
 		if has && existing != nil && matchesTarget(values.Str(existing)) {
-			m.Delete(predicate)
-			return true, nil
+			m.Delete(key)
+			return true
 		}
-		return false, nil
+		return false
+	}
+	apply := func(m *omap.Map) (bool, error) {
+		moveFormer(rel, m)
+		changed := removeFrom(m, predicate)
+		// An edge left under a former name would return with the next migration.
+		for _, old := range rel.RenamedFrom {
+			changed = removeFrom(m, old) || changed
+		}
+		return changed, nil
 	}
 	changed, revision, err := cur.applyEdgeMutation(root, idx, node, actor, out, apply)
 	if err != nil {

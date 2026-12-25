@@ -178,3 +178,39 @@ func TestRemoveCountsAnEdgeUnderAFormerName(t *testing.T) {
 		t.Errorf("an unreferenced system stays: %+v %v", res, err)
 	}
 }
+
+// An entity merged from an old branch may hold one edge under both names.
+// unlink removes it from each, so a later migration cannot bring it back.
+func TestUnlinkRemovesTheEdgeUnderEveryName(t *testing.T) {
+	root := renamedWS(t)
+	web := filepath.Join(root, "components", "web.md")
+	writeFile(t, web, "---\ntype: component\ntitle: Web\nsystem: core\nplatform: core\nneeds: [core, edge]\nuses: [core]\n---\n")
+	writeFile(t, filepath.Join(root, "parts.yaml"), "bolt:\n  title: Bolt\n  needs: core\n  uses: [core]\n")
+	for _, c := range [][2]string{{"component/web", "platform"}, {"component/web", "uses"}, {"part/bolt", "uses"}} {
+		res, err := Unlink(root, c[0], c[1], "core", "", false, nil)
+		requireNoError(t, err)
+		if !res.Changed {
+			t.Errorf("%s %s: unlink changed nothing", c[0], c[1])
+		}
+	}
+	for _, name := range []string{"system", "platform", "uses"} {
+		if hasKey(t, web, name) {
+			t.Errorf("'%s' still holds the edge", name)
+		}
+	}
+	if got := metaValue(t, web, "needs"); !canon.EqualValues(got, []any{"edge"}) {
+		t.Errorf("needs = %v", got)
+	}
+	if res, err := Delete(root, "system/core", false, false, nil); err != nil || !res.Removed {
+		t.Errorf("an edge to the system is left: %+v %v", res, err)
+	}
+
+	// Where the two names differ, only the edge named goes.
+	writeFile(t, web, "---\ntype: component\ntitle: Web\nsystem: core\nplatform: edge\n---\n")
+	writeFile(t, filepath.Join(root, "systems", "core.md"), "---\ntype: system\ntitle: core\n---\n")
+	res, err := Unlink(root, "component/web", "platform", "core", "", false, nil)
+	requireNoError(t, err)
+	if !res.Changed || hasKey(t, web, "system") || metaValue(t, web, "platform") != "edge" {
+		t.Errorf("changed %v, system stays %v, platform = %v", res.Changed, hasKey(t, web, "system"), metaValue(t, web, "platform"))
+	}
+}
