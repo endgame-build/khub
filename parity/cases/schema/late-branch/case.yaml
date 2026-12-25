@@ -1,0 +1,59 @@
+# A branch cut before a rename adds an entity under the former names and merges
+# after the entities moved. `validate` fails on it without --strict and names the
+# command, no write verb brings a former name back, `remove` still sees the
+# edge, and `schema migrate` moves the one entity. Once the rename leaves the
+# ontology, `check` lists the key as undeclared.
+steps:
+- sh: |
+    c() { GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm "$1"; }
+    mkdir -p .khub components systems
+    printf 'preset: kb\nversion: "1.0.0"\n' > .khub/config.yaml
+    printf '.khub/generated/\n' > .gitignore
+    cat > .khub/storage.yaml <<'Y'
+    storage:
+      system: { layout: file, path: systems }
+      component: { layout: file, path: components }
+    Y
+    cat > .khub/ontology.yaml <<'Y'
+    version: 0.3.0.dev0
+    name: kb
+    ontology:
+    - concept: ComponentKind
+      type: ValueType
+      extends: [String]
+      requires: ["ComponentKind IN ('service', 'lib')"]
+    - { concept: system, type: EntityType }
+    - concept: component
+      type: EntityType
+      relationships:
+      - { name: owner, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{component} has owner {String}'] }
+      - { name: kind, roles: [{ concept: ComponentKind }], multiplicity: ManyToOne, verbalizes: ['{component} has kind {ComponentKind}'] }
+      - { name: system, roles: [{ concept: system }], multiplicity: ManyToOne, verbalizes: ['{component} runs on {system}'] }
+    Y
+    printf -- '---\ntype: system\ntitle: Core\n---\n' > systems/core.md
+    printf -- '---\ntype: component\ntitle: Api\nowner: ana\nkind: service\n---\n' > components/api.md
+    git init -q -b main . && git add -A && c start
+    git checkout -q -b late
+    printf -- '---\ntype: component\ntitle: Web\nowner: bo\nkind: lib\nsystem: core\n---\n' > components/web.md
+    git add -A && c "add web" && git checkout -q main
+    perl -pi -e 's/name: owner,/name: team, annotations: { khub: { renamed_from: [owner] } },/; s/name: system,/name: platform, annotations: { khub: { renamed_from: [system] } },/; s/^(  requires: .*)\x27lib\x27(.*)$/$1\x27library\x27$2\n  annotations: { khub: { renamed_values: { lib: library } } }/' .khub/ontology.yaml
+- argv: ["schema", "migrate", "--execute", "--format", "json"]
+- sh: |
+    c() { GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm "$1"; }
+    git add -A && c rename
+    GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git merge -q --no-edit late
+- argv: ["validate", "--format", "json"]
+- argv: ["check", "--format", "json"]
+- argv: ["remove", "system/core", "--format", "json"]
+- argv: ["add", "component", "--id", "cli", "--title", "Cli", "--owner", "ana", "--format", "json"]
+- argv: ["edit", "component/web", "owner", "ana", "--format", "json"]
+- argv: ["edit", "component/web", "kind", "lib", "--format", "json"]
+- argv: ["link", "component/web", "system", "core", "--format", "json"]
+- argv: ["schema", "migrate", "--execute", "--format", "json"]
+- argv: ["validate", "--strict", "--format", "json"]
+- argv: ["remove", "system/core", "--format", "json"]
+- sh: |
+    perl -pi -e 's/, annotations: \{ khub: \{ renamed_from: \[owner\] \} \}//' .khub/ontology.yaml
+    printf -- '---\ntype: component\ntitle: Old\nowner: cy\n---\n' > components/old.md
+- argv: ["validate", "--format", "json"]
+- argv: ["check", "--format", "json"]

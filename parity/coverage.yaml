@@ -310,6 +310,7 @@ error_codes:
 - export_target_not_empty
 - export_target_overlaps
 - export_target_unsafe
+- field_renamed
 - filter_error
 - flag_shadowed
 - fts_unavailable

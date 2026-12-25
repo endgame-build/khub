@@ -1,0 +1,1 @@
+{"error": {"code": "enum_violation", "message": "'lib' is not a valid kind (service, library); it is now 'library'", "field": "kind", "expected": ["service", "library"], "suggestion": "library"}}

@@ -183,7 +183,7 @@ func TestGetEdgesDedupesInboundSpellings(t *testing.T) {
 	}
 
 	resolved, idx := buildIndex(t, ws)
-	if got := inboundEdges(idx, resolved, index.Node{Type: "component", Slug: cmp.Slug}); len(got) != 2 {
+	if got := inboundEdges(idx, resolved, index.Node{Type: "component", Slug: cmp.Slug}, false); len(got) != 2 {
 		t.Fatalf("inbound = %#v, want 2 edges", got)
 	}
 }

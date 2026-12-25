@@ -713,6 +713,28 @@ func StrictUnknownField(field string, declared []string) *Located {
 	}
 }
 
+// FieldRenamed is `field_renamed`: a write that names a field or relation by a
+// name the schema declares as former. Accepted as an undeclared key, it would
+// bring the old name back.
+func FieldRenamed(old, current, type_ string) *Located {
+	return &Located{
+		Code:       "field_renamed",
+		Message:    fmt.Sprintf("'%s' is now '%s' on type '%s'", old, current, type_),
+		Type:       type_,
+		Target:     old,
+		Field:      old,
+		Suggestion: current,
+	}
+}
+
+// ValueRenamed is EnumViolation for a value the schema declares as former.
+func ValueRenamed(value, current, field string, allowed []string) *Located {
+	e := EnumViolation(value, field, allowed)
+	e.Message += fmt.Sprintf("; it is now '%s'", current)
+	e.Suggestion = current
+	return e
+}
+
 // EnumViolation is `enum_violation`: a value outside the attribute's enum.
 func EnumViolation(value, field string, allowed []string) *Located {
 	return &Located{
