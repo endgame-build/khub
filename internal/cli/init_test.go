@@ -125,7 +125,7 @@ func TestUpgradePayloadKeyOrder(t *testing.T) {
 	unchanged := "unchanged"
 	payload := upgradePayload(result, tailOf(&wire.Result{}, nil), tailOf(&unchanged, nil))
 	want := []string{"path", "preset", "version_from", "version_to", "config", "carried", "dropped", "singletons_created",
-		"schema_drift", "wire", "index", "dry_run", "removed_types", "migrated", "migration_conflicts", "reread", "locations_kept", "schema_changes", "losses"}
+		"schema_drift", "wire", "index", "dry_run", "removed_types", "migrated", "migration_conflicts", "saved_queries", "templates", "reread", "locations_kept", "schema_changes", "losses"}
 	if !reflect.DeepEqual(payload.Keys(), want) {
 		t.Errorf("keys = %v, want %v", payload.Keys(), want)
 	}
@@ -165,7 +165,7 @@ func TestUpgradePayloadKeyOrder(t *testing.T) {
 		tailOf[string](nil, errors.New("index broke")))
 	want = []string{"path", "preset", "version_from", "version_to", "config", "carried", "dropped", "singletons_created",
 		"schema_drift", "wire", "wire_error", "index", "index_error", "dry_run", "removed_types",
-		"migrated", "migration_conflicts", "reread", "locations_kept", "schema_changes", "losses"}
+		"migrated", "migration_conflicts", "saved_queries", "templates", "reread", "locations_kept", "schema_changes", "losses"}
 	if !reflect.DeepEqual(payload.Keys(), want) {
 		t.Errorf("keys = %v, want %v", payload.Keys(), want)
 	}

@@ -108,6 +108,11 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	if err != nil {
 		return nil, err
 	}
+	// A template may still name a former field, so it is rewritten before it is
+	// checked against the schema.
+	if result.SavedQueries, result.Templates, err = migrate.References(candidate, resolved, WriteCandidate); err != nil {
+		return nil, err
+	}
 	for _, name := range resolved.Types.Keys() {
 		rt, _ := resolved.Types.Get(name)
 		if stem := rt.TemplateName(); rt.ReadsTemplate() && stem != "" {
@@ -129,6 +134,9 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	migrated, err := migrate.Run(candidate, WriteCandidate)
 	if err != nil {
 		return nil, err
+	}
+	if stops := migrate.Blocking(migrated.Conflicts); len(stops) > 0 {
+		return nil, errs.UpgradeStopped(stops)
 	}
 	result.Migrated = migrated.Migrated
 	result.MigrationConflicts = migrated.Conflicts

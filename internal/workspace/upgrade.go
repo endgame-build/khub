@@ -112,11 +112,15 @@ type UpgradeResult struct {
 	// MigrationConflicts the ones left unchanged because their fields disagree.
 	Migrated           []migrate.Entity
 	MigrationConflicts []migrate.Conflict
+	// SavedQueries and Templates list the ones that use a name the schema
+	// renamed.
+	SavedQueries []migrate.Reference
+	Templates    []migrate.Reference
 	// Reread lists the entities khub 0.38.0 read differently. They are left as
 	// written.
 	Reread []migrate.Entity
-	// SchemaChanges lists what the upgrade removed from the workspace's schema
-	// or changed in it. What it added is not listed.
+	// SchemaChanges lists what the upgrade removed from the workspace's schema,
+	// renamed or changed in it. What it added is not listed.
 	SchemaChanges []introspect.Change
 	// Losses lists what the upgrade leaves unread, each accepted by name.
 	Losses []errs.Loss
@@ -134,7 +138,8 @@ type UpgradeResult struct {
 // predicates. all is every such element; blocked is all minus the unlocked
 // names. A predicate goes with its type, so a removed type's locked
 // predicates need their own unlock — every locked element a migration
-// removes is named, never implied. An unlock that names nothing is inert.
+// removes is named, never implied. A declared rename keeps the predicate and
+// its edges, so it removes nothing. An unlock that names nothing is inert.
 func lockedRemovals(old, next *schema.ResolvedSchema, unlock []string) (blocked, all []string) {
 	unlocked := map[string]bool{}
 	for _, n := range unlock {
@@ -154,9 +159,12 @@ func lockedRemovals(old, next *schema.ResolvedSchema, unlock []string) (blocked,
 			add(name)
 		}
 		for _, pred := range ot.LockedRelations {
-			if !kept || !nt.Relations.Has(pred) {
-				add(name + "." + pred)
+			if kept {
+				if _, renamed := nt.RenamedTo(pred); renamed || nt.Relations.Has(pred) {
+					continue
+				}
 			}
+			add(name + "." + pred)
 		}
 	}
 	return blocked, all

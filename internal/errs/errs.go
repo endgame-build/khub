@@ -495,17 +495,27 @@ func UndeclaredRename(losses []Loss) *Located {
 // every one.
 const maxConflictsShown = 10
 
-// RenameStopped is `rename_conflict` or `value_unmapped`, the code of the first
-// conflict: entities whose data a declared rename cannot settle. verb is the
-// command that stopped.
-func RenameStopped(verb string, conflicts []Conflict) *Located {
+// MigrationStopped is the refusal of `schema migrate` over data a declared
+// rename cannot settle. Its code is the first conflict's.
+func MigrationStopped(conflicts []Conflict) *Located {
+	return renameStopped("The migration", "Settle each one, then rerun. "+
+		"`khub edit <id> <field> <value>` keeps one value and drops the former name", conflicts)
+}
+
+// UpgradeStopped is MigrationStopped for `upgrade`. The workspace still has the
+// schema before the rename, so its `edit` does not know the new names.
+func UpgradeStopped(conflicts []Conflict) *Located {
+	return renameStopped("The upgrade", "In each file keep one of the two names, or write a value the new schema allows, then rerun", conflicts)
+}
+
+func renameStopped(verb, wayOut string, conflicts []Conflict) *Located {
 	shown := make([]string, 0, maxConflictsShown)
 	for _, c := range conflicts[:min(len(conflicts), maxConflictsShown)] {
 		at := c.ID
 		if at == "" {
 			at = c.Path
 		}
-		shown = append(shown, visible(at)+": "+strings.ReplaceAll(c.Reason, "<id>", visible(at)))
+		shown = append(shown, visible(at)+": "+c.Reason)
 	}
 	text := strings.Join(shown, "; ")
 	if more := len(conflicts) - len(shown); more > 0 {
@@ -514,7 +524,7 @@ func RenameStopped(verb string, conflicts []Conflict) *Located {
 	return &Located{
 		Code: conflicts[0].Code,
 		Message: fmt.Sprintf("%s stopped, because a declared rename cannot settle this data by itself: %s. "+
-			"Nothing was written. Settle each entity, then rerun", verb, text),
+			"Nothing was written. %s", verb, text, wayOut),
 		Target:    conflicts[0].ID,
 		Field:     conflicts[0].Field,
 		Conflicts: conflicts,

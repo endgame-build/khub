@@ -114,6 +114,7 @@ func registerUpgrade(root *cobra.Command) {
 					}
 					idle := len(result.Config) == 0 && len(result.Carried) == 0 && len(result.Dropped) == 0 && len(result.SingletonsCreated) == 0 &&
 						len(result.Migrated) == 0 && len(result.MigrationConflicts) == 0 &&
+						len(result.SavedQueries) == 0 && len(result.Templates) == 0 &&
 						wireChanges == 0 &&
 						indexStep.Err == "" && *indexStep.Result == "unchanged"
 					if idle {
@@ -156,6 +157,8 @@ func registerUpgrade(root *cobra.Command) {
 						for _, c := range result.MigrationConflicts {
 							fmt.Println(conflictLine(c))
 						}
+						printReferences("saved query", result.SavedQueries)
+						printReferences("template", result.Templates)
 						if wireStep.Result != nil {
 							for _, outcome := range wireStep.Result.Outcomes {
 								// An untouched file is not news, and `idle` already
@@ -285,6 +288,8 @@ func upgradePayload(
 	payload.Set("removed_types", strList(result.RemovedTypes))
 	payload.Set("migrated", migratedRecords(result.Migrated))
 	payload.Set("migration_conflicts", conflictRecords(result.MigrationConflicts))
+	payload.Set("saved_queries", referenceRecords("name", result.SavedQueries))
+	payload.Set("templates", referenceRecords("path", result.Templates))
 	reread := make([]any, 0, len(result.Reread))
 	for _, e := range result.Reread {
 		reread = append(reread, changeRecord(e))
@@ -356,7 +361,7 @@ func lossRecords(losses []errs.Loss) []any {
 // schema or changed in it, then what it left unread.
 func printSchemaChanges(result *workspace.UpgradeResult) {
 	if len(result.SchemaChanges) > 0 {
-		fmt.Println("removed from your schema, or changed in it:")
+		fmt.Println("removed from your schema, renamed or changed in it:")
 	}
 	for _, c := range result.SchemaChanges {
 		fmt.Println("  " + schemaChangeLine(c))

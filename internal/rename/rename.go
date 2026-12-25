@@ -109,7 +109,7 @@ func plan(root string, opt Options) (p *Plan, err error) {
 		return nil, err
 	}
 	if stops := migrate.Blocking(moved.Conflicts); len(stops) > 0 {
-		return nil, errs.RenameStopped("The migration", stops)
+		return nil, errs.MigrationStopped(stops)
 	}
 	p.Migrated = moved.Migrated
 	if err := p.compare(candidate, root, resolved, opt); err != nil {

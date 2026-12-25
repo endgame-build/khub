@@ -90,9 +90,8 @@ func (p *plan) takeFormer(prefix []string, rtype *schema.ResolvedType, name stri
 			p.meta.Delete(old)
 			p.change(OpRenameKey, old, old, name)
 		default:
-			p.stop(CodeRenameConflict, name, fmt.Sprintf("holds '%s' (%s) and its former name '%s' (%s); "+
-				"keep one with `khub edit <id> %s <value>`, which drops the former name",
-				name, showValue(cur), old, showValue(v), name))
+			p.stop(CodeRenameConflict, name, fmt.Sprintf("holds '%s' (%s) and its former name '%s' (%s)",
+				name, showValue(cur), old, showValue(v)))
 		}
 	}
 }

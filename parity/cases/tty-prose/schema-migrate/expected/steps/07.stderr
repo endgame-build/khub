@@ -1,1 +1,1 @@
-The migration stopped, because a declared rename cannot settle this data by itself: component/both: 'tool' is not a value of kind (service, library), and no rename maps it. Nothing was written. Settle each entity, then rerun
+The migration stopped, because a declared rename cannot settle this data by itself: component/both: 'tool' is not a value of kind (service, library), and no rename maps it. Nothing was written. Settle each one, then rerun. `khub edit <id> <field> <value>` keeps one value and drops the former name

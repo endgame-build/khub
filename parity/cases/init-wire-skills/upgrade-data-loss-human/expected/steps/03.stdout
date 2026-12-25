@@ -4,7 +4,7 @@ replaced .khub/policy.yaml
 replaced .khub/storage.yaml
 index.md updated
 removed types (entity files retained): memo
-removed from your schema, or changed in it:
+removed from your schema, renamed or changed in it:
   ~ types.note.attributes.mood.enum: ["calm", "angry"] → ["calm"]
   - types.note.attributes.label
 left unread in its files: field note.label (1 entity)

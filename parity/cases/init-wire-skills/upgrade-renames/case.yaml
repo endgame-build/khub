@@ -1,0 +1,50 @@
+# A preset ships a rename of a field, a relation and an enum value. `upgrade`
+# applies them in the run that takes the schema, stops with nothing written on
+# an entity that holds both names, and has nothing to do the second time.
+steps:
+- sh: |
+    mkdir -p src/kb/templates
+    printf 'policy: {}\n' > src/kb/policy.yaml
+    cat > src/kb/storage.yaml <<'Y'
+    storage:
+      system: { layout: file, path: systems }
+      component: { layout: file, path: components }
+    Y
+    cat > src/kb/ontology.yaml <<'Y'
+    version: "1.0.0"
+    ontology:
+      entities:
+        system: {}
+        component:
+          attributes:
+            owner: { type: text }
+            kind: { enum: [service, lib] }
+          relations:
+            system: { to: system }
+    Y
+- argv: ["init", "kb", "ws", "--preset-source", "src", "--no-wire", "--format", "json"]
+- sh: |
+    printf -- '---\ntype: system\ntitle: Core\n---\n' > ws/systems/core.md
+    printf -- '---\ntype: component\ntitle: Web\nowner: ana # on call\nkind: lib\nsystem: core\n---\nThe web page.\n' > ws/components/web.md
+    printf 'mine:\n  type: component\n  owner: ana\n' > ws/.khub/queries.yaml
+    cat > src/kb/ontology.yaml <<'Y'
+    version: "2.0.0"
+    ontology:
+      entities:
+        system: {}
+        component:
+          attributes:
+            team: { type: text, renamed_from: [owner] }
+            kind: { enum: [service, library], renamed_values: { lib: library } }
+          relations:
+            platform: { to: system, renamed_from: [system] }
+    Y
+    printf -- '---\ntype: component\ntitle: Both\nowner: ana\nteam: bo\n---\n' > ws/components/both.md
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--dry-run", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- sh: "rm ws/components/both.md"
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--dry-run", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- sh: "cat ws/components/web.md ws/.khub/queries.yaml ws/.khub/ontology.yaml"
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- argv: ["-C", "ws", "remove", "system/core", "--format", "json"]

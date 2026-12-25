@@ -69,8 +69,8 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	}
 	for _, c := range changes {
 		// A removed type is in RemovedTypes. Without the policy a changed value
-		// may be the policy's, so only a removal is certain.
-		if (c.Op == "removed" && len(c.Path) > 2) || (c.Op == "changed" && !partial) {
+		// may be the policy's, so only a removal and a declared rename are certain.
+		if (c.Op == "removed" && len(c.Path) > 2) || c.Op == introspect.OpRenamed || (c.Op == "changed" && !partial) {
 			result.SchemaChanges = append(result.SchemaChanges, c)
 		}
 	}
