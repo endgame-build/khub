@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TS-INT-001-01 / U03 / U05: a clean tree validates; undeclared extensions pass;
@@ -123,6 +124,99 @@ func TestValidateStrictRejectsUndeclared(t *testing.T) {
 	}
 	if !found || len(strict.Errors) != 1 {
 		t.Fatalf("want one error, on the undeclared `vibe`: %v", strict.Errors)
+	}
+}
+
+// --strict rejects a key inside an object field that declares its keys, at any
+// depth and inside lists, once per path. An object that declares no keys stays
+// open, and an `x-` key passes at every depth. `check` lists the same paths.
+func TestValidateStrictRejectsUndeclaredInsideObjects(t *testing.T) {
+	root := t.TempDir()
+	writeRaw(t, root, ".khub/ontology.yaml", `ontology:
+  entities:
+    note:
+      attributes:
+        addr:
+          type: object
+          fields:
+            city: { type: text }
+            geo: { type: object, fields: { lat: { type: text } } }
+            extra: { type: object }
+        steps: { type: list, items: { type: object, fields: { do: { type: text }, by: { type: list, items: { type: object, fields: { who: { type: text } } } } } } }
+        open: { type: object }
+        none: { type: object, fields: {} }
+`)
+	writeRaw(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes }\n")
+	writeRaw(t, root, "notes/a.md", "---\ntype: note\n"+stamped+`vibe: high
+addr:
+  city: Oslo
+  zip: null
+  x-id: 1
+  geo: { lat: '1', lon: '2', x-datum: d }
+  extra: { any: 1 }
+steps:
+  - { do: a, when: now }
+  - { do: b, when: later, by: [{ who: ana, role: r }, { x-role: r }] }
+open: { any: { deep: 1 } }
+none: { any: 1 }
+x-team: { any: 1 }
+sources:
+  - { resource: 'https://a.test', grade: A }
+---
+`)
+	writeRaw(t, root, "notes/b.md", "---\ntype: note\n"+stamped+"addr: { city: Oslo, geo: { lat: '1' } }\nsteps: { do: a }\n---\n")
+
+	if open := mustValidate(t, root, nil, false); !open.OK() {
+		t.Fatalf("without --strict: %v", open.Errors)
+	}
+	want := []string{"vibe", "addr.zip", "addr.geo.lon", "steps.when", "steps.by.role", "sources.grade"}
+	var got []string
+	for _, e := range mustValidate(t, root, nil, true).Errors {
+		if e.ID() != "note/a" || e.Reason != "undeclared key rejected under --strict" {
+			t.Errorf("unexpected error: %v", e)
+		}
+		got = append(got, e.Field)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	report, err := Check(root, false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, k := range report.UndeclaredKeys {
+		listed = append(listed, k.Key)
+	}
+	slices.Sort(want)
+	if !slices.Equal(listed, want) {
+		t.Fatalf("check lists %q, --strict rejects %q", listed, want)
+	}
+}
+
+// Two undeclared keys count as two, whatever characters their names hold.
+func TestValidateStrictTellsPathsApart(t *testing.T) {
+	root := t.TempDir()
+	writeRaw(t, root, ".khub/ontology.yaml", "ontology:\n  entities:\n    note:\n      attributes:\n        addr: { type: object, fields: { b: { type: object, fields: { d: {} } } } }\n")
+	writeRaw(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes, format: json }\n")
+	writeRaw(t, root, "notes/a.json", `{"type": "note", "created": "2026-01-01", "addr": {"b\u0000c": 1, "b": {"c": 1}, "b\" \"c": 1}}`)
+	if got := mustValidate(t, root, nil, true).Errors; len(got) != 3 {
+		t.Fatalf("want three errors, got %q", got)
+	}
+}
+
+// A retired `draft` flag gets its own error and no second one, and the keys
+// after it are still judged.
+func TestValidateStrictNamesARetiredDraftOnce(t *testing.T) {
+	root := freshWS(t)
+	seed(t, root, "clients/acme.md", kv{"type", "client"}, kv{"name", "Acme"}, kv{"draft", true},
+		kv{"vibe", "high"}, kv{"created", "2026-06-01"}, kv{"updated", "2026-06-01"})
+	var got []string
+	for _, e := range mustValidate(t, root, nil, true).Errors {
+		got = append(got, e.Field)
+	}
+	if want := []string{"draft", "vibe"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
