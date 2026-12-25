@@ -1,13 +1,13 @@
 {
-  "skill.khub.bytes": 30380,
+  "skill.khub.bytes": 30365,
   "skill.khub.description_chars": 429,
   "skill.setup.bytes": 9299,
   "skill.setup.description_chars": 161,
   "wire.build-hub.CLAUDE.md.bytes": 4357,
   "wire.build-hub.AGENTS.md.bytes": 4220,
-  "mcp.build-hub.tools_list.bytes": 30841,
+  "mcp.build-hub.tools_list.bytes": 30957,
   "wire.firm-ops.CLAUDE.md.bytes": 3428,
   "wire.firm-ops.AGENTS.md.bytes": 3291,
-  "mcp.firm-ops.tools_list.bytes": 31651,
+  "mcp.firm-ops.tools_list.bytes": 31767,
   "mcp.instructions.chars": 1493
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/clock"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
@@ -206,7 +207,8 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 		return nil, err
 	}
 	if rtype.Storage.Layout == schema.LayoutCollection {
-		if err := createRow(root, rtype, out, typeName, meta, body, slug, naming); err != nil {
+		revision, err := createRow(root, rtype, out, typeName, meta, body, slug, naming)
+		if err != nil {
 			return nil, err
 		}
 		return &CreateResult{
@@ -215,6 +217,7 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 			Path:     path,
 			Draft:    isDraft,
 			Locator:  locator(rtype, slug),
+			Revision: revision,
 			HeldName: heldName,
 			HeldBy:   heldBy,
 		}, nil
@@ -222,7 +225,8 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 	if err := out.mkdirAll(root, filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	if err := writeNew(root, path, out, meta, body); err != nil {
+	revision, err := writeNew(root, path, out, meta, body)
+	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			if rtype.Storage.Layout == schema.LayoutSingleton {
 				return nil, singletonExists(root, typeName, path)
@@ -231,8 +235,12 @@ func create(root, typeName string, out sink, opts CreateOpts) (*CreateResult, er
 		}
 		return nil, err
 	}
+	if out.dry {
+		revision = ""
+	}
 	return &CreateResult{
 		Type: typeName, Slug: slug, Path: path, Draft: isDraft, HeldName: heldName, HeldBy: heldBy,
+		Revision: revision,
 	}, nil
 }
 
@@ -321,7 +329,8 @@ func nameTaken(idx *index.Index, typeName string, meta *omap.Map, naming errs.Na
 	return "", "", errs.NameTaken(name, node.ID(), naming)
 }
 
-// createRow inserts one new row into a collection under slug.
+// createRow inserts one new row into a collection under slug and returns its
+// revision, "" on a dry run.
 //
 // Uniqueness is gated by the fresh in-lock read, not the index: a taken slug
 // refuses, minted or explicit — nothing is suffixed. The row omits `type` (the
@@ -330,16 +339,20 @@ func nameTaken(idx *index.Index, typeName string, meta *omap.Map, naming errs.Na
 func createRow(
 	root string, rtype *schema.ResolvedType, out sink, typeName string,
 	meta *omap.Map, body, slug string, naming errs.Naming,
-) error {
-	row := newRow(meta, body)
-	_, err := mutateCollection(root, rtype, out, func(rows *omap.Map) (bool, error) {
-		if _, taken := rows.Get(slug); taken {
-			return false, errs.SlugTaken(slug, typeName, naming)
-		}
-		rows.Set(slug, row)
-		return true, nil
-	})
-	return err
+) (string, error) {
+	text, rows, err := readCollection(root, rtype)
+	if err != nil {
+		return "", err
+	}
+	if _, taken := rows.Get(slug); taken {
+		return "", errs.SlugTaken(slug, typeName, naming)
+	}
+	rows.Set(slug, newRow(meta, body))
+	_, revision, err := publishRows(root, rtype, out, text, rows, slug)
+	if out.dry {
+		revision = ""
+	}
+	return revision, err
 }
 
 // newRow is a collection row for an entity: its fields without `type`, and
@@ -557,7 +570,7 @@ func getView(root string, idx *index.Index, node index.Node) (*EntityView, error
 	path := entityPath(root, idx, node)
 
 	var meta *omap.Map
-	var body, raw string
+	var body, raw, revision string
 	if rtype.Storage.Layout == schema.LayoutCollection {
 		rows := idx.Collections[node.Type]
 		rowAny, has := rows.Get(node.Slug)
@@ -576,12 +589,16 @@ func getView(root string, idx *index.Index, node index.Node) (*EntityView, error
 		if err != nil {
 			return nil, err
 		}
+		revision = canon.Revision([]byte(raw))
 	} else {
-		text, rerr := canon.ReadTextIn(root, path)
+		data, rerr := fsio.ReadFile(root, path)
 		if rerr != nil {
 			return nil, rerr
 		}
-		raw = text
+		revision = canon.Revision(data)
+		if raw, err = canon.DecodeText(path, data); err != nil {
+			return nil, err
+		}
 		meta, body, err = canon.Parse(raw, canon.FmtOf(path))
 		if err != nil {
 			return nil, err
@@ -596,6 +613,8 @@ func getView(root string, idx *index.Index, node index.Node) (*EntityView, error
 		Raw:     raw,
 		Locator: locator(rtype, node.Slug),
 		Trust:   trust.Tier(rtype, meta, body),
+
+		Revision: revision,
 	}
 	return view, nil
 }
@@ -627,6 +646,10 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 		return nil, err
 	}
 	rtype, _ := resolved.Types.Get(node.Type)
+	cur, err := readStored(root, idx, node, id, opts.IfRevision)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validate everything before touching the file, so a rejected edit leaves it
 	// byte-for-byte unchanged (enum/pattern/strict raise here).
@@ -658,7 +681,6 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 		part.rels.Set(predicate, unique)
 	}
 
-	path := entityPath(root, idx, node)
 	apply := func(m *omap.Map) {
 		for _, name := range part.attrs.Keys() {
 			v, _ := part.attrs.Get(name)
@@ -718,12 +740,7 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 
 	if rtype.Storage.Layout == schema.LayoutCollection {
 		newDraft := false
-		changed, err := mutateCollection(root, rtype, out, func(rows *omap.Map) (bool, error) {
-			rowAny, has := rows.Get(node.Slug)
-			if !has {
-				return false, errs.LookupError(id)
-			}
-			row := rowAny.(*omap.Map)
+		changed, revision, err := cur.writeRow(root, rtype, node.Slug, out, func(row *omap.Map) (bool, error) {
 			before, beforeRev := snapshot(row, ""), trust.Rev(rtype, row, rowBody(row))
 			apply(row)
 			if opts.Body != nil {
@@ -740,12 +757,12 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 			return nil, err
 		}
 		return &UpdateResult{
-			Type: node.Type, Slug: node.Slug, Path: path, Draft: newDraft,
-			Locator: locator(rtype, node.Slug), Changed: changed,
+			Type: node.Type, Slug: node.Slug, Path: cur.path, Draft: newDraft,
+			Locator: locator(rtype, node.Slug), Changed: changed, Revision: revision,
 		}, nil
 	}
 
-	meta, bodyText, err := readDoc(root, path)
+	meta, bodyText, err := parseDoc(cur.path, cur.text)
 	if err != nil {
 		return nil, err
 	}
@@ -754,15 +771,15 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 	if opts.Body != nil {
 		bodyText = mdNormalized(*opts.Body, rtype)
 	}
-	changed := false
+	changed, revision := false, cur.revision
 	if settle(meta, before, beforeRev, bodyText) {
-		if changed, err = writeDoc(root, path, out, meta, bodyText); err != nil {
+		if changed, revision, err = cur.writeDoc(root, out, meta, bodyText); err != nil {
 			return nil, err
 		}
 	}
 	return &UpdateResult{
-		Type: node.Type, Slug: node.Slug, Path: path, Draft: rtype.IsDraft(meta),
-		Changed: changed,
+		Type: node.Type, Slug: node.Slug, Path: cur.path, Draft: rtype.IsDraft(meta),
+		Changed: changed, Revision: revision,
 	}, nil
 }
 
@@ -772,14 +789,15 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 // no-op link (the edge already exists) leaves the file untouched and returns
 // Changed=false. A change is stamped as actor (see Actor); "" walks the ladder.
 // dryRun runs every check and writes nothing; Changed still says whether the
-// edge would be added.
-func Link(root, id, predicate, target, actor string, dryRun bool) (*LinkResult, error) {
+// edge would be added. ifRevision, when not nil, refuses the write unless the
+// source is at that revision.
+func Link(root, id, predicate, target, actor string, dryRun bool, ifRevision *string) (*LinkResult, error) {
 	out := sink{dry: dryRun}
-	return locked(root, out, func() (*LinkResult, error) { return link(root, id, predicate, target, actor, out) })
+	return locked(root, out, func() (*LinkResult, error) { return link(root, id, predicate, target, actor, out, ifRevision) })
 }
 
-func link(root, id, predicate, target, actor string, out sink) (*LinkResult, error) {
-	_, idx, node, rel, err := edgeContext(root, id, predicate)
+func link(root, id, predicate, target, actor string, out sink, ifRevision *string) (*LinkResult, error) {
+	cur, idx, node, rel, err := edgeContext(root, id, predicate, ifRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -827,12 +845,13 @@ func link(root, id, predicate, target, actor string, out sink) (*LinkResult, err
 		return changed, nil
 	}
 
-	changed, err := applyEdgeMutation(root, idx, node, id, actor, out, apply)
+	changed, revision, err := cur.applyEdgeMutation(root, idx, node, actor, out, apply)
 	if err != nil {
 		return nil, err
 	}
 	return &LinkResult{
 		Type: node.Type, Slug: node.Slug, Predicate: predicate, Target: target, Changed: changed,
+		Revision: revision,
 	}, nil
 }
 
@@ -849,14 +868,14 @@ func containsTarget(idx *index.Index, rel *schema.ResolvedRelation, list []any, 
 // recompute. A no-op unlink (no such edge) leaves the file untouched and returns
 // Changed=false. A change is stamped as actor, as Link's is. dryRun runs every
 // check and writes nothing; Changed still says whether the edge would be
-// removed.
-func Unlink(root, id, predicate, target, actor string, dryRun bool) (*LinkResult, error) {
+// removed. ifRevision is Link's.
+func Unlink(root, id, predicate, target, actor string, dryRun bool, ifRevision *string) (*LinkResult, error) {
 	out := sink{dry: dryRun}
-	return locked(root, out, func() (*LinkResult, error) { return unlink(root, id, predicate, target, actor, out) })
+	return locked(root, out, func() (*LinkResult, error) { return unlink(root, id, predicate, target, actor, out, ifRevision) })
 }
 
-func unlink(root, id, predicate, target, actor string, out sink) (*LinkResult, error) {
-	_, idx, node, rel, err := edgeContext(root, id, predicate)
+func unlink(root, id, predicate, target, actor string, out sink, ifRevision *string) (*LinkResult, error) {
+	cur, idx, node, rel, err := edgeContext(root, id, predicate, ifRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -899,19 +918,21 @@ func unlink(root, id, predicate, target, actor string, out sink) (*LinkResult, e
 		}
 		return false, nil
 	}
-	changed, err := applyEdgeMutation(root, idx, node, id, actor, out, apply)
+	changed, revision, err := cur.applyEdgeMutation(root, idx, node, actor, out, apply)
 	if err != nil {
 		return nil, err
 	}
 	return &LinkResult{
 		Type: node.Type, Slug: node.Slug, Predicate: predicate, Target: target, Changed: changed,
+		Revision: revision,
 	}, nil
 }
 
-// edgeContext is the shared head of link/unlink: schema, index, resolved source
-// node, and the predicate's declaration (illegal predicate refuses here).
-func edgeContext(root, id, predicate string) (
-	*schema.ResolvedSchema, *index.Index, index.Node, *schema.ResolvedRelation, error,
+// edgeContext is the shared head of link/unlink: the source as stored (checked
+// against ifRevision), the index, the source's node, and the predicate's
+// declaration (illegal predicate refuses here).
+func edgeContext(root, id, predicate string, ifRevision *string) (
+	*stored, *index.Index, index.Node, *schema.ResolvedRelation, error,
 ) {
 	resolved, err := introspect.LoadSchema(root)
 	if err != nil {
@@ -925,22 +946,25 @@ func edgeContext(root, id, predicate string) (
 	if err != nil {
 		return nil, nil, index.Node{}, nil, err
 	}
+	cur, err := readStored(root, idx, node, id, ifRevision)
+	if err != nil {
+		return nil, nil, index.Node{}, nil, err
+	}
 	rtype, _ := resolved.Types.Get(node.Type)
 	rel, ok := rtype.Relations.Get(predicate)
 	if !ok {
 		return nil, nil, index.Node{}, nil, errs.IllegalPredicate(predicate, node.Type, rtype.Relations.Keys())
 	}
-	return resolved, index.Filter(idx, index.StrayNodes(idx)), node, rel, nil
+	return cur, index.Filter(idx, index.StrayNodes(idx)), node, rel, nil
 }
 
 // applyEdgeMutation runs one link/unlink mutation against per-item or collection
-// storage. Per-item: round-trip read, apply, write only when changed (no
-// spurious rewrite). Collection: the same mutation on the row inside the locked
-// read-modify-write; an unchanged row skips the file write the same way.
-func applyEdgeMutation(
-	root string, idx *index.Index, node index.Node, id, actor string, out sink,
+// storage: apply it to the stored document or row, write only when it changed
+// (no spurious rewrite). It returns whether it changed, and the revision after.
+func (s *stored) applyEdgeMutation(
+	root string, idx *index.Index, node index.Node, actor string, out sink,
 	edit func(*omap.Map) (bool, error),
-) (bool, error) {
+) (bool, string, error) {
 	rtype, _ := idx.Resolved.Types.Get(node.Type)
 	// A no-op touches nothing. A change is stamped only when it moved
 	// content; tidying an existing list without a new target moves none. The
@@ -955,35 +979,22 @@ func applyEdgeMutation(
 	}
 	if rtype.Storage.Layout == schema.LayoutCollection {
 		changed := false
-		_, err := mutateCollection(root, rtype, out, func(rows *omap.Map) (bool, error) {
-			rowAny, has := rows.Get(node.Slug)
-			if !has {
-				return false, errs.LookupError(id)
-			}
-			var aerr error
-			changed, aerr = apply(rowAny.(*omap.Map))
-			return changed, aerr
+		_, revision, err := s.writeRow(root, rtype, node.Slug, out, func(row *omap.Map) (_ bool, err error) {
+			changed, err = apply(row)
+			return changed, err
 		})
-		if err != nil {
-			return false, err
-		}
-		return changed, nil
+		return changed, revision, err
 	}
-	path := entityPath(root, idx, node)
-	meta, body, err := readDoc(root, path)
+	meta, body, err := parseDoc(s.path, s.text)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	changed, err := apply(meta)
-	if err != nil {
-		return false, err
+	if err != nil || !changed {
+		return false, s.revision, err
 	}
-	if changed {
-		if _, werr := writeDoc(root, path, out, meta, body); werr != nil {
-			return false, werr
-		}
-	}
-	return changed, nil
+	_, revision, err := s.writeDoc(root, out, meta, body)
+	return true, revision, err
 }
 
 // --- delete ------------------------------------------------------------------
@@ -991,13 +1002,15 @@ func applyEdgeMutation(
 // Delete removes an entity, refusing while inbound edges resolve unless force.
 // A forced removal deletes the entity and leaves the now-dangling inbound edges
 // in place — khub check surfaces the breakage; khub never repairs it.
-// dryRun runs the same guard and checks and removes nothing.
-func Delete(root, id string, force, dryRun bool) (*DeleteResult, error) {
+// dryRun runs the same guard and checks and removes nothing. ifRevision, when
+// not nil, refuses the removal unless the entity is at that revision; in the
+// folder layout that is its _index file's, not its attachments'.
+func Delete(root, id string, force, dryRun bool, ifRevision *string) (*DeleteResult, error) {
 	out := sink{dry: dryRun}
-	return locked(root, out, func() (*DeleteResult, error) { return delete(root, id, force, out) })
+	return locked(root, out, func() (*DeleteResult, error) { return delete(root, id, force, out, ifRevision) })
 }
 
-func delete(root, id string, force bool, out sink) (*DeleteResult, error) {
+func delete(root, id string, force bool, out sink, ifRevision *string) (*DeleteResult, error) {
 	resolved, err := introspect.LoadSchema(root)
 	if err != nil {
 		return nil, err
@@ -1011,6 +1024,10 @@ func delete(root, id string, force bool, out sink) (*DeleteResult, error) {
 		return nil, err
 	}
 	rtype, _ := resolved.Types.Get(node.Type)
+	cur, err := readStored(root, idx, node, id, ifRevision)
+	if err != nil {
+		return nil, err
+	}
 
 	inbound := inboundEdges(idx, resolved, node)
 	if len(inbound) > 0 && !force {
@@ -1018,21 +1035,15 @@ func delete(root, id string, force bool, out sink) (*DeleteResult, error) {
 	}
 
 	if rtype.Storage.Layout == schema.LayoutCollection {
-		_, err := mutateCollection(root, rtype, out, func(rows *omap.Map) (bool, error) {
-			if _, has := rows.Get(node.Slug); !has {
-				return false, errs.LookupError(id)
-			}
-			rows.Delete(node.Slug) // an emptied collection keeps its (empty) file
-			return true, nil
-		})
-		if err != nil {
+		cur.rows.Delete(node.Slug) // an emptied collection keeps its (empty) file
+		if _, _, err := publishRows(root, rtype, out, cur.text, cur.rows, node.Slug); err != nil {
 			return nil, err
 		}
 		return &DeleteResult{Type: node.Type, Slug: node.Slug, Removed: true, Inbound: inbound}, nil
 	}
 	// Reuse the one path resolver rather than re-deriving: it is the only place
 	// that knows a singleton's path IS the file, not a directory to append to.
-	path := entityPath(root, idx, node)
+	path := cur.path
 	if rtype.Storage.Layout == schema.LayoutFolder {
 		// The entity is the folder, not just its _index.
 		if err := out.remove(root, filepath.Dir(path), true); err != nil {

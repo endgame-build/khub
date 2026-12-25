@@ -1,1 +1,1 @@
-{"id": "component/cmp-worker", "type": "component", "slug": "cmp-worker", "predicate": "depends_on", "target": "cmp-web", "changed": true}
+{"id": "component/cmp-worker", "type": "component", "slug": "cmp-worker", "predicate": "depends_on", "target": "cmp-web", "changed": true, "revision": "a8a1879889c0"}

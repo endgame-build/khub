@@ -77,29 +77,29 @@ func TestDryRunWritesNothing(t *testing.T) {
 		t.Fatal("a row edit that moves a value reported no change")
 	}
 
-	linked, err := Link(ws, "o1", "owner", "noor", "", true)
+	linked, err := Link(ws, "o1", "owner", "noor", "", true, nil)
 	requireNoError(t, err)
 	if !linked.Changed {
 		t.Fatal("a new edge reported no change")
 	}
-	present, err := Link(ws, "o1", "client", "initech", "", true)
+	present, err := Link(ws, "o1", "client", "initech", "", true, nil)
 	requireNoError(t, err)
 	if present.Changed {
 		t.Fatal("an existing edge reported a change")
 	}
-	unlinked, err := Unlink(ws, "o1", "client", "initech", "", true)
+	unlinked, err := Unlink(ws, "o1", "client", "initech", "", true, nil)
 	requireNoError(t, err)
 	if !unlinked.Changed {
 		t.Fatal("removing an edge reported no change")
 	}
 
-	refused, err := Delete(ws, "initech", false, true)
+	refused, err := Delete(ws, "initech", false, true, nil)
 	requireNoError(t, err)
 	if refused.Removed || len(refused.Inbound) != 3 {
 		t.Fatalf("guard: removed=%v inbound=%d", refused.Removed, len(refused.Inbound))
 	}
 	for _, id := range []string{"initech", "o2", "one"} {
-		removed, derr := Delete(ws, id, true, true)
+		removed, derr := Delete(ws, id, true, true, nil)
 		requireNoError(t, derr)
 		if !removed.Removed {
 			t.Fatalf("%s: forced preview not removed", id)
@@ -136,19 +136,19 @@ func TestDryRunRefusesAsTheWriteDoes(t *testing.T) {
 			return err
 		}},
 		{"dangling target", "referential_integrity", func(dry bool) error {
-			_, err := Link(ws, "req-t", "realized_in", "ghost", "", dry)
+			_, err := Link(ws, "req-t", "realized_in", "ghost", "", dry, nil)
 			return err
 		}},
 		{"self link", "self_link", func(dry bool) error {
-			_, err := Link(ws, "req-t", "related", "req-t", "", dry)
+			_, err := Link(ws, "req-t", "related", "req-t", "", dry, nil)
 			return err
 		}},
 		{"illegal predicate", "illegal_predicate", func(dry bool) error {
-			_, err := Unlink(ws, "req-t", "nope", "x", "", dry)
+			_, err := Unlink(ws, "req-t", "nope", "x", "", dry, nil)
 			return err
 		}},
 		{"unknown id", "lookup_error", func(dry bool) error {
-			_, err := Delete(ws, "ghost", true, dry)
+			_, err := Delete(ws, "ghost", true, dry, nil)
 			return err
 		}},
 	}

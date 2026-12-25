@@ -26,7 +26,7 @@ func reviewedWS(t *testing.T) string {
 	t.Helper()
 	root := buildHubWS(t)
 	for _, id := range []string{"capability/cap-pay", "capability/cap-report"} {
-		if _, err := entity.Verify(root, id, "human:ana", "", nil); err != nil {
+		if _, err := entity.Verify(root, id, "human:ana", "", nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -141,7 +141,7 @@ func TestSupersededMarksTheNewestReview(t *testing.T) {
 		t.Errorf("reasons = %v", get(t, page, "reasons"))
 	}
 	// Reviewed again as it now is: the old review is answered.
-	if _, err := entity.Verify(root, "capability/cap-report", "process:ci", "", nil); err != nil {
+	if _, err := entity.Verify(root, "capability/cap-report", "process:ci", "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	set, err = Rows(root, "capability", now)

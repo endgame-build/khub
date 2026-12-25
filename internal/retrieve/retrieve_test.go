@@ -369,7 +369,7 @@ func TestRenderKeyOrder(t *testing.T) {
 	if want := []string{"count", "entities", "omitted"}; !eqSlices(doc.Keys(), want) {
 		t.Fatalf("want %v, got %v", want, doc.Keys())
 	}
-	want := []string{"id", "type", "slug", "title", "draft", "orphan", "stale", "reason", "path", "frontmatter", "body", "edges", "trust"}
+	want := []string{"id", "type", "slug", "title", "draft", "orphan", "stale", "reason", "path", "frontmatter", "body", "edges", "revision", "trust"}
 	if got := renderRecord(res.Records[0], true).Keys(); !eqSlices(got, want) {
 		t.Fatalf("want %v, got %v", want, got)
 	}

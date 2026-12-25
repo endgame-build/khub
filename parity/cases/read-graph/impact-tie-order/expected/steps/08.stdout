@@ -1,1 +1,1 @@
-{"id": "component/cmp-zed", "type": "component", "slug": "cmp-zed", "predicate": "depends_on", "target": "cmp-root", "changed": true}
+{"id": "component/cmp-zed", "type": "component", "slug": "cmp-zed", "predicate": "depends_on", "target": "cmp-root", "changed": true, "revision": "0f287603478b"}

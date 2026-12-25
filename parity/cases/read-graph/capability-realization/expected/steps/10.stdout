@@ -1,1 +1,1 @@
-{"id": "use-case/uc-pay-for-basket", "type": "use-case", "slug": "uc-pay-for-basket", "predicate": "served_by", "target": "cmp-payments", "changed": true}
+{"id": "use-case/uc-pay-for-basket", "type": "use-case", "slug": "uc-pay-for-basket", "predicate": "served_by", "target": "cmp-payments", "changed": true, "revision": "e7e067752b11"}

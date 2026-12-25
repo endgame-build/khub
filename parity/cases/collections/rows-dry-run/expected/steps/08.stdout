@@ -1,1 +1,1 @@
-{"id": "vendor/neon", "type": "vendor", "slug": "neon", "predicate": "related", "target": "repo/khub", "changed": true, "dry_run": true}
+{"id": "vendor/neon", "type": "vendor", "slug": "neon", "predicate": "related", "target": "repo/khub", "changed": true, "revision": "e38e88e13ded", "dry_run": true}

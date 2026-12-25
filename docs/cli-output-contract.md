@@ -126,7 +126,7 @@ In JSON mode, a refusal is one object with a single `error` key:
 | `code` | always | A stable snake_case identifier. Branch on this. |
 | `message` | always | The same sentence a terminal user sees. It is pinned prose and names the corrective flag or command where there is one, but it is written for a reader. Do not parse it. |
 | `field` | optional | The schema attribute or relation the refusal is about, spelled as the call spelled it. A nested attribute is spelled with dots (`verified.at`). For `filter_error`, `illegal_predicate`, `unknown_predicate`, `strict_unknown_field` and `draft_retired` it is the undeclared or retired name the call used. |
-| `expected` | optional | The closed set of values the call could have used: an enum's members, the declared types, fields or relations, the known presets, or the qualified ids an ambiguous name, or an equally near miss, could mean. The order is per code, in the table below. |
+| `expected` | optional | The closed set of values the call could have used: an enum's members, the declared types, fields or relations, the known presets, the qualified ids an ambiguous name, or an equally near miss, could mean, or the revision an entity is at. The order is per code, in the table below. |
 | `suggestion` | optional | The one value nearest what the call gave, to put in its place. It is a value, not a command. |
 | `losses` | optional | What entities hold that an upgrade would leave unread, on `upgrade_data_loss` alone. The [row shape](cli.md#data-an-upgrade-would-leave-unread) is in `cli.md`. |
 
@@ -176,6 +176,7 @@ Which codes carry which keys:
 | `referential_integrity` | the relation | the equally near ids, sorted, on a tie | nearest id the relation can target |
 | `lookup_error` | | the equally near ids, sorted, on a tie | nearest id in the workspace |
 | `ambiguity_error` | | the qualified ids it could mean, sorted | |
+| `concurrent_modification` | | the entity's current revision | |
 | `unknown_type` | | the declared types, sorted | nearest type |
 | `unknown_preset` | | the shipped presets, sorted | nearest preset |
 | `bad_target` | | `claude`, `agents`, `both` | nearest target |

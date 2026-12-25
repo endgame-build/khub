@@ -1,1 +1,1 @@
-{"id": "note/a", "type": "note", "slug": "a", "predicate": "related", "target": "acme", "changed": true}
+{"id": "note/a", "type": "note", "slug": "a", "predicate": "related", "target": "acme", "changed": true, "revision": "dea37e399eb0"}

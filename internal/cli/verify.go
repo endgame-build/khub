@@ -14,7 +14,7 @@ import (
 )
 
 func registerVerify(root *cobra.Command) {
-	var format, by, at string
+	var format, by, at, ifRevision string
 	var commit bool
 	cmd := newCmd("verify [ID]", "Record a review: khub verify ad-2026-01-15-use-jwt --by human:ilya.",
 		"[ID]", func(cmd *cobra.Command, args []string) error {
@@ -35,9 +35,15 @@ func registerVerify(root *cobra.Command) {
 				// restores the file if the commit still fails.
 				var sha any
 				var publish func(path string) error
+				guard := optString(cmd, ifRevisionFlag, ifRevision)
 				if commit {
 					view, err := entity.Get(ws, args[0], false)
 					if err != nil {
+						return err
+					}
+					// Ahead of the preflight, which would report another writer's
+					// uncommitted edit as a file git cannot commit cleanly.
+					if err := view.RequireRevision(guard); err != nil {
 						return err
 					}
 					if err := gitlog.CommitPreflight(ws, relPath(ws, view.Path), view.Locator != ""); err != nil {
@@ -50,7 +56,7 @@ func registerVerify(root *cobra.Command) {
 						return err
 					}
 				}
-				res, err := entity.Verify(ws, args[0], by, at, publish)
+				res, err := entity.Verify(ws, args[0], by, at, guard, publish)
 				if err != nil {
 					return err
 				}
@@ -65,6 +71,7 @@ func registerVerify(root *cobra.Command) {
 				record.Set("by", res.By)
 				record.Set("at", res.At)
 				record.Set("rev", res.Rev)
+				record.Set("revision", res.Revision)
 				record.Set("commit", sha)
 				return Emit(record, format, func() {
 					fmt.Printf("Verified %s/%s by %s at %s (rev %s)\n", res.Type, res.Slug, res.By, res.At, res.Rev)
@@ -78,6 +85,7 @@ func registerVerify(root *cobra.Command) {
 	cmd.Flags().StringVar(&by, "by", "", "Who reviewed it (required): <scheme>:<id> such as human:<name> or process:<name>, or <producer>[/<version>].")
 	cmd.Flags().StringVar(&at, "at", "", "When, as ISO 8601 with a T and an offset; default now.")
 	cmd.Flags().BoolVar(&commit, "commit", false, "Also make a signed git commit of the entity's file; refused when signing is not configured.")
+	cmd.Flags().StringVar(&ifRevision, ifRevisionFlag, "", ifRevisionHelp)
 	cmd.Flags().StringVar(&format, "format", "text", "text or json (emits the recorded event).")
 	root.AddCommand(cmd)
 }

@@ -36,7 +36,7 @@ func read(t *testing.T, root, rel string) string {
 
 func verify(t *testing.T, root, id string) {
 	t.Helper()
-	if _, err := entity.Verify(root, id, "human:reviewer", "", nil); err != nil {
+	if _, err := entity.Verify(root, id, "human:reviewer", "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1,1 +1,1 @@
-{"id": "api/api-charges", "type": "api", "slug": "api-charges", "predicate": "provider", "target": "cmp-payments", "changed": true}
+{"id": "api/api-charges", "type": "api", "slug": "api-charges", "predicate": "provider", "target": "cmp-payments", "changed": true, "revision": "f4e20ef0310e"}

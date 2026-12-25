@@ -193,6 +193,7 @@ Options:
   --body-file <str>  Replace the body from a file ('-' for stdin).
   --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
+  --if-revision <str>  Refuse (concurrent_modification) unless the entity is still at this revision, the one a read returned.
   --format <str>  text or json (emits the updated record). [default: text]
   --help  Show this message and exit.
 
@@ -214,6 +215,7 @@ Arguments:
 Options:
   --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
+  --if-revision <str>  Refuse (concurrent_modification) unless the entity is still at this revision, the one a read returned.
   --format <str>  text or json (emits the edge record). [default: text]
   --help  Show this message and exit.
 
@@ -235,6 +237,7 @@ Arguments:
 Options:
   --by <str>  Who the write is stamped as in generated.by. Default: KHUB_ACTOR, then agent/claude-code under Claude Code, then khub/<version>.
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
+  --if-revision <str>  Refuse (concurrent_modification) unless the entity is still at this revision, the one a read returned.
   --format <str>  text or json (emits the edge record). [default: text]
   --help  Show this message and exit.
 
@@ -254,6 +257,7 @@ Arguments:
 Options:
   --force  Delete despite inbound edges (leaves them dangling).
   --dry-run  Run every check the write runs and print what it would emit; write nothing.
+  --if-revision <str>  Refuse (concurrent_modification) unless the entity is still at this revision, the one a read returned.
   --format <str>  text or json (emits the removed record). [default: text]
   --help  Show this message and exit.
 
@@ -271,6 +275,7 @@ Options:
   --by <str>  Who reviewed it (required): <scheme>:<id> such as human:<name> or process:<name>, or <producer>[/<version>].
   --at <str>  When, as ISO 8601 with a T and an offset; default now.
   --commit  Also make a signed git commit of the entity's file; refused when signing is not configured.
+  --if-revision <str>  Refuse (concurrent_modification) unless the entity is still at this revision, the one a read returned.
   --format <str>  text or json (emits the recorded event). [default: text]
   --help  Show this message and exit.
 

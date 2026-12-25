@@ -1,1 +1,1 @@
-{"id": "story/first", "type": "story", "slug": "first", "predicate": "depends_on", "target": "story/second", "changed": true}
+{"id": "story/first", "type": "story", "slug": "first", "predicate": "depends_on", "target": "story/second", "changed": true, "revision": "80edc28b5387"}

@@ -92,7 +92,7 @@ func registerAdd(root *cobra.Command) {
 				Note(printable(fmt.Sprintf("'%s' already names %s; if they are the same thing, keep that entity and drop this one",
 					result.HeldName, result.HeldBy)))
 			}
-			record := refRecord(ws, result.Type, result.Slug, result.Path, result.Draft, result.Locator)
+			record := refRecord(ws, result.Type, result.Slug, result.Path, result.Draft, result.Locator, result.Revision)
 			verb := "Created"
 			if dryRun {
 				record, verb = preview(record, true), "Would create" // a create always writes
@@ -169,7 +169,7 @@ func registerGet(root *cobra.Command) {
 }
 
 func registerEdit(root *cobra.Command) {
-	var bodyText, bodyFile, format, actor string
+	var bodyText, bodyFile, format, actor, ifRevision string
 	var strict, dryRun bool
 	cmd := newCmd("edit [ID]",
 		"Edit an entity: khub edit initech-deal stage proposal-sent  (or --field value).",
@@ -181,6 +181,7 @@ func registerEdit(root *cobra.Command) {
 	cmd.Flags().StringVar(&bodyFile, "body-file", "", "Replace the body from a file ('-' for stdin).")
 	cmd.Flags().StringVar(&actor, "by", "", actorHelp)
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, dryRunHelp)
+	cmd.Flags().StringVar(&ifRevision, ifRevisionFlag, "", ifRevisionHelp)
 	cmd.Flags().StringVar(&format, "format", "text", "text or json (emits the updated record).")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		positional, extra, err := splitDynamic(cmd, args, 1)
@@ -216,11 +217,12 @@ func registerEdit(root *cobra.Command) {
 			}
 			result, uerr := entity.Update(ws, id, entity.UpdateOpts{
 				Fields: fields, Body: body, Strict: strict, Actor: actor, DryRun: dryRun,
+				IfRevision: optString(cmd, ifRevisionFlag, ifRevision),
 			})
 			if uerr != nil {
 				return uerr
 			}
-			record := refRecord(ws, result.Type, result.Slug, result.Path, result.Draft, result.Locator)
+			record := refRecord(ws, result.Type, result.Slug, result.Path, result.Draft, result.Locator, result.Revision)
 			if !dryRun {
 				warnAfterWrite(cmd, ws)
 				return Emit(record, format, func() { fmt.Printf("Updated %s '%s'\n", result.Type, result.Slug) })
@@ -241,8 +243,16 @@ func registerEdit(root *cobra.Command) {
 const actorHelp = "Who the write is stamped as in generated.by. Default: KHUB_ACTOR, " +
 	"then agent/claude-code under Claude Code, then khub/<version>."
 
+// ifRevisionFlag guards the verbs that change an existing entity: edit, link,
+// unlink, remove and verify. It binds through optString, so an empty value (an
+// unset shell variable) is a token that never matches, not a missing guard.
+const (
+	ifRevisionFlag = "if-revision"
+	ifRevisionHelp = "Refuse (concurrent_modification) unless the entity is still at this revision, the one a read returned."
+)
+
 func registerLink(root *cobra.Command) {
-	var format, actor string
+	var format, actor, ifRevision string
 	var dryRun bool
 	cmd := newCmd("link [ID] [PREDICATE] [TARGET]", "Add a relation: khub link initech-pov partner northwind.",
 		"[ID] [PREDICATE] [TARGET]", func(cmd *cobra.Command, args []string) error {
@@ -255,7 +265,7 @@ func registerLink(root *cobra.Command) {
 					fmt.Fprintln(os.Stderr, "Provide ID PREDICATE TARGET.")
 					return &ExitError{Code: 2}
 				}
-				result, err := entity.Link(ws, args[0], args[1], args[2], actor, dryRun)
+				result, err := entity.Link(ws, args[0], args[1], args[2], actor, dryRun, optString(cmd, ifRevisionFlag, ifRevision))
 				if err != nil {
 					return err
 				}
@@ -278,12 +288,13 @@ func registerLink(root *cobra.Command) {
 	cmd.Args = clickArity(3)
 	cmd.Flags().StringVar(&actor, "by", "", actorHelp)
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, dryRunHelp)
+	cmd.Flags().StringVar(&ifRevision, ifRevisionFlag, "", ifRevisionHelp)
 	cmd.Flags().StringVar(&format, "format", "text", "text or json (emits the edge record).")
 	root.AddCommand(cmd)
 }
 
 func registerUnlink(root *cobra.Command) {
-	var format, actor string
+	var format, actor, ifRevision string
 	var dryRun bool
 	cmd := newCmd("unlink [ID] [PREDICATE] [TARGET]", "Remove a relation: khub unlink initech-pov partner northwind.",
 		"[ID] [PREDICATE] [TARGET]", func(cmd *cobra.Command, args []string) error {
@@ -296,7 +307,7 @@ func registerUnlink(root *cobra.Command) {
 					fmt.Fprintln(os.Stderr, "Provide ID PREDICATE TARGET.")
 					return &ExitError{Code: 2}
 				}
-				result, err := entity.Unlink(ws, args[0], args[1], args[2], actor, dryRun)
+				result, err := entity.Unlink(ws, args[0], args[1], args[2], actor, dryRun, optString(cmd, ifRevisionFlag, ifRevision))
 				if err != nil {
 					return err
 				}
@@ -319,12 +330,13 @@ func registerUnlink(root *cobra.Command) {
 	cmd.Args = clickArity(3)
 	cmd.Flags().StringVar(&actor, "by", "", actorHelp)
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, dryRunHelp)
+	cmd.Flags().StringVar(&ifRevision, ifRevisionFlag, "", ifRevisionHelp)
 	cmd.Flags().StringVar(&format, "format", "text", "text or json (emits the edge record).")
 	root.AddCommand(cmd)
 }
 
 func registerRemove(root *cobra.Command) {
-	var format string
+	var format, ifRevision string
 	var force, dryRun bool
 	cmd := newCmd("remove [ID]", "Remove an entity, guarded by inbound edges: khub remove old-fragment [--force].",
 		"[ID]", func(cmd *cobra.Command, args []string) error {
@@ -337,7 +349,7 @@ func registerRemove(root *cobra.Command) {
 					fmt.Fprintln(os.Stderr, "Missing argument 'ID'.")
 					return &ExitError{Code: 2}
 				}
-				result, err := entity.Delete(ws, args[0], force, dryRun)
+				result, err := entity.Delete(ws, args[0], force, dryRun, optString(cmd, ifRevisionFlag, ifRevision))
 				if err != nil {
 					return err
 				}
@@ -395,6 +407,7 @@ func registerRemove(root *cobra.Command) {
 	cmd.Args = clickArity(1)
 	cmd.Flags().BoolVar(&force, "force", false, "Delete despite inbound edges (leaves them dangling).")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, dryRunHelp)
+	cmd.Flags().StringVar(&ifRevision, ifRevisionFlag, "", ifRevisionHelp)
 	cmd.Flags().StringVar(&format, "format", "text", "text or json (emits the removed record).")
 	root.AddCommand(cmd)
 }
@@ -433,9 +446,9 @@ func emptyIDError(cmd *cobra.Command, id string, err error) error {
 // --- records / tables ---------------------------------------------------------
 
 // refRecord is entity_cmd._ref_record: the type/slug reference add and edit
-// emit. locator lands only on a collection row, so per-item records stay
-// byte-identical.
-func refRecord(ws, typeName, slug, path string, draft bool, locator string) *omap.Map {
+// emit. locator lands only on a collection row, and revision only when there is
+// a stored entity to name (an add's dry run leaves none).
+func refRecord(ws, typeName, slug, path string, draft bool, locator, revision string) *omap.Map {
 	record := omap.New()
 	record.Set("id", typeName+"/"+slug)
 	record.Set("type", typeName)
@@ -444,6 +457,9 @@ func refRecord(ws, typeName, slug, path string, draft bool, locator string) *oma
 	record.Set("draft", draft)
 	if locator != "" {
 		record.Set("locator", locator)
+	}
+	if revision != "" {
+		record.Set("revision", revision)
 	}
 	return record
 }
@@ -483,6 +499,7 @@ func edgeRecord(result *entity.LinkResult) *omap.Map {
 	record.Set("predicate", result.Predicate)
 	record.Set("target", result.Target)
 	record.Set("changed", result.Changed)
+	record.Set("revision", result.Revision)
 	return record
 }
 
@@ -521,6 +538,7 @@ func getRecord(ws string, view *entity.EntityView) *omap.Map {
 		}
 		record.Set("edges", edges)
 	}
+	record.Set("revision", view.Revision)
 	record.Set("trust", view.Trust)
 	return record
 }

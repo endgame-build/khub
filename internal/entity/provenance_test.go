@@ -43,14 +43,14 @@ func TestWritesStampGenerated(t *testing.T) {
 	if got := by(); got != "human:ilya" {
 		t.Fatalf("add stamped %v", got)
 	}
-	if _, err := Link(ws, "note/a", "related", "note/b", "", false); err != nil {
+	if _, err := Link(ws, "note/a", "related", "note/b", "", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := by(); got != "khub" {
 		t.Fatalf("link stamped %v", got)
 	}
 	before := readFile(t, res.Path)
-	if r, err := Link(ws, "note/a", "related", "note/b", "process:ci", false); err != nil || r.Changed {
+	if r, err := Link(ws, "note/a", "related", "note/b", "process:ci", false, nil); err != nil || r.Changed {
 		t.Fatalf("no-op link: %v %v", r, err)
 	}
 	if readFile(t, res.Path) != before {
@@ -73,7 +73,7 @@ func TestVerifyAppendsAReviewEvent(t *testing.T) {
 	mkdirAll(t, filepath.Dir(path))
 	writeFile(t, path, "---\ntype: note\ntitle: A\ncreated: 2026-01-01\nupdated: 2026-01-01\n"+
 		"verified: {by: human:old, at: 2026-01-01T00:00:00Z}\n---\nBody.\n")
-	first, err := Verify(ws, "note/a", "human:ilya", "", nil)
+	first, err := Verify(ws, "note/a", "human:ilya", "", nil, nil)
 	requireNoError(t, err)
 	meta := readMeta(t, path)
 	v, _ := meta.Get("verified")
@@ -90,17 +90,17 @@ func TestVerifyAppendsAReviewEvent(t *testing.T) {
 
 	_, err = Update(ws, "note/a", UpdateOpts{Fields: fields("tags", "x")})
 	requireNoError(t, err)
-	if again, _ := Verify(ws, "note/a", "process:ci", "2026-01-16T09:00:00+02:00", nil); again.Rev != first.Rev {
+	if again, _ := Verify(ws, "note/a", "process:ci", "2026-01-16T09:00:00+02:00", nil, nil); again.Rev != first.Rev {
 		t.Errorf("a tag edit moved rev: %s -> %s", first.Rev, again.Rev)
 	}
 	body := "Changed."
 	_, err = Update(ws, "note/a", UpdateOpts{Body: &body})
 	requireNoError(t, err)
-	if moved, _ := Verify(ws, "note/a", "process:ci", "", nil); moved.Rev == first.Rev {
+	if moved, _ := Verify(ws, "note/a", "process:ci", "", nil, nil); moved.Rev == first.Rev {
 		t.Error("a body edit left rev unchanged")
 	}
 
-	_, err = Verify(ws, "note/a", "human:ilya", "2026-01-16 09:00:00Z", nil)
+	_, err = Verify(ws, "note/a", "human:ilya", "2026-01-16 09:00:00Z", nil, nil)
 	_ = requireCode(t, err, "pattern_violation")
 }
 
@@ -111,7 +111,7 @@ func TestVerifyRestoresTheFileWhenPublishFails(t *testing.T) {
 	res, err := Create(ws, "note", CreateOpts{ID: "a", Fields: fields("title", "A"), UseTemplate: true})
 	requireNoError(t, err)
 	before := readFile(t, res.Path)
-	_, err = Verify(ws, "note/a", "human:ilya", "", func(string) error { return errors.New("no signature") })
+	_, err = Verify(ws, "note/a", "human:ilya", "", nil, func(string) error { return errors.New("no signature") })
 	if err == nil || err.Error() != "no signature" {
 		t.Fatalf("err = %v", err)
 	}
@@ -148,10 +148,10 @@ func TestVerifiedEventExtraKeysSurviveWrites(t *testing.T) {
 	_, err = Update(ws, "note/a", UpdateOpts{Body: &body})
 	requireNoError(t, err)
 	contains("edit --body")
-	_, err = Link(ws, "note/a", "related", "note/b", "", false)
+	_, err = Link(ws, "note/a", "related", "note/b", "", false, nil)
 	requireNoError(t, err)
 	contains("link")
-	_, err = Verify(ws, "note/a", "human:ilya", "", nil)
+	_, err = Verify(ws, "note/a", "human:ilya", "", nil, nil)
 	requireNoError(t, err)
 	contains("verify")
 	_, err = AppendLensEvents(ws, false, func(_ *schema.ResolvedSchema, idx *index.Index) ([]LensEvent, error) {

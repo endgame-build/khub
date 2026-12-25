@@ -1,1 +1,1 @@
-{"id": "note/alpha", "type": "note", "slug": "alpha", "predicate": "references", "target": "cards/gamma.json", "changed": true}
+{"id": "note/alpha", "type": "note", "slug": "alpha", "predicate": "references", "target": "cards/gamma.json", "changed": true, "revision": "d56f0b6889c8"}

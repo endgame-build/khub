@@ -35,7 +35,7 @@ func historyWS(t *testing.T) (root, path string) {
 	gitIn(t, root, "init", "-q")
 	gitIn(t, root, "add", "-A")
 	gitIn(t, root, "commit", "-qm", "capture")
-	if _, err := entity.Verify(root, "cap-pay", "human:ana", "", nil); err != nil {
+	if _, err := entity.Verify(root, "cap-pay", "human:ana", "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, root, "commit", "-qam", "review")
@@ -120,7 +120,7 @@ func TestChangeSinceReview(t *testing.T) {
 		t.Errorf("body %q", got)
 	}
 	// Reviewed as it now is: nothing to compare.
-	if _, err := entity.Verify(root, "cap-pay", "human:ana", "", nil); err != nil {
+	if _, err := entity.Verify(root, "cap-pay", "human:ana", "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	out, err = History(root, "cap-pay", now)

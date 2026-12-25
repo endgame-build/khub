@@ -1,1 +1,1 @@
-{"id": "widget/wg-flange", "type": "widget", "slug": "wg-flange", "predicate": "bolts_onto", "target": "sprocket", "changed": true}
+{"id": "widget/wg-flange", "type": "widget", "slug": "wg-flange", "predicate": "bolts_onto", "target": "sprocket", "changed": true, "revision": "1fbd6d11aa0c"}

@@ -84,7 +84,7 @@ func TestGetEdgesIncludesDerivedInverses(t *testing.T) {
 	newer, err := Create(ws, "adr", CreateOpts{
 		Fields: fields("title", "New choice", "decision", "accepted"), UseTemplate: true})
 	requireNoError(t, err)
-	_, err = Link(ws, newer.Slug, "supersedes", older.Slug, "", false)
+	_, err = Link(ws, newer.Slug, "supersedes", older.Slug, "", false, nil)
 	requireNoError(t, err)
 
 	forward, err := Get(ws, newer.Slug, true)
@@ -247,7 +247,7 @@ func TestGetPerItemRawIsTheWholeFile(t *testing.T) {
 		t.Fatalf("raw = %q", view.Raw)
 	}
 	// The READ altitude strips (python-frontmatter); the EDIT altitude
-	// (readDoc/_split_frontmatter) does not — khub keeps both.
+	// (parseDoc/_split_frontmatter) does not — khub keeps both.
 	if view.Body != "some prose" {
 		t.Fatalf("body = %q", view.Body)
 	}

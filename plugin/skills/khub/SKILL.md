@@ -6,7 +6,7 @@ allowed-tools: Bash
 
 # khub: typed context for agents
 
-khub gives you typed, validated, queryable context held as Markdown in git. In a khub workspace (any directory with a `.khub/` above it), prefer khub over reading or grepping files: it returns typed records and enforces the schema on every write. The core library is the only place logic lives; this skill maps your intent onto the CLI and adds none.
+khub gives you typed, validated, queryable context held as Markdown in git. In a khub workspace (any directory with a `.khub/` above it), prefer khub over reading or grepping files: it returns typed records and enforces the schema on every write.
 
 If `khub` is not installed (`command not found`), load the `setup` skill first — it installs the CLI and sets up the project.
 
@@ -47,7 +47,7 @@ Never hardcode a type or a field: the first four rows read the live schema.
 | find something by its words | `khub search <text> [--type <t>] [--plain] [--also <text>] --format json` | `get` the hit; follow a stderr `note:` |
 | gather the context around a topic in one call | `khub retrieve <text> [--expand <pred>[:<depth>]] [--max-bytes <n>] --format json` | read `omitted` before trusting the answer |
 | record a fact no entity holds yet | `khub add <type> --title "…" [--draft] --format json` | `validate <type>/<slug>` |
-| change a field, or the body | `khub edit <id> <field> <v> --format json` | `validate <type>/<slug>` |
+| change a field, or the body | `khub edit <id> <field> <v> [--if-revision <rev>] --format json` | `validate <type>/<slug>` |
 | connect or disconnect two entities | `khub link` / `khub unlink <id> <predicate> <target> --format json` | `changed: false` was a no-op |
 | delete an entity | `khub remove <id> --format json` | refused while something points at it: `neighbors <id> --in` |
 | read in an external OKF bundle | `khub import --okf <bundle> [--type-map <file>] --format json` | read `skipped` and `unresolved` |
@@ -143,6 +143,10 @@ lists in `inbound` the edges a `--force` would leave dangling. `import` brings a
 - **Inferred is `--draft`.** A fact you inferred, guessed or read off an untrusted source
   lands with `--draft`. Drafts stay out of the active graph and out of `check`'s
   completeness gate until a human publishes one with `edit <id> status stable`.
+- **Guard what you read earlier.** To replace a body, or change an entity you read before,
+  pass the `revision` that read returned as `--if-revision <revision>` (on `edit`, `link`,
+  `unlink`, `remove`, `verify`). On `concurrent_modification`, `get` it again and redo your
+  change on what is there now. A write returns the next `revision`.
 - **Never overwrite a human's value with your inference.** Leave it, and report the
   conflict. Mint a separate draft only when your evidence is a different kind of record.
 - **Verify only a review that happened.** `verify --by` names who reviewed:
@@ -283,9 +287,9 @@ not been found yet.
 
 ## Rules
 
-- Every read AND write emits JSON on a pipe; a table is only for a TTY. `--format json` makes it explicit. The operator commands (`reindex`, `viz`, `serve`, `backfill`, `wire`) are the exception: they print prose and take no `--format`. `completion <shell>` prints a shell script.
+- Every read AND write emits JSON on a pipe; a table is only for a TTY. `--format json` makes it explicit. The operator commands print prose and take no `--format`.
 - Every existing-workspace mutation is serialized workspace-wide from scan through commit. Never delete `.khub/generated/locks/workspace.lock` while khub may be running.
-- On a failed command, read the located error and correct the call. The JSON `error` carries `code` and `message`, and where they apply `field` (the attribute or relation at fault), `expected` (the values allowed) and `suggestion` (the nearest one: retry with it when it is what you meant). Exit 2 reports a refusal or write failure; `write_durability_uncertain` means publication happened, and `upgrade_recovery_failed` requires journal inspection. `locked_removed` means an upgrade would drop a type or predicate the schema locks: `--unlock` is the workspace owner's call, so ask before passing it. `upgrade_data_loss` means an upgrade would leave data unread; `losses` lists each type, field and relation with its entity count, and in `unreadable` the paths khub cannot read. `--accept-loss` is the owner's call too: offer `khub upgrade --no-schema`, which keeps the schema, or move the data first. `upgrade_loss_unknown` means the upgrade would replace a schema khub cannot read: a newer khub wrote it, or the file is broken, so update khub or repair the file. Exit 1 is a gate (`validate`, `check`, `reindex --check`, `doctor`) that ran and found the workspace wrong.
+- On a failed command, read the located error and correct the call. The JSON `error` carries `code` and `message`, and where they apply `field` (the attribute or relation at fault), `expected` (the values allowed) and `suggestion` (the nearest one: retry with it when it is what you meant). `locked_removed` means an upgrade would drop a type or predicate the schema locks: `--unlock` is the workspace owner's call, so ask before passing it. `upgrade_data_loss` means an upgrade would leave data unread; `losses` lists each type, field and relation with its entity count, and in `unreadable` the paths khub cannot read. `--accept-loss` is the owner's call too: offer `khub upgrade --no-schema`, which keeps the schema, or move the data first. `upgrade_loss_unknown` means the upgrade would replace a schema khub cannot read: a newer khub wrote it, or the file is broken, so update khub or repair the file. Exit 1 is a gate (`validate`, `check`, `reindex --check`, `doctor`) that ran and found the workspace wrong.
 - When khub fails in a way its error does not explain (an `os_error`, `schema_error` or `internal_path_error` you cannot place, or every command failing at once), run `khub doctor --format json`. It checks git, the schema, `.khub/config.yaml`, the workspace lock, each type's storage shape and whether `check` can read every file, and fixes nothing; fix each `fail` row it names. Exit 0 means nothing failed (warnings may remain), 1 means a check failed, including when there is no workspace. It does not see write access inside a type's storage directory, so a write that still fails there names its path in its own error.
 - Run `khub validate --strict` in CI. Capture is never blocked, so a typo'd field name (`--knid`) is written to frontmatter and neither default gate fails on it: `check` lists it under `undeclared_keys`, and `--strict` turns it into an error. `--strict` reads top-level keys only; `check` also lists keys inside an object field.
 - When sources call an entity by another name, record it: `khub edit <id> aliases "Initech,INTC"`. Every ID you pass then resolves through it, a relation written by alias stores the real slug, and `add` refuses a slug that is already someone's alias.

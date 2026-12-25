@@ -54,6 +54,7 @@ type Index struct {
 	TypesBySlug map[string]map[string]bool
 	Meta        map[Node]*omap.Map
 	Body        map[Node]string     // nil unless built by BuildWithBodies
+	fileRevs    map[Node]string     // read through Revision
 	Malformed   []string            // workspace-relative, sorted
 	Unread      map[string][]string // Malformed by type
 	// Root is the workspace the scan read; Paths each per-item or singleton
@@ -131,6 +132,29 @@ func AliasesOf(meta *omap.Map) []string {
 		}
 	}
 	return out
+}
+
+// Revision is the revision of n's stored bytes as this scan read them: its
+// file's, or for a collection row RowRevision's.
+func (idx *Index) Revision(n Node) (string, error) {
+	if rev, ok := idx.fileRevs[n]; ok {
+		return rev, nil
+	}
+	rtype, _ := idx.Resolved.Types.Get(n.Type)
+	row, _ := idx.Collections[n.Type].Get(n.Slug)
+	return RowRevision(n.Slug, row.(*omap.Map), rtype.Storage.Fmt)
+}
+
+// RowRevision is the revision of one collection row: of the text `get --format
+// raw` prints for it, so a change to another row of the file leaves it alone. A
+// row's own comments and spacing are not in it: a write may re-emit the whole
+// file, and that must not make another row's revision stale.
+func RowRevision(slug string, row *omap.Map, format string) (string, error) {
+	text, err := canon.RenderRow(slug, row, format)
+	if err != nil {
+		return "", err
+	}
+	return canon.Revision([]byte(text)), nil
 }
 
 func (idx *Index) aliasIndex() {
@@ -331,6 +355,7 @@ func build(root string, resolved *schema.ResolvedSchema, bodies bool, leaving fu
 		Root:        root,
 		Paths:       map[Node]string{},
 		Unread:      map[string][]string{},
+		fileRevs:    map[Node]string{},
 	}
 	if bodies {
 		idx.Body = map[Node]string{}
@@ -362,6 +387,7 @@ func build(root string, resolved *schema.ResolvedSchema, bodies bool, leaving fu
 			node := Node{Type: tname, Slug: p.Slug}
 			if p.Rel != "" {
 				idx.Paths[node] = p.Rel
+				idx.fileRevs[node] = p.rev
 			}
 			idx.Nodes[node] = true
 			idx.Order = append(idx.Order, node)
@@ -409,6 +435,7 @@ type Pair struct {
 	Meta *omap.Map
 	Body string
 	Rel  string // the workspace-relative file, slash-separated; "" for a row
+	rev  string // the file's revision; "" for a row
 }
 
 // ScanType returns the (slug, frontmatter) pairs stored for one type, plus its
@@ -564,7 +591,7 @@ func parseEntry(raw []byte, path, slug, format string) entryResult {
 	if err != nil {
 		return entryResult{malformed: path}
 	}
-	return entryResult{pair: Pair{Slug: slug, Meta: meta, Body: body}}
+	return entryResult{pair: Pair{Slug: slug, Meta: meta, Body: body, rev: canon.Revision(raw)}}
 }
 
 // each calls fn(0..n-1) on up to GOMAXPROCS goroutines and waits for all of
@@ -736,6 +763,7 @@ func filtered(idx *Index, drop map[Node]bool) *Index {
 		Unread:      idx.Unread,
 		Root:        idx.Root,
 		Paths:       map[Node]string{},
+		fileRevs:    idx.fileRevs,
 		Duplicates:  idx.Duplicates,
 	}
 	if idx.Body != nil {

@@ -1,1 +1,1 @@
-{"id": "account/acme", "type": "account", "slug": "acme", "path": "accounts.json", "draft": false, "locator": "accounts.json#acme"}
+{"id": "account/acme", "type": "account", "slug": "acme", "path": "accounts.json", "draft": false, "locator": "accounts.json#acme", "revision": "fb2690895bb4"}

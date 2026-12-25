@@ -213,10 +213,10 @@
         "req-refund-tax-filings-before-the-cutoff"
       ],
       "exit": 0,
-      "stdout_bytes": 990,
+      "stdout_bytes": 1018,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "1fbeb64c73c85cecc62353411ebaeb1252d127645073342066ec70ce7cd355a5"
+      "sha256": "bb039d70cfa3bd5e333af468bcb26ce50100f2b73bd7a77dbf48ea39f2ea3103"
     },
     {
       "label": "get --edges",
@@ -226,10 +226,10 @@
         "--edges"
       ],
       "exit": 0,
-      "stdout_bytes": 1163,
+      "stdout_bytes": 1191,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "3c5efa0c3dbc82516b358800f4c67cb898cd159a58eb43bdacd615a8676c2b55"
+      "sha256": "9772a8b6c0b8dd55cb46e158f8085f1d093bc05cf470595a3d8de4233e036829"
     },
     {
       "label": "get \u003cchain middle\u003e --edges",
@@ -239,10 +239,10 @@
         "--edges"
       ],
       "exit": 0,
-      "stdout_bytes": 2073,
+      "stdout_bytes": 2101,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "b06a1adac4b182568f21f8ec040a9db5eddf6aa771f1bf03f238b96af4bb319c"
+      "sha256": "d3acdb4cd27c23f40f35f973252dc83e44f6215cf50e0b71080c29e62e6280a0"
     },
     {
       "label": "neighbors",

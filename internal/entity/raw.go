@@ -416,7 +416,7 @@ func prepare(
 		if !w.collection {
 			continue
 		}
-		// Comment-preserving first, as mutateCollection writes a row.
+		// Comment-preserving first, as publishRows writes a row.
 		text, err := canon.SpliceOrDumpCollection(w.before, w.rows, w.format)
 		if err != nil {
 			return nil, err
