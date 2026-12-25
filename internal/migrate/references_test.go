@@ -122,6 +122,46 @@ func queryOverAField(t *testing.T, more string) {
 	}
 }
 
+// `via` walks every type, so it is rewritten only where the new name walks the
+// edges the former one did.
+func TestViaIsRewrittenOnlyWhenItWalksTheSameEdges(t *testing.T) {
+	const parent = "{ to: any, renamed_from: [cites] }"
+	for name, tt := range map[string]struct {
+		note, memo string
+		rewritten  bool
+	}{
+		"one type renames it":                  {"parent: " + parent, "", true},
+		"every type renames it alike":          {"parent: " + parent, "parent: " + parent, true},
+		"another type has the new name":        {"parent: " + parent, "parent: { to: any }", false},
+		"another relation inverts to the name": {"parent: " + parent, "child: { to: any, inverse: parent }", false},
+		"another type keeps the former name":   {"parent: " + parent, "cites: { to: any }", false},
+		"two types rename it apart":            {"parent: " + parent, "above: " + parent, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			memo := "    memo: {}\n"
+			if tt.memo != "" {
+				memo = "    memo:\n      relations:\n        " + tt.memo + "\n"
+			}
+			write(t, root, ".khub/config.yaml", "preset: p\nversion: \"0.1.0\"\n")
+			write(t, root, ".khub/ontology.yaml", "version: \"0.1.0\"\nontology:\n  entities:\n    note:\n      relations:\n        "+tt.note+"\n"+memo)
+			write(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes }\n  memo: { layout: file, path: memos }\n")
+			write(t, root, ".khub/queries.yaml", "up: { type: note, has: cites, under: memo/m, via: cites }\n")
+			resolved, err := introspect.LoadSchemaAnyVocabulary(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			queries, _, err := migrate.References(root, resolved, fsio.AtomicWriteIn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(queries) != 1 || queries[0].Rewritten != tt.rewritten {
+				t.Errorf("%+v", queries)
+			}
+		})
+	}
+}
+
 func TestLensConditionsFollowTheRenames(t *testing.T) {
 	root, resolved := renamedWS(t)
 	const rel = ".khub/templates/filed.yaml"

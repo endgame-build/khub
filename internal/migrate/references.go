@@ -161,8 +161,8 @@ func (e *tokenEdits) apply(text string) (string, bool) {
 
 // queryEdits are the edits that bring one saved query to the current names. A
 // query that states no type may mean another type's field, so it is only
-// listed. `via` walks every type that has the relation, so it is judged by all
-// of them.
+// listed. `via` walks every type that has the relation, so it is rewritten only
+// when the new name walks the edges the former one did.
 func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Reference, *tokenEdits) {
 	ref, edits := Reference{Name: name}, &tokenEdits{}
 	var all []*schema.ResolvedType
@@ -190,21 +190,17 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 		switch {
 		case key == "via":
 			old, _ := v.(string)
-			targets, toField := 0, false
+			still, targets := walks(resolved, old, ""), 0
 			for _, t := range all {
 				to, former := t.RenamedTo(old)
-				if !former || !t.Relations.Has(to) && hasRelation(resolved, old) {
+				if !former || !t.Relations.Has(to) && still {
 					continue
 				}
-				toField = toField || !t.Relations.Has(to)
 				if change(Change{OpMapValue, key, old, to}) {
 					edits.value(at, old, to)
 					targets++
 				}
-			}
-			// `via` cannot walk a relation that became a field on some type.
-			if targets > 0 {
-				edits.uncertain = edits.uncertain || toField || targets > 1 || hasRelation(resolved, old)
+				edits.uncertain = edits.uncertain || still || targets > 1 || !t.Relations.Has(to) || walks(resolved, to, old)
 			}
 		case key == "has" || key == "missing":
 			old, _ := v.(string)
@@ -247,10 +243,15 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 	return ref, edits
 }
 
-func hasRelation(resolved *schema.ResolvedSchema, name string) bool {
+// walks reports whether `via: name` walks an edge of the schema, by a relation or
+// a declared inverse, besides the relations that replaced former.
+func walks(resolved *schema.ResolvedSchema, name, former string) bool {
 	return slices.ContainsFunc(resolved.Types.Keys(), func(n string) bool {
 		t, _ := resolved.Types.Get(n)
-		return t.Relations.Has(name)
+		return slices.ContainsFunc(t.Relations.Keys(), func(predicate string) bool {
+			r, _ := t.Relations.Get(predicate)
+			return predicate == name && !slices.Contains(r.RenamedFrom, former) || r.Inverse != nil && *r.Inverse == name
+		})
 	})
 }
 
