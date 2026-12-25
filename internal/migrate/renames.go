@@ -34,6 +34,21 @@ func Renames(root string, resolved *schema.ResolvedSchema, write Writer) (*Resul
 	return r.res, r.run()
 }
 
+// ApplyRenames brings the frontmatter idx has read to the current names of
+// resolved, as Renames writes it, and changes no file. An entity with a conflict
+// keeps what it holds.
+func ApplyRenames(idx *index.Index, resolved *schema.ResolvedSchema) {
+	for _, n := range idx.Order {
+		rtype, kept := resolved.Types.Get(n.Type)
+		if !kept {
+			continue
+		}
+		if p := planRenames(rtype, idx.Paths[n], idx.Meta[n], idx.Meta[n], nil); len(p.changes) > 0 && len(p.conflicts) == 0 {
+			idx.Meta[n] = p.meta
+		}
+	}
+}
+
 // Blocking are the conflicts of a run that stop it.
 func Blocking(conflicts []Conflict) []Conflict {
 	return slices.DeleteFunc(slices.Clone(conflicts), func(c Conflict) bool { return c.Code == "" })

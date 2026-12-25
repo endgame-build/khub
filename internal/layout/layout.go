@@ -973,7 +973,7 @@ func leadingComments(text string) string {
 // move breaks are listed in the plan and refuse nothing. live is the index of
 // the workspace at root, built with bodies.
 func validateCandidate(root string, resolved *schema.ResolvedSchema, live *index.Index, p *Plan, now time.Time) error {
-	cand, _, _, cleanup, err := workspace.Candidate(root, resolved)
+	cand, _, _, cleanup, err := workspace.Candidate(root, resolved, "khub layout migrate")
 	if err != nil {
 		return err
 	}

@@ -245,3 +245,21 @@ func TestUnreadableFilesAreNamed(t *testing.T) {
 		t.Errorf("unread %v, migrated %+v", p.Unread, p.Migrated)
 	}
 }
+
+// The refusal names the command that ran, which is not `khub upgrade`.
+func TestAnUnreadableFileNamesThisCommand(t *testing.T) {
+	root, old := workspace(t)
+	put(t, root, ".khub/ontology.yaml", after)
+	put(t, root, "private/notes.txt", "mine")
+	private := filepath.Join(root, "private", "notes.txt")
+	if err := os.Chmod(private, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(private); err == nil {
+		t.Skip("this account reads every file")
+	}
+	refused := refusal(t, root, rename.Options{Old: old, Execute: true}, "os_error")
+	if !strings.Contains(refused.Message, "private/notes.txt") || !strings.Contains(refused.Message, "run khub schema migrate again") {
+		t.Error(refused.Message)
+	}
+}

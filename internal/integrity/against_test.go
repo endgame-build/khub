@@ -583,3 +583,21 @@ func TestRateRenameFacets(t *testing.T) {
 		})
 	}
 }
+
+// The diff is a read. It counts from the scan, so a file outside storage that
+// khub cannot read is none of its business.
+func TestRateRenamesWithoutCopyingTheWorkspace(t *testing.T) {
+	root, old := ratedWorkspace(t)
+	writeRaw(t, root, ".khub/ontology.yaml", renamedRated)
+	private := filepath.Join(root, "private", "notes.txt")
+	writeRaw(t, root, "private/notes.txt", "mine")
+	if err := os.Chmod(private, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(private); err == nil {
+		t.Skip("this account reads every file")
+	}
+	if rows, err := RateChanges(root, old); err != nil || len(rows) == 0 {
+		t.Errorf("%d rows, %v", len(rows), err)
+	}
+}

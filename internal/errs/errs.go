@@ -401,13 +401,13 @@ func NoWorkspace() *Located {
 	return &Located{Code: "no_workspace", Message: "No .khub workspace found. Run khub init <preset>"}
 }
 
-// UpgradeUnreadable is `os_error`: upgrade copies the whole workspace into a
+// CopyUnreadable is `os_error`: command copies the whole workspace into a
 // candidate before changing anything, and one file could not be read.
-func UpgradeUnreadable(path string) *Located {
+func CopyUnreadable(command, path string) *Located {
 	return &Located{
 		Code: "os_error",
-		Message: fmt.Sprintf("Upgrade cannot read %s, and it copies the whole workspace before changing anything; "+
-			"nothing was written. Make the file readable (or move it out of the workspace) and run khub upgrade again", path),
+		Message: fmt.Sprintf("%s cannot read %s, and it copies the whole workspace before changing anything; "+
+			"nothing was written. Make the file readable (or move it out of the workspace) and run %s again", command, path, command),
 	}
 }
 

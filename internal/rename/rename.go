@@ -87,7 +87,7 @@ func plan(root string, opt Options) (p *Plan, err error) {
 	if err := workspace.RefuseMigrateJournal(root); err != nil {
 		return nil, err
 	}
-	candidate, before, dirs, cleanup, err := workspace.Candidate(root, resolved)
+	candidate, before, dirs, cleanup, err := workspace.Candidate(root, resolved, "khub schema migrate")
 	if err != nil {
 		return nil, err
 	}

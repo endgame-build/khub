@@ -92,7 +92,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 			return nil, err
 		}
 	}
-	candidate, before, dirs, cleanup, err := Candidate(root, old)
+	candidate, before, dirs, cleanup, err := Candidate(root, old, "khub upgrade")
 	if err != nil {
 		return nil, err
 	}
@@ -211,8 +211,9 @@ func RealPaths(err error, candidate, root string) error {
 // non-regular files (see copyCandidate). It returns the copy's path, every
 // regular file it carried (workspace-relative, OS separators), every
 // directory, and the function that removes the copy. old is the schema the
-// live workspace resolves under, or nil when it does not resolve.
-func Candidate(root string, old *schema.ResolvedSchema) (dir string, files map[string]FileState, dirs map[string]bool, cleanup func(), err error) {
+// live workspace resolves under, or nil when it does not resolve, and command
+// the verb a refusal names.
+func Candidate(root string, old *schema.ResolvedSchema, command string) (dir string, files map[string]FileState, dirs map[string]bool, cleanup func(), err error) {
 	dir, err = os.MkdirTemp("", "khub-candidate-")
 	if err != nil {
 		return "", nil, nil, nil, err
@@ -222,7 +223,7 @@ func Candidate(root string, old *schema.ResolvedSchema) (dir string, files map[s
 	// for an exact candidate scan; an unreadable regular file elsewhere still
 	// aborts. Narrow the copy to schema paths, or use a read overlay,
 	// if corpus size makes the temporary disk footprint material.
-	files, dirs, err = copyCandidate(root, dir, old)
+	files, dirs, err = copyCandidate(root, dir, old, command)
 	if err != nil {
 		cleanup()
 		return "", nil, nil, nil, err
@@ -234,14 +235,14 @@ func Candidate(root string, old *schema.ResolvedSchema) (dir string, files map[s
 // temporary, so the write needs no sync.
 func WriteCandidate(_, path string, data []byte) error { return os.WriteFile(path, data, 0o666) }
 
-func copyCandidate(root, dest string, old *schema.ResolvedSchema) (map[string]FileState, map[string]bool, error) {
+func copyCandidate(root, dest string, old *schema.ResolvedSchema, command string) (map[string]FileState, map[string]bool, error) {
 	files := map[string]FileState{}
 	dirs := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// A directory the walk cannot list refuses like a file it cannot read.
 			if rel, rerr := filepath.Rel(root, path); rerr == nil && errors.Is(err, fs.ErrPermission) {
-				return errs.UpgradeUnreadable(filepath.ToSlash(rel))
+				return errs.CopyUnreadable(command, filepath.ToSlash(rel))
 			}
 			return err
 		}
@@ -282,7 +283,7 @@ func copyCandidate(root, dest string, old *schema.ResolvedSchema) (map[string]Fi
 			// The candidate must hold every file, or it would validate a
 			// workspace that is not the real one. Refuse before anything is
 			// written, naming the file.
-			return errs.UpgradeUnreadable(filepath.ToSlash(rel))
+			return errs.CopyUnreadable(command, filepath.ToSlash(rel))
 		}
 		if err != nil {
 			return err

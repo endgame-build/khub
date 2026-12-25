@@ -340,7 +340,7 @@ func TestUpgradeRefusesAnUnreadableFile(t *testing.T) {
 		}
 		for _, dry := range []bool{true, false} {
 			_, err := Upgrade(root, UpgradeOptions{DryRun: dry})
-			if err == nil || !strings.Contains(err.Error(), "Upgrade cannot read "+c.name) {
+			if err == nil || !strings.Contains(err.Error(), "khub upgrade cannot read "+c.name) {
 				t.Fatalf("%s dry=%v: err = %v", c.name, dry, err)
 			}
 		}

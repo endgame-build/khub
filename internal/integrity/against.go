@@ -50,19 +50,7 @@ func RateChanges(root string, old *schema.ResolvedSchema) ([]RatedChange, error)
 	if err != nil {
 		return nil, err
 	}
-	at := root
-	if names, vals := migrate.Uses(cur, held); len(names)+len(vals) > 0 {
-		dir, _, _, cleanup, err := workspace.Candidate(root, cur)
-		if err != nil {
-			return nil, err
-		}
-		defer cleanup()
-		if _, err := migrate.Renames(dir, cur, workspace.WriteCandidate); err != nil {
-			return nil, err
-		}
-		at = dir
-	}
-	r, err := newRater(at, root, evolve.Renamed(old, cur), cur, changes)
+	r, err := newRater(root, evolve.Renamed(old, cur), cur, changes)
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +94,9 @@ func rateRename(held *index.Index, cur *schema.ResolvedSchema, c introspect.Chan
 	facet := renameFacet(c)
 	if facet == "" && c.Op != introspect.OpRenamed {
 		return "", 0, false
+	}
+	if len(c.Path) == 3 {
+		return RateSafe, 0, true // a path template that follows a name moves no file
 	}
 	typeName, element := c.Path[1], c.Path[3]
 	t, _ := cur.Types.Get(typeName)
@@ -201,14 +192,15 @@ type rater struct {
 	after    findings
 }
 
-// newRater reads the entities at root. live is the workspace itself, where a
-// link a removed type kept its entities behind is still what it is.
-func newRater(root, live string, old, cur *schema.ResolvedSchema, changes []introspect.Change) (*rater, error) {
+// newRater reads the entities at root as if the declared renames had been
+// applied to them.
+func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect.Change) (*rater, error) {
 	r := &rater{old: old, cur: cur, changes: changes, lost: map[string]int{}, unread: map[string][]string{}}
 	var err error
 	if r.is, err = readable(root, cur); err != nil {
 		return nil, err
 	}
+	migrate.ApplyRenames(r.is, cur)
 	// The old rules are read at the current places, so a type that moved with
 	// its files is judged on its content alone.
 	placed := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType](), Ignore: cur.Ignore}
@@ -226,21 +218,16 @@ func newRater(root, live string, old, cur *schema.ResolvedSchema, changes []intr
 	if r.was, err = evolve.Scan(root, placed, cur); err != nil {
 		return nil, err
 	}
-	seen := r.was
-	if live != root {
-		if seen, err = evolve.Scan(live, placed, cur); err != nil {
-			return nil, err
-		}
-	}
+	migrate.ApplyRenames(r.was, cur)
 	for _, name := range old.Types.Keys() {
 		if !cur.Types.Has(name) {
-			r.unread[name] = evolve.Unread(seen, name, r.is.Malformed)
+			r.unread[name] = evolve.Unread(r.was, name, r.is.Malformed)
 		}
 	}
 	if moved {
 		there := &schema.ResolvedSchema{Types: old.Types, Ignore: cur.Ignore}
 		nowhere := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType]()}
-		idx, err := evolve.Scan(live, there, nowhere)
+		idx, err := evolve.Scan(root, there, nowhere)
 		if err != nil {
 			return nil, err
 		}
