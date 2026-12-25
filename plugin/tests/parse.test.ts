@@ -163,6 +163,21 @@ test('a subshell or an open quote is read off the text', () => {
   expect(classify('(echo khub)', UNIX).kind).toBe('none')
 })
 
+test('a khub call in a subshell keeps its second word and whether it executes', () => {
+  const writes = (command: string) => callsOf(classify(command, UNIX)).some(mutates)
+
+  expect(writes('(khub schema migrate --execute)')).toBe(true)
+  expect(writes('(cd ws && khub -C . schema migrate --against HEAD~1 --execute --format json)')).toBe(true)
+  expect(writes('(khub layout migrate repo --layout collection --execute)')).toBe(true)
+  expect(writes('(khub schema snapshot)')).toBe(true)
+
+  expect(writes('(khub schema migrate)')).toBe(false)
+  expect(writes('(khub schema migrate --execute=false)')).toBe(false)
+  expect(writes('(khub schema migrate; echo --execute)')).toBe(false)
+  expect(writes('(khub schema show migrate --execute)')).toBe(false)
+  expect(writes('(khub layout migrate repo --layout collection)')).toBe(false)
+})
+
 test('the tokenizer splits words, quotes and operators', () => {
   expect(tokenize("echo 'a b' c\\ d")).toEqual([{ text: 'echo' }, { text: 'a b' }, { text: 'c d' }])
   expect(tokenize('khub check 2>&1')).toEqual([{ text: 'khub' }, { text: 'check' }, { op: '>err' }])

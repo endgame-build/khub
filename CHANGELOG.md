@@ -184,6 +184,9 @@ it in the ontology, or start its name with `x-`.
   that path. `init` now records it relative to the workspace root, and the
   `source` in its JSON is that path. A workspace made before keeps the path it
   has: if `khub doctor` reports `unknown_preset`, correct `source` by hand.
+- **The plugin's band refreshes after a migration or a snapshot in a subshell.**
+  The mod did not count `(khub layout migrate <type> --execute)` or
+  `(khub schema snapshot)` as a write.
 
 ## [0.39.0] — 2026-12-23
 

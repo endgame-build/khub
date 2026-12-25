@@ -50,6 +50,10 @@ const SCHEMA_VIEWS = new Set(['base', 'conform', 'diff', 'edges', 'migrate', 'sc
 // These flags of `khub edit` name no field.
 const EDIT_OPTIONS = new Set(['dry-run', 'format', 'strict'])
 
+// Returns the word after a verb when it is part of a two-word verb, or null.
+const subOf = (verb: string, word = ''): string | null =>
+  (verb === 'schema' && SCHEMA_VIEWS.has(word)) || (verb === 'layout' && word === 'migrate') ? word : null
+
 const isWord = (token: Token): token is Word => 'text' in token
 const isOn = (flag: string | true | undefined) => flag !== undefined && flag !== 'false'
 const call = (verb: string, flags: Simple['flags'] = {}): Simple => ({
@@ -267,12 +271,9 @@ function khubCall(words: string[], binary: RegExp): Simple | null {
 
   i += 1
 
-  const found: Simple = { ...call(verb), workspace }
+  const found: Simple = { ...call(verb), sub: subOf(verb, words[i]), workspace }
 
-  if ((verb === 'schema' && SCHEMA_VIEWS.has(words[i] ?? '')) || (verb === 'layout' && words[i] === 'migrate')) {
-    found.sub = words[i] as string
-    i += 1
-  }
+  if (found.sub !== null) i += 1
 
   while (i < words.length) {
     const word = words[i] as string
@@ -303,18 +304,23 @@ function khubCall(words: string[], binary: RegExp): Simple | null {
 }
 
 // Reads the khub calls off the text of a command the tokenizer could not follow. It keeps
-// each verb, and whether `--force`, `--dry-run` or `--check` follows it.
+// each verb with its second word, and whether `--force`, `--dry-run`, `--check` or
+// `--execute` follows it.
 function scan(command: string, flavour: Flavour): Simple[] {
   const calls = command.matchAll(scanOf(flavour))
 
   return [...calls].map(match => {
+    const verb = match[1] as string
     const rest = match[2] ?? ''
 
-    return call(match[1] as string, {
+    const flags = {
       ...(rest.includes('--force') ? { force: true as const } : {}),
       ...(rest.includes('--dry-run') ? { 'dry-run': true as const } : {}),
       ...(/--check(?![\w-])/.test(rest) ? { check: true as const } : {}),
-    })
+      ...(/--execute(?![\w-]|=false)/.test(rest) ? { execute: true as const } : {}),
+    }
+
+    return { ...call(verb, flags), sub: subOf(verb, /^\s+([a-z]+)/.exec(rest)?.[1]) }
   })
 }
 
