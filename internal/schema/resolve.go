@@ -41,6 +41,8 @@ type authoredLayers struct {
 	entities *omap.Map
 	policy   *omap.Map
 	storage  *omap.Map
+	// storedIn is the file that holds each type's storage entry.
+	storedIn map[string]string
 	// ossie is the Ossie ontology document, when one declares the types. Ossie
 	// has no include, so a workspace holds at most one.
 	ossie     *omap.Map
@@ -62,7 +64,7 @@ type authoredLayers struct {
 // authored document may carry (presets stamp it; workspace copies carry it in
 // the provenance comment instead).
 func mergeLayers(docs []schemaDoc) (*authoredLayers, error) {
-	out := &authoredLayers{entities: omap.New(), policy: omap.New(), storage: omap.New()}
+	out := &authoredLayers{entities: omap.New(), policy: omap.New(), storage: omap.New(), storedIn: map[string]string{}}
 
 	// mergeInto folds one layer mapping into its accumulator, last-wins by name
 	// and keeping the first document's declaration position.
@@ -76,6 +78,9 @@ func mergeLayers(docs []schemaDoc) (*authoredLayers, error) {
 		for _, name := range m.Keys() {
 			dv, _ := m.Get(name)
 			dst.Set(name, dv)
+			if dst == out.storage {
+				out.storedIn[name] = file
+			}
 		}
 		return nil
 	}
@@ -222,7 +227,7 @@ func resolveIn(root string, baseDoc *omap.Map, schemaFiles []string) (*ResolvedS
 	types := NewOrdered[*ResolvedType]()
 	for _, name := range schema.Entities.Keys() {
 		decl, _ := schema.Entities.Get(name)
-		rt, err := resolveType(name, decl, base, declared)
+		rt, err := resolveType(name, decl, base, declared, layers.storedIn[name])
 		if err != nil {
 			return nil, err
 		}
@@ -605,7 +610,7 @@ func pyFalsy(v any) bool {
 	}
 }
 
-func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[string]bool) (*ResolvedType, error) {
+func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[string]bool, storedIn string) (*ResolvedType, error) {
 	// Attributes: base first, then the type's delta (an existing key is an
 	// override that facet-merges; position stays at the base's slot).
 	attributes := NewOrdered[*ResolvedAttribute]()
@@ -670,7 +675,7 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 		}
 	}
 	storage := StorageConfig{Layout: decl.Layout, Path: decl.Path, Fmt: decl.Format, Templates: decl.Templates}
-	return &ResolvedType{
+	resolved := &ResolvedType{
 		Name:        name,
 		Storage:     storage,
 		Attributes:  attributes,
@@ -688,7 +693,11 @@ func resolveType(name string, decl *TypeDecl, base *BaseBlock, declared map[stri
 
 		Locked:          decl.Locked,
 		LockedRelations: decl.LockedRelations,
-	}, nil
+	}
+	if err := checkCurrentNames(resolved, storedIn); err != nil {
+		return nil, err
+	}
+	return resolved, nil
 }
 
 // checkIDPrefix: a by-value prefix must name an enum attribute and cover every

@@ -34,7 +34,8 @@ without the keys works with every version as before.
   `renamed_values: { <old>: <new> }`. An `attribute` declaration and khub's own
   vocabulary take both. A rename that could be read two ways refuses to load
   (`schema_error`), such as a former name the type still declares or one that
-  two fields claim. `khub schema`, `schema diff` and `schema diff --against`
+  two fields claim. So does a schema whose path template or `default` still has
+  a former name or value. `khub schema`, `schema diff` and `schema diff --against`
   show a rename as a rename. See [Renaming](docs/schema.md#renaming).
 - **`khub schema migrate` moves entities to the declared names.** It compares the
   schema with a commit (`--against`, `HEAD` by default), previews by default and
@@ -53,6 +54,8 @@ without the keys works with every version as before.
   as the schema. `migrated` lists the entities, and the JSON gains
   `saved_queries` and `templates`. An entity that needs a person's choice stops
   the upgrade with `rename_conflict` or `value_unmapped`, and nothing is written.
+  A path template the workspace keeps takes the new name of its field, and so do
+  an `id_prefix` and `locked_relations` the workspace added. No file moves.
 - **A former name that comes back is reported and refused.** After a rename, a
   branch cut before it can add an entity under the old name. `khub validate`
   fails on it and names `khub schema migrate --execute`. `add`, `edit`, `link`

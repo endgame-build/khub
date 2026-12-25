@@ -601,3 +601,32 @@ func TestRateRenamesWithoutCopyingTheWorkspace(t *testing.T) {
 		t.Errorf("%d rows, %v", len(rows), err)
 	}
 }
+
+// A path template that follows a renamed field moves no file.
+func TestRateARenamedPathTemplate(t *testing.T) {
+	root, _ := ratedWorkspace(t)
+	const schemaText = "ontology:\n  entities:\n    memo:\n      attributes: { %s }\n"
+	write := func(field, path string) {
+		writeRaw(t, root, ".khub/ontology.yaml", fmt.Sprintf(schemaText, field))
+		writeRaw(t, root, ".khub/storage.yaml", "storage:\n  memo: { layout: file, path: '"+path+"' }\n")
+	}
+	write("owner: { type: text }", "memos/{owner}/{slug}.md")
+	writeRaw(t, root, "memos/ana/a.md", "---\ntype: memo\n"+stamped+"owner: ana\n---\n")
+	old, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("team: { type: text, renamed_from: [owner] }", "memos/{team}/{slug}.md")
+	rows, err := RateChanges(root, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, r := range rows {
+		got = append(got, fmt.Sprintf("%s %s %s %d", r.Op, strings.Join(r.Path[1:], "."), r.Rating, r.Entities))
+	}
+	want := []string{"renamed memo.attributes.team needs_data 1", "renamed memo.paths safe 0"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

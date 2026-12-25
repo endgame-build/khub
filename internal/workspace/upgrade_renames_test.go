@@ -181,3 +181,89 @@ func TestUpgradePassesALegacyConflictWithNoRename(t *testing.T) {
 		t.Errorf("conflicts %+v", result.MigrationConflicts)
 	}
 }
+
+// Nobody edits the storage during an upgrade, so a path template the workspace
+// keeps follows the field's new name. The files stay where they are.
+func TestUpgradeRenamesThePlaceholderOfAKeptPath(t *testing.T) {
+	storage := func(notes string) string { return strings.Replace(lossStorage, "path: notes ", "path: "+notes+" ", 1) }
+	for name, tt := range map[string]struct{ own, shipped, want string }{
+		"the preset's path":  {"'notes/{label}/{slug}.md'", "'notes/{mark}/{slug}.md'", "notes/{mark}/{slug}.md"},
+		"a path of its own":  {"'notes/{label}/{slug}.md'", "docs", "notes/{mark}/{slug}.md"},
+		"a list, a relation": {"['notes/{label}/{slug}.md', 'notes/{cites}/{label}/{slug}.md']", "docs", "notes/{refers_to}/{mark}/{slug}.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, src := renameWorkspace(t)
+			writeFile(t, filepath.Join(root, ".khub", "storage.yaml"), storage(tt.own))
+			for _, stem := range []string{"a", "b"} {
+				if err := os.Remove(filepath.Join(root, "notes", stem+".md")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeFile(t, filepath.Join(root, "notes", "red", "a.md"), "---\ntype: note\nlabel: red\n---\n")
+			releasePreset(t, src, renamedRelease, storage(tt.shipped))
+			writeFile(t, filepath.Join(src, "note", "policy.yaml"), "policy:\n  note: { locked_relations: [refers_to] }\n")
+
+			result := mustUpgrade(t, root, UpgradeOptions{})
+			if got := readFile(t, filepath.Join(root, ".khub", "storage.yaml")); !strings.Contains(got, tt.want) || strings.Contains(got, "{label}") {
+				t.Errorf("storage:\n%s", got)
+			}
+			if got := readFile(t, filepath.Join(root, "notes", "red", "a.md")); got != "---\ntype: note\nmark: red\n---\n" {
+				t.Errorf("notes/red/a.md:\n%s", got)
+			}
+			reported := false
+			for _, c := range result.SchemaChanges {
+				to, _ := c.To.(string)
+				reported = reported || c.Op == introspect.OpRenamed && strings.Join(c.Path, ".") == "types.note.paths" && strings.Contains(to, tt.want)
+			}
+			if !reported {
+				t.Errorf("no row names the new path: %+v", result.SchemaChanges)
+			}
+			if again := mustUpgrade(t, root, UpgradeOptions{}); len(again.SchemaChanges) != 0 {
+				t.Errorf("a second upgrade reports %+v", again.SchemaChanges)
+			}
+		})
+	}
+}
+
+// A former value would have to move its file, also when the field that places
+// the file is renamed in the same upgrade.
+func TestUpgradeStopsOnARenamedValueThatPlacesAFile(t *testing.T) {
+	root, src := renameWorkspace(t)
+	writeFile(t, filepath.Join(root, ".khub", "storage.yaml"), strings.Replace(lossStorage, "path: notes ", "path: 'notes/{tone}/{slug}.md' ", 1))
+	for _, stem := range []string{"a", "b"} {
+		if err := os.Remove(filepath.Join(root, "notes", stem+".md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(root, "notes", "quiet", "z.md"), "---\ntype: note\ntone: quiet\n---\n")
+	releaseRenames(t, src)
+	ontology := filepath.Join(src, "note", "ontology.yaml")
+	writeFile(t, ontology, strings.Replace(readFile(t, ontology), "tone: { enum", "voice: { renamed_from: [tone], enum", 1))
+	before := upgradeTree(t, root)
+	_, err := Upgrade(root, UpgradeOptions{})
+	if l := located(t, err); l.Code != migrate.CodeRenameConflict || !strings.Contains(l.Message, "voice places the file") {
+		t.Errorf("%s: %s", l.Code, l.Message)
+	}
+	if !reflect.DeepEqual(upgradeTree(t, root), before) {
+		t.Error("a refused upgrade wrote")
+	}
+}
+
+// What the workspace added to the policy and the storage follows the names too.
+func TestUpgradeRenamesInTheKeysItCarries(t *testing.T) {
+	root, src := renameWorkspace(t)
+	writeFile(t, filepath.Join(root, ".khub", "storage.yaml"),
+		strings.Replace(lossStorage, "path: notes ", "path: notes, id_prefix: { by: tone, map: { quiet: q, loud: l } } ", 1))
+	releaseRenames(t, src)
+	writeFile(t, filepath.Join(src, "note", "policy.yaml"), "policy:\n  note: {}\n")
+	result := mustUpgrade(t, root, UpgradeOptions{})
+	if len(result.Dropped) != 0 || len(result.Carried) != 2 {
+		t.Errorf("carried %+v, dropped %+v", result.Carried, result.Dropped)
+	}
+	if got := readFile(t, filepath.Join(root, ".khub", "policy.yaml")); !strings.Contains(got, "refers_to") {
+		t.Errorf("policy:\n%s", got)
+	}
+	if got := readFile(t, filepath.Join(root, ".khub", "storage.yaml")); !strings.Contains(got, "calm: q") {
+		t.Errorf("storage:\n%s", got)
+	}
+}

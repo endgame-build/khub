@@ -62,3 +62,14 @@ steps:
 - sh: |
     sed "s/lib: library/service: library/" keep.yaml > .khub/ontology.yaml
 - argv: ["schema", "types", "--format", "json"]
+# Nothing else in the schema may keep a former name: a path template or a
+# default would lead nowhere.
+- sh: |
+    cp keep.yaml .khub/ontology.yaml
+    cp .khub/storage.yaml keep-storage.yaml
+    sed "s|path: components|path: 'components/{lead}/{slug}.md'|" keep-storage.yaml > .khub/storage.yaml
+- argv: ["schema", "types", "--format", "json"]
+- sh: |
+    cp keep-storage.yaml .khub/storage.yaml
+    sed "s/has kind {ComponentKind}'\]/&, annotations: { khub: { default: lib } }/" keep.yaml > .khub/ontology.yaml
+- argv: ["schema", "types", "--format", "json"]

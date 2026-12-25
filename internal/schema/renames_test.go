@@ -152,6 +152,32 @@ func TestReservedKeysAreNoOldNames(t *testing.T) {
 	resolveWithCore(t, doc("body", "{ layout: file, path: notes }")...)
 }
 
+// TestStorageAndDefaultsNameCurrentNames holds a schema refused while a path
+// template places files by a former name, or a default is a former value.
+func TestStorageAndDefaultsNameCurrentNames(t *testing.T) {
+	doc := func(khub string) string {
+		return ossieHead + "  - concept: Kind\n    type: ValueType\n    extends: [String]\n    requires: [\"Kind IN ('a', 'b')\"]\n" +
+			"    annotations: { khub: { renamed_values: { c: b } } }\n" +
+			"  - concept: note\n    type: EntityType\n    relationships:\n" +
+			"    - { name: team, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['x'], annotations: { khub: { renamed_from: [owner, lead] } } }\n" +
+			"    - { name: part_of, roles: [{ concept: note }], multiplicity: ManyToOne, verbalizes: ['x'], annotations: { khub: { renamed_from: [parent] } } }\n" +
+			"    - { name: kind, roles: [{ concept: Kind }], multiplicity: ManyToOne, verbalizes: ['x'], annotations: { khub: " + khub + " } }\n" +
+			"    - { name: kinds, roles: [{ concept: Kind }], verbalizes: ['x'], annotations: { khub: " + khub + " } }\n"
+	}
+	storage := func(path string) string { return "storage:\n  note: { layout: file, path: " + path + " }\n" }
+	for _, tc := range []struct{ name, khub, path, want string }{
+		{"a field", "{}", "'notes/{lead}/{slug}.md'", "note.path in .khub/s1.yaml names the placeholder {lead}, a former name of 'team'; write {team}"},
+		{"a relation in a list of paths", "{}", "['notes/{slug}.md', 'notes/{parent}/{slug}.md']", "names the placeholder {parent}, a former name of 'part_of'; write {part_of}"},
+		{"a default", "{ default: c }", "notes", "note.kind has the default 'c', a former value; write 'b'"},
+	} {
+		le := resolveLocatedWithCore(t, doc(tc.khub), storage(tc.path))
+		if le.Code != "schema_error" || !strings.Contains(le.Message, tc.want) {
+			t.Errorf("%s: got %s %q, want %q", tc.name, le.Code, le.Message, tc.want)
+		}
+	}
+	resolveWithCore(t, doc("{ default: b }"), storage("'notes/{team}/{part_of}/{slug}.md'"))
+}
+
 // TestABaseFieldMayBeRenamedInto holds a type that redeclares a base field
 // giving it a former name of its own.
 func TestABaseFieldMayBeRenamedInto(t *testing.T) {

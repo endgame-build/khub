@@ -174,7 +174,7 @@ What the command does with each case, its options and its output are in [`cli.md
 
 - **Rename again** by adding to the list. `renamed_from: [owner, team]` on `squad` covers entities under either name, and each old value maps straight to a current one.
 - **Keep the declaration** until every branch cut before the rename is merged. While it is there, `validate` reports an entity that still uses the old name.
-- **Change by hand** what else names the element: a path template, a by-value `id_prefix`, and `locked_relations` in the policy.
+- **Change by hand** what else names the element: a path template, a `default`, a by-value `id_prefix`, `requires` and `optional`, and `locked_relations` in the policy. khub refuses to load the schema until each one has the current name. An upgrade changes them [by itself](cli.md#locations-and-upgrades) where it keeps the workspace's own.
 - **Upgrade khub first.** khub 0.39.0 and older refuse a schema that holds either key, so everyone who works on the workspace needs a newer khub before the rename is merged. A plain `khub upgrade` with such a khub does not refuse. It puts the preset's ontology in place and leaves the edited one in `.khub/ontology.yaml.bak`.
 
 khub refuses to load a schema whose rename could be read two ways (`schema_error`):

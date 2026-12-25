@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/evolve"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/introspect/introspecttest"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/schema"
 )
 
 // snapshotOf is the snapshot of a schema as it reads back from its file.
@@ -134,4 +136,59 @@ func lines(s []string) string {
 		out += "  " + l + "\n"
 	}
 	return out
+}
+
+// The old schema is brought to the current names twice: as a snapshot for the
+// diff, and as a resolved schema for what entities hold. Both leave the same
+// differences.
+func TestBothOldSchemasTakeTheSameNames(t *testing.T) {
+	resolve := func(text string) *schema.ResolvedSchema {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, ".khub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		introspecttest.WriteSchema(t, filepath.Join(root, ".khub"), text)
+		resolved, err := introspect.LoadSchema(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resolved
+	}
+	old := resolve(`ontology:
+  entities:
+    component:
+      attributes:
+        owner: { type: text }
+        kind:  { enum: [service, lib], default: lib }
+        kinds: { type: list, items: { enum: [lib, service] }, default: [lib] }
+storage:
+  component: { layout: file, path: ['components/{owner}/{slug}.md', 'components/{kind}/{owner}/{slug}.md'], id_prefix: { by: kind, map: { service: sv, lib: lb } } }
+`)
+	cur := resolve(`ontology:
+  entities:
+    component:
+      attributes:
+        team: { type: text, renamed_from: [owner] }
+        sort: { enum: [service, library], default: library, renamed_from: [kind], renamed_values: { lib: library } }
+        kinds: { type: list, items: { enum: [library, service], renamed_values: { lib: library } }, default: [library] }
+storage:
+  component: { layout: file, path: ['components/{team}/{slug}.md', 'components/{sort}/{team}/{slug}.md'], id_prefix: { by: sort, map: { service: sv, library: lb } } }
+`)
+	view := introspect.SnapshotView
+	var renamed []string
+	for _, c := range introspect.Changes(view(old), view(cur)) {
+		if c.Op != introspect.OpRenamed {
+			t.Errorf("the diff shows %+v beside the renames", c)
+		} else if from, _ := c.From.(string); c.Path[2] == "paths" {
+			renamed = append(renamed, from)
+		}
+	}
+	if !slices.Equal(renamed, []string{"components/{owner}/{slug}.md", "components/{kind}/{owner}/{slug}.md"}) {
+		t.Errorf("renamed paths %v", renamed)
+	}
+	for _, c := range introspect.Changes(view(evolve.Renamed(old, cur)), view(cur)) {
+		if !slices.Contains(c.Path, "renamed_from") && !slices.Contains(c.Path, "renamed_values") {
+			t.Errorf("the resolved schema still differs by %+v", c)
+		}
+	}
 }

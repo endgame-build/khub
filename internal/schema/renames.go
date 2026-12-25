@@ -6,11 +6,13 @@ package schema
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/values"
 )
 
 // The two keys, spelled alike in khub's annotation and in its own vocabulary.
@@ -179,6 +181,36 @@ func checkRenames(typeName string, decl *TypeDecl, base *BaseBlock, attributes *
 		r, _ := relations.Get(name)
 		if err := names(name, r.RenamedFrom); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// checkCurrentNames refuses a type that places its files by a former name, or
+// whose field has a former value as its default. No command could fill that
+// placeholder, and a lens would read a value the enum lacks. storedIn is the
+// file that holds the type's storage entry.
+func checkCurrentNames(t *ResolvedType, storedIn string) error {
+	for _, tp := range t.Storage.Templates {
+		for _, name := range tp.Fields() {
+			if to, former := t.RenamedTo(name); former {
+				return errs.New("schema_error", fmt.Sprintf(
+					"%s.path in .khub/%s names the placeholder {%s}, a former name of '%s'; write {%s}",
+					t.Name, path.Base(storedIn), name, to, to))
+			}
+		}
+	}
+	for _, name := range t.Attributes.Keys() {
+		a, _ := t.Attributes.Get(name)
+		h := a.EnumHolder()
+		if h == nil {
+			continue
+		}
+		for _, v := range values.Items(a.Default) {
+			if to, former := h.CurrentValue(values.Str(v)); former {
+				return errs.New("schema_error", fmt.Sprintf(
+					"%s.%s has the default '%s', a former value; write '%s'", t.Name, name, values.Str(v), to))
+			}
 		}
 	}
 	return nil

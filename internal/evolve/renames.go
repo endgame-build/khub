@@ -59,6 +59,19 @@ func renamedType(old, next *schema.ResolvedType) *schema.ResolvedType {
 		r, _ := old.Relations.Get(name)
 		place(name, nil, r)
 	}
+	if old.Templated() {
+		if p := old.Storage.Path; p != nil {
+			first := next.CurrentPath(*p)
+			t.Storage.Path = &first
+		}
+		t.Storage.Templates = nil
+		for _, tp := range old.Storage.Templates {
+			if renamed, err := schema.ParseTemplate(next.CurrentPath(tp.Raw), old.Storage.Fmt); err == nil {
+				tp = renamed
+			}
+			t.Storage.Templates = append(t.Storage.Templates, tp)
+		}
+	}
 	if p := old.IDPrefix; p != nil && p.By != nil {
 		by := *p.By
 		if to, renamed := next.RenamedTo(by); renamed {
@@ -91,8 +104,17 @@ func renamedAttribute(a, next *schema.ResolvedAttribute, name string) *schema.Re
 			}
 		}
 	}
-	if s, isStr := a.Default.(string); isStr {
-		out.Default = currentMember(next, s)
+	switch v := a.Default.(type) {
+	case string:
+		out.Default = currentMember(next.EnumHolder(), v)
+	case []any:
+		list := slices.Clone(v)
+		for i, item := range list {
+			if s, isStr := item.(string); isStr {
+				list[i] = currentMember(next.EnumHolder(), s)
+			}
+		}
+		out.Default = list
 	}
 	if a.Items != nil && next.Items != nil {
 		out.Items = renamedAttribute(a.Items, next.Items, name)

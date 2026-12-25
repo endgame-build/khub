@@ -29,6 +29,8 @@ const SlugField = "slug"
 
 var placeholderRE = regexp.MustCompile(`^\{([a-z_][a-z0-9_-]*)\}(\.[a-z0-9]+)?$`)
 
+var anyPlaceholderRE = regexp.MustCompile(`\{[^{}/]+\}`)
+
 // IsPathTemplate reports whether a storage path is a template.
 func IsPathTemplate(p string) bool { return strings.ContainsAny(p, "{}") }
 
@@ -140,6 +142,24 @@ func (t *PathTemplate) Fields() []string {
 		}
 	}
 	return out
+}
+
+// CurrentPath is a storage path of t with each placeholder under a former name
+// renamed to the current one.
+func (t *ResolvedType) CurrentPath(raw string) string {
+	return RenamePlaceholders(raw, t.RenamedTo)
+}
+
+// RenamePlaceholders is a storage path with the placeholders renamed answers a
+// new name for. {slug} is the entity's own and stays.
+func RenamePlaceholders(raw string, renamed func(string) (string, bool)) string {
+	return anyPlaceholderRE.ReplaceAllStringFunc(raw, func(p string) string {
+		name := p[1 : len(p)-1]
+		if to, former := renamed(name); former && name != SlugField {
+			return "{" + to + "}"
+		}
+		return p
+	})
 }
 
 func containsName(names []string, name string) bool {

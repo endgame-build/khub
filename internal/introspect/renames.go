@@ -13,7 +13,9 @@ import (
 
 // OpRenamed is the op of a declared rename. For a field or a relation, Path is
 // the current element, From its former name and To the current one. For an enum
-// value, Path is the enum and From and To are values.
+// value, Path is the enum and From and To are values. For a path template that
+// follows a renamed field, Path is the type's paths and From and To are
+// templates.
 const OpRenamed = "renamed"
 
 var elementSections = []string{"attributes", "relations"}
@@ -53,6 +55,7 @@ func renamedType(path []string, old, cur *omap.Map) (*omap.Map, []Change) {
 			out.Set(section, copied(elements))
 		}
 	}
+	former := map[string]string{}
 	for _, section := range elementSections {
 		elements := asMap(cur.Value(section))
 		for _, name := range elements.Keys() {
@@ -62,6 +65,7 @@ func renamedType(path []string, old, cur *omap.Map) (*omap.Map, []Change) {
 			took := false
 			for _, f := range was {
 				from, _ := f.(string)
+				former[from] = name
 				if !takeElement(out, section, from, name, element) {
 					continue
 				}
@@ -79,12 +83,64 @@ func renamedType(path []string, old, cur *omap.Map) (*omap.Map, []Change) {
 			}
 			if section == "attributes" {
 				members := renameMembers(at, prior, element)
+				renameDefault(prior, element)
 				renamePrefix(out, name, was, members)
 				changes = append(changes, members...)
 			}
 		}
 	}
-	return out, changes
+	return out, append(changes, renamePaths(path, out, former)...)
+}
+
+// renamePaths renames the placeholders of a type's path templates, former name
+// to current one.
+func renamePaths(path []string, out *omap.Map, former map[string]string) []Change {
+	templates, _ := out.Value("paths").([]any)
+	var changes []Change
+	renamed := make([]any, len(templates))
+	for i, was := range templates {
+		renamed[i] = was
+		from, _ := was.(string)
+		to := schema.RenamePlaceholders(from, func(name string) (string, bool) { to, has := former[name]; return to, has })
+		if to != from {
+			renamed[i] = to
+			changes = append(changes, Change{OpRenamed, append(slices.Clone(path), "paths"), from, to})
+		}
+	}
+	if len(changes) > 0 {
+		out.Set("paths", renamed)
+		out.Set("path", renamed[0])
+	}
+	return changes
+}
+
+// renameDefault brings prior's default to the current values of element's enum,
+// or of its items'.
+func renameDefault(prior, element *omap.Map) {
+	renames := asMap(element.Value("renamed_values"))
+	if items, isList := element.Value("items").(*omap.Map); isList && renames.Len() == 0 {
+		renames = asMap(items.Value("renamed_values"))
+	}
+	current := func(v any) any {
+		if s, isStr := v.(string); isStr && renames.Value(s) != nil {
+			return renames.Value(s)
+		}
+		return v
+	}
+	v, has := prior.Get("default")
+	if !has {
+		return
+	}
+	if list, isList := v.([]any); isList {
+		out := make([]any, len(list))
+		for i, item := range list {
+			out[i] = current(item)
+		}
+		v = out
+	} else {
+		v = current(v)
+	}
+	prior.Set("default", v)
 }
 
 // renamePrefix carries a rename of the field name into a by-value `id_prefix`

@@ -34,8 +34,9 @@ type Carried struct {
 // settled before this (settleLocations), so shipped already carries it. Only
 // types the shipped ontology declares are carried: ontology.yaml itself is
 // replaced.
+// names is the shipped schema, whose declared renames the kept keys follow.
 // allow, when set, limits what is carried to the keys it accepts.
-func carryEdits(target, path, top string, shipped *omap.Map, declared map[string]bool, sameVersion bool, allow func(Carried) bool) (*omap.Map, []Carried, error) {
+func carryEdits(target, path, top string, shipped *omap.Map, names *schema.ResolvedSchema, declared map[string]bool, sameVersion bool, allow func(Carried) bool) (*omap.Map, []Carried, error) {
 	raw, err := fsio.ReadFile(osPath(target), osPath(path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return shipped, nil, nil
@@ -70,6 +71,7 @@ func carryEdits(target, path, top string, shipped *omap.Map, declared map[string
 		if !isMap {
 			continue
 		}
+		ct = withCurrentNames(ct, names, t)
 		iv, _ := merged.Get(t)
 		it, _ := iv.(*omap.Map)
 		out := omap.New()
@@ -109,6 +111,86 @@ func carryEdits(target, path, top string, shipped *omap.Map, declared map[string
 	return result, carried, nil
 }
 
+// withCurrentNames is entry, one type's policy or storage keys as the workspace
+// wrote them, under the names the shipped schema declares now: the placeholders
+// of its path, what decides its id prefix and its locked relations. An upgrade
+// has no hand to edit them. names is nil when the shipped schema does not
+// resolve.
+func withCurrentNames(entry *omap.Map, names *schema.ResolvedSchema, typeName string) *omap.Map {
+	if names == nil {
+		return entry
+	}
+	t, _ := names.Types.Get(typeName)
+	current := func(name any) any {
+		if s, isStr := name.(string); isStr {
+			if to, former := t.RenamedTo(s); former {
+				return to
+			}
+		}
+		return name
+	}
+	each := func(v any, rename func(any) any) any {
+		list, isList := v.([]any)
+		if !isList {
+			return rename(v)
+		}
+		out := make([]any, len(list))
+		for i, item := range list {
+			out[i] = rename(item)
+		}
+		return out
+	}
+	out := omap.New()
+	for _, k := range entry.Keys() {
+		v, _ := entry.Get(k)
+		switch k {
+		case "path":
+			v = each(v, func(raw any) any {
+				if s, isStr := raw.(string); isStr {
+					return t.CurrentPath(s)
+				}
+				return raw
+			})
+		case "locked_relations":
+			v = each(v, current)
+		case "id_prefix":
+			if spec, byValue := v.(*omap.Map); byValue {
+				by := current(spec.Value("by"))
+				prefix := omap.New()
+				prefix.Set("by", by)
+				prefix.Set("map", currentMembers(spec.Value("map"), t, by))
+				v = prefix
+			}
+		}
+		out.Set(k, v)
+	}
+	return out
+}
+
+// currentMembers is the prefix of each enum value of the field by, under the
+// value's current name. Two values that became one and disagree on the prefix
+// stay as written, so the resolver says why the key cannot be kept.
+func currentMembers(members any, t *schema.ResolvedType, by any) any {
+	m, isMap := members.(*omap.Map)
+	name, _ := by.(string)
+	a, declared := t.Attributes.Get(name)
+	if !isMap || !declared || a.EnumHolder() == nil {
+		return members
+	}
+	out := omap.New()
+	for _, value := range m.Keys() {
+		to, former := a.EnumHolder().CurrentValue(value)
+		if !former {
+			to = value
+		}
+		if prior, taken := out.Get(to); taken && prior != m.Value(value) {
+			return members
+		}
+		out.Set(to, m.Value(value))
+	}
+	return out
+}
+
 // mapIn is doc[key] when both are mappings.
 func mapIn(doc any, key string) (*omap.Map, bool) {
 	m, ok := doc.(*omap.Map)
@@ -135,7 +217,11 @@ type Dropped struct {
 // in order, while the schema still resolves, and the rest are dropped with
 // the resolver's reason. Nothing is written here.
 func settleCarried(target, khubDir string, merged *flattened, declared map[string]bool, sameVersion bool) (map[string]*omap.Map, []Carried, []Dropped, error) {
-	storage, located, unplaced, err := settleLocations(target, khubDir, merged, declared)
+	names, err := resolveDocs(merged.Ontology, map[string]*omap.Map{"policy.yaml": merged.Policy, "storage.yaml": merged.Storage})
+	if err != nil {
+		names = nil // loading the result reports it
+	}
+	storage, located, unplaced, err := settleLocations(target, khubDir, merged, names, declared)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -147,7 +233,7 @@ func settleCarried(target, khubDir string, merged *flattened, declared map[strin
 			doc  *omap.Map
 		}{{"policy.yaml", merged.Policy}, {"storage.yaml", storage}} {
 			top := strings.TrimSuffix(layer.file, ".yaml")
-			doc, keys, err := carryEdits(target, pyJoin(khubDir, layer.file), top, layer.doc, declared, sameVersion, allow)
+			doc, keys, err := carryEdits(target, pyJoin(khubDir, layer.file), top, layer.doc, names, declared, sameVersion, allow)
 			if err != nil {
 				return nil, nil, err
 			}

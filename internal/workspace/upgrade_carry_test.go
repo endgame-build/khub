@@ -35,7 +35,7 @@ func TestCarryEditsRule(t *testing.T) {
 		return out
 	}
 
-	doc, carried, err := carryEdits(dir, path, "storage", shipped, declared, false, nil)
+	doc, carried, err := carryEdits(dir, path, "storage", shipped, nil, declared, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestCarryEditsRule(t *testing.T) {
 		t.Errorf("across versions id_date = %v, want the shipped false", v)
 	}
 
-	_, carried, err = carryEdits(dir, path, "storage", shipped, declared, true, nil)
+	_, carried, err = carryEdits(dir, path, "storage", shipped, nil, declared, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
