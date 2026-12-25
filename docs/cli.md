@@ -301,7 +301,7 @@ The schema declares a rename with `renamed_from` and `renamed_values` ([Renaming
 What it changes:
 
 - **Entities**, in every layout and format. A renamed key takes its new name in place, and each former value of an enum becomes the current one. Every other byte of the file stays.
-- **Saved queries** that state their `type`, the filter values included. One that states no `type` is listed and stays as written, because the name may mean another type's field. So does one whose new name is a query option such as `tag`.
+- **Saved queries** that state their `type`, the filter values included. One that states no `type` is listed and stays as written, because the name may mean another type's field. So does one whose new name is a query option such as `tag`, and one that uses `count` or `via` on a relation that became a field.
 - **The lens conditions (`when`) of body templates.**
 
 `index.md` names relations and stays as it is, because a hand edit in it would be lost. A `note:` says when it lags, and `khub reindex` regenerates it.

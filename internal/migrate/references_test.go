@@ -82,6 +82,32 @@ func TestAQueryKeepsANameThatWouldBecomeAnOption(t *testing.T) {
 	}
 }
 
+// `count` and `via` take relations alone, so a query that uses a relation which
+// became a field is listed and stays as written.
+func TestAQueryOverARelationThatBecameAField(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".khub/config.yaml", "preset: p\nversion: \"0.1.0\"\n")
+	write(t, root, ".khub/ontology.yaml", "version: \"0.1.0\"\nontology:\n  entities:\n    system: {}\n    note:\n"+
+		"      attributes:\n        host: { type: text, renamed_from: [cites] }\n")
+	write(t, root, ".khub/storage.yaml", "storage:\n  system: { layout: file, path: systems }\n  note: { layout: file, path: notes }\n")
+	const count, via = "count: { type: note, count: [\"cites>0\"] }\n", "via: { type: note, under: system/core, via: cites }\n"
+	write(t, root, ".khub/queries.yaml", count+"has: { type: note, has: cites }\n"+via)
+	resolved, err := introspect.LoadSchemaAnyVocabulary(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries, _, err := migrate.References(root, resolved, fsio.AtomicWriteIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 3 || queries[0].Rewritten || !queries[1].Rewritten || queries[2].Rewritten {
+		t.Errorf("%+v", queries)
+	}
+	if got, want := read(t, root, ".khub/queries.yaml"), count+"has: { type: note, has: host }\n"+via; got != want {
+		t.Errorf("\n got: %s\nwant: %s", got, want)
+	}
+}
+
 func TestLensConditionsFollowTheRenames(t *testing.T) {
 	root, resolved := renamedWS(t)
 	const rel = ".khub/templates/filed.yaml"

@@ -197,8 +197,17 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 					targets++
 				}
 			}
-			if targets > 0 {
+			switch {
+			case targets > 0:
 				edits.uncertain = edits.uncertain || targets > 1 || hasRelation(resolved, old)
+			case !hasRelation(resolved, old):
+				// The relation became a field, which `via` cannot walk.
+				for _, t := range all {
+					if to, former := t.RenamedTo(old); former {
+						change(Change{OpMapValue, key, old, to})
+						edits.uncertain = true
+					}
+				}
 			}
 		case key == "has" || key == "missing":
 			old, _ := v.(string)
@@ -215,6 +224,7 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 				for _, t := range types {
 					if to, former := t.RenamedTo(expr[:cut]); former {
 						change(Change{OpMapValue, key, expr, to + expr[cut:]})
+						edits.uncertain = edits.uncertain || !t.Relations.Has(to)
 						edits.value(append(slices.Clone(at), strconv.Itoa(i)), expr, to+expr[cut:])
 					}
 				}
