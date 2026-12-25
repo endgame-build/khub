@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -69,13 +72,20 @@ func (l Loss) String() string {
 	return fmt.Sprintf("%s %s (%s)", l.Kind, l.ID(), held)
 }
 
-// UnreadablePaths counts paths and names ten of them at most.
+// UnreadablePaths counts paths and names ten of them at most. One that holds a
+// control character is quoted, because a terminal would act on it.
 func UnreadablePaths(paths []string) string {
 	n, noun := len(paths), "paths"
 	if n == 1 {
 		noun = "path"
 	}
-	out := fmt.Sprintf("%d %s khub cannot read: %s", n, noun, strings.Join(paths[:min(n, 10)], ", "))
+	named := slices.Clone(paths[:min(n, 10)])
+	for i, p := range named {
+		if strings.ContainsFunc(p, unicode.IsControl) {
+			named[i] = strconv.Quote(p)
+		}
+	}
+	out := fmt.Sprintf("%d %s khub cannot read: %s", n, noun, strings.Join(named, ", "))
 	if n > 10 {
 		out += fmt.Sprintf(" and %d more", n-10)
 	}

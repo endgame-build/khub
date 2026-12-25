@@ -176,6 +176,28 @@ func TestUpgradeCountsTheKeysAnObjectStopsTaking(t *testing.T) {
 	}
 }
 
+// Two paths can read as one dotted name. An entity that holds both counts once.
+func TestUpgradeCountsAnEntityOncePerName(t *testing.T) {
+	const at = "note: {layout: file, path: notes}"
+	root := presetWorkspace(t, "note: {attributes: {addr: {type: object}}}", at,
+		"note: {attributes: {addr: {type: object, fields: {a: {type: object, fields: {c: {type: text}}}}}}}", at)
+	writeFile(t, filepath.Join(root, "notes", "a.md"), "---\ntype: note\naddr: {a.b: one, a: {b: two}}\n---\n")
+	want := []errs.Loss{{Kind: "field", Type: "note", Name: "addr.a.b", Entities: 1}}
+	if got := refusedLoss(t, root, UpgradeOptions{}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("losses = %+v", got)
+	}
+}
+
+// storage.yaml is optional, also where a type declares its own `status`.
+func TestUpgradeKeepsASchemaWithOwnStatusAndNoStorage(t *testing.T) {
+	root := presetWorkspace(t, "note: {}", "", "note: {}", "")
+	writeFile(t, filepath.Join(root, ".khub", "ontology.yaml"), "ontology: {entities: {note: {attributes: {status: {enum: [todo, doing]}}}}}\n")
+	if err := os.Remove(filepath.Join(root, ".khub", "storage.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	mustUpgrade(t, root, UpgradeOptions{NoSchema: true})
+}
+
 // The entity migration moves a type's own `status` values to a field whose enum
 // holds them, or onto the lifecycle. A value with no such place is a loss.
 func TestUpgradeCountsStatusValuesWithNoPlace(t *testing.T) {

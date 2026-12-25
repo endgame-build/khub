@@ -259,8 +259,13 @@ func Losses(candidate, root string, old, next *schema.ResolvedSchema) ([]errs.Lo
 func beyondLosses(idx *index.Index, e Element) []errs.Loss {
 	var out []errs.Loss
 	for _, n := range Holders(idx, e) {
+		counted := map[string]bool{}
 		for _, p := range beyond(idx.Meta[n], e) {
 			name := strings.Join(p, ".")
+			if counted[name] {
+				continue // a key that holds a dot reads as a longer path
+			}
+			counted[name] = true
 			i := slices.IndexFunc(out, func(l errs.Loss) bool { return l.Name == name })
 			if i < 0 {
 				i, out = len(out), append(out, errs.Loss{Kind: e.Kind, Type: e.Type, Name: name})

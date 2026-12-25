@@ -40,7 +40,7 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 		// Without its storage every type would be read in its default place. That
 		// is where the entities are only when the new schema places none either.
 		raw, err := fsio.ReadFile(candidate, filepath.Join(candidate, ".khub", presets.StorageFile))
-		if err != nil {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		own, cause, err := declaredSchema(root, declaresStorage(presets.StorageFile, string(raw)), oldErr)
