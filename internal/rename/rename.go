@@ -104,7 +104,7 @@ func plan(root string, opt Options) (p *Plan, err error) {
 	if p.Queries, p.Templates, err = migrate.References(candidate, resolved, workspace.WriteCandidate); err != nil {
 		return nil, err
 	}
-	moved, err := migrate.Renames(candidate, resolved, workspace.WriteCandidate)
+	moved, err := migrate.Renames(candidate, opt.Old, resolved, workspace.WriteCandidate)
 	if err != nil {
 		return nil, err
 	}

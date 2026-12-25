@@ -70,7 +70,12 @@ func renamedWS(t testing.TB) (string, *schema.ResolvedSchema) {
 
 func renames(t *testing.T, root string, resolved *schema.ResolvedSchema) *migrate.Result {
 	t.Helper()
-	res, err := migrate.Renames(root, resolved, fsio.AtomicWriteIn)
+	return renamesFrom(t, root, nil, resolved)
+}
+
+func renamesFrom(t *testing.T, root string, was, resolved *schema.ResolvedSchema) *migrate.Result {
+	t.Helper()
+	res, err := migrate.Renames(root, was, resolved, fsio.AtomicWriteIn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +175,32 @@ func TestValueWithNoMappingStops(t *testing.T) {
 	}
 	if res := renames(t, root, resolved); !reflect.DeepEqual(res.Conflicts, want) || len(res.Migrated) > 0 {
 		t.Fatalf("got %+v", res)
+	}
+}
+
+// With the schema before the change to compare with, only a value it allowed
+// stops the run. Any other was invalid already, so it stays as written.
+func TestOnlyAValueTheOldEnumAllowedStops(t *testing.T) {
+	root, resolved := renamedWS(t)
+	was := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType]()}
+	filed, _ := resolved.Types.Get("filed")
+	old := *filed
+	old.Attributes = schema.NewOrdered[*schema.ResolvedAttribute]()
+	old.Attributes.Set("kind", &schema.ResolvedAttribute{Name: "kind", Enum: []string{"service", "lib", "gadget"}})
+	old.Attributes.Set("langs", &schema.ResolvedAttribute{Name: "langs", Items: &schema.ResolvedAttribute{Enum: []string{"golang", "rust", "cobol"}}})
+	was.Types.Set("filed", &old)
+
+	const typos = "---\ntype: filed\nowner: ana\nkind: gagdet\nlangs: [golang, colbol]\n---\n"
+	write(t, root, "filed/typo.md", typos)
+	res := renamesFrom(t, root, was, resolved)
+	want := "---\ntype: filed\nteam: ana\nkind: gagdet\nuses:\n- go\n- colbol\n---\n"
+	if got := read(t, root, "filed/typo.md"); got != want || len(res.Conflicts) > 0 {
+		t.Fatalf("got %q, %+v", got, res.Conflicts)
+	}
+	write(t, root, "filed/a.md", "---\ntype: filed\nkind: gadget\nlangs: [cobol]\n---\n")
+	res = renamesFrom(t, root, was, resolved)
+	if len(res.Conflicts) != 2 || res.Conflicts[0].Code != "value_unmapped" || res.Conflicts[0].Field != "kind" || res.Conflicts[1].Field != "uses" {
+		t.Fatalf("got %+v", res.Conflicts)
 	}
 }
 

@@ -137,31 +137,43 @@ func SplitSources(value any) (bare []any, kept []int) {
 // tens of seconds and bought nothing.
 type Writer func(root, path string, data []byte) error
 
-// planner plans one entity's rewrite. rel is its file, scan the entity as the
-// index read it, and prefix addresses meta inside its file (a row's slug).
-type planner func(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, prefix []string) *plan
+// planner plans the rewrites of a run. was is the schema the entities were
+// written under, nil when it is not known. With only set the declared renames
+// are all it applies.
+type planner struct {
+	was  *schema.ResolvedSchema
+	only bool
+}
 
-// runner is one pass over the entities idx holds. With only set it opens just
-// the files whose scanned entity the plan has something to do for, and lists no
-// rereads.
+// plan is one entity's rewrite. rel is its file, scan the entity as the index
+// read it, and prefix addresses meta inside its file (a row's slug).
+func (pl planner) plan(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, prefix []string) *plan {
+	if pl.only {
+		return pl.renames(rtype, rel, meta, scan, prefix)
+	}
+	return pl.entity(rtype, rel, meta, scan, prefix)
+}
+
+// runner is one pass over the entities idx holds. One that only renames opens
+// just the files whose scanned entity needs it, and lists no rereads.
 type runner struct {
+	planner
 	root  string
 	idx   *index.Index
-	plan  planner
-	only  bool
 	write Writer
 	res   *Result
 }
 
 // Run migrates every entity the index of root sees and writes each changed
 // file in place through write. A file it cannot read is a conflict, not a
-// failure.
-func Run(root string, write Writer) (*Result, error) {
+// failure. was is the schema the entities were written under, nil when it is
+// not known.
+func Run(root string, was *schema.ResolvedSchema, write Writer) (*Result, error) {
 	resolved, err := introspect.LoadSchema(root)
 	if err != nil {
 		return nil, err
 	}
-	r, err := newRunner(root, resolved, planEntity, write)
+	r, err := newRunner(root, resolved, planner{was: was}, write)
 	if err != nil {
 		return nil, err
 	}
@@ -172,13 +184,13 @@ func Run(root string, write Writer) (*Result, error) {
 	return r.res, nil
 }
 
-func newRunner(root string, resolved *schema.ResolvedSchema, plan planner, write Writer) (*runner, error) {
+func newRunner(root string, resolved *schema.ResolvedSchema, pl planner, write Writer) (*runner, error) {
 	idx, err := index.Build(root, resolved)
 	if err != nil {
 		return nil, err
 	}
 	res := &Result{Migrated: []Entity{}, Conflicts: []Conflict{}, Reread: []Entity{}}
-	return &runner{root: root, idx: idx, plan: plan, write: write, res: res}, nil
+	return &runner{planner: pl, root: root, idx: idx, write: write, res: res}, nil
 }
 
 func (r *runner) run() error {
@@ -198,7 +210,7 @@ func (r *runner) run() error {
 			if r.only && r.plan(rtype, rel, r.idx.Meta[node], r.idx.Meta[node], nil).idle() {
 				continue
 			}
-			if err := r.doc(rel, rtype, node); err != nil {
+			if err := r.file(rel, rtype, node); err != nil {
 				return err
 			}
 		}
@@ -233,7 +245,7 @@ func unwritable(id, rel string, err error) Conflict {
 	return Conflict{ID: id, Path: rel, Reason: "unwritable: " + err.Error()}
 }
 
-// rewrite is what rewriteDoc makes of one document. Text is set only when
+// rewrite is what planner.doc makes of one document. Text is set only when
 // Changes is. A conflict (Field and Reason set) leaves the document as written.
 type rewrite struct {
 	Text      string
@@ -242,17 +254,17 @@ type rewrite struct {
 	Conflicts []Conflict
 }
 
-// rewriteDoc migrates one md, json or yaml entity document in memory. text is
+// doc migrates one md, json or yaml entity document in memory. text is
 // in format with its newlines normalized, as canon.ReadTextIn returns it, and
 // scan is the entity as the index read it. It touches no disk. A runner calls
 // it per file and writes what comes back.
-func rewriteDoc(plan planner, rtype *schema.ResolvedType, rel, text, format string, scan *omap.Map) (rewrite, error) {
+func (pl planner) doc(rtype *schema.ResolvedType, rel, text, format string, scan *omap.Map) (rewrite, error) {
 	meta, body, err := canon.ReadDoc(text, format)
 	if err != nil {
 		// The scan's lenient read took it; the edit-altitude read refuses it.
-		return rewrite{Conflicts: []Conflict{blocked(unreadable("", "", err), rtype, rel, scan)}}, nil
+		return rewrite{Conflicts: []Conflict{pl.blocked(unreadable("", "", err), rtype, rel, scan)}}, nil
 	}
-	p := plan(rtype, rel, meta, scan, nil)
+	p := pl.plan(rtype, rel, meta, scan, nil)
 	if len(p.conflicts) > 0 {
 		return rewrite{Conflicts: p.conflicts}, nil
 	}
@@ -265,7 +277,7 @@ func rewriteDoc(plan planner, rtype *schema.ResolvedType, rel, text, format stri
 		out, err = canon.Render(p.meta, body, format)
 	}
 	if errs.IsMultipleDocuments(err) {
-		return rewrite{Conflicts: []Conflict{blocked(unwritable("", "", err), rtype, rel, scan)}}, nil
+		return rewrite{Conflicts: []Conflict{pl.blocked(unwritable("", "", err), rtype, rel, scan)}}, nil
 	}
 	if err != nil {
 		return rewrite{}, err
@@ -309,15 +321,15 @@ func rereadChange(r canon.Reread, path []string) Change {
 	return Change{op, canon.FieldPath(path), r.From, r.To}
 }
 
-func (r *runner) doc(rel string, rtype *schema.ResolvedType, node index.Node) error {
+func (r *runner) file(rel string, rtype *schema.ResolvedType, node index.Node) error {
 	root, res, scan := r.root, r.res, r.idx.Meta[node]
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	text, err := canon.ReadTextIn(root, path)
 	if err != nil {
-		res.Conflicts = append(res.Conflicts, blocked(unreadable(node.ID(), rel, err), rtype, rel, scan))
+		res.Conflicts = append(res.Conflicts, r.blocked(unreadable(node.ID(), rel, err), rtype, rel, scan))
 		return nil
 	}
-	rw, err := rewriteDoc(r.plan, rtype, rel, text, canon.FmtOf(path), scan)
+	rw, err := r.doc(rtype, rel, text, canon.FmtOf(path), scan)
 	if err != nil {
 		return err
 	}
@@ -356,7 +368,7 @@ func (r *runner) collection(rel string, rtype *schema.ResolvedType) error {
 	c := unreadable("", rel, err)
 	for _, n := range r.idx.Order {
 		if n.Type == rtype.Name && c.Code == "" {
-			c = blocked(c, rtype, rel, r.idx.Meta[n])
+			c = r.blocked(c, rtype, rel, r.idx.Meta[n])
 		}
 	}
 	r.res.Conflicts = append(r.res.Conflicts, c)
@@ -425,7 +437,7 @@ func (r *runner) rows(rel, path, text string, rows *omap.Map, rtype *schema.Reso
 	if errs.IsMultipleDocuments(err) {
 		for _, e := range migrated {
 			_, slug, _ := strings.Cut(e.ID, "/")
-			res.Conflicts = append(res.Conflicts, blocked(unwritable(e.ID, rel, err), rtype, rel, idx.Meta[index.Node{Type: rtype.Name, Slug: slug}]))
+			res.Conflicts = append(res.Conflicts, r.blocked(unwritable(e.ID, rel, err), rtype, rel, idx.Meta[index.Node{Type: rtype.Name, Slug: slug}]))
 		}
 		return nil
 	}
@@ -469,13 +481,13 @@ func (p *plan) refuse(field, reason string) {
 	p.conflicts = append(p.conflicts, Conflict{Field: field, Reason: reason})
 }
 
-// planEntity runs the ops in order over a copy of meta: the declared renames
+// entity runs the ops in order over a copy of meta: the declared renames
 // first, then status, so a status that moves to another field frees `status`
 // for the draft flag. scan holds the retired `draft` flag at the altitude it
 // was read at. The first op with a conflict ends the plan, and it stops the run
 // when a rename is due, because the entity would keep its former names.
-func planEntity(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, prefix []string) *plan {
-	p := planRenames(rtype, rel, meta, scan, prefix)
+func (pl planner) entity(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, prefix []string) *plan {
+	p := pl.renames(rtype, rel, meta, scan, prefix)
 	due := !p.idle()
 	draftRaw, _ := scan.Get("draft")
 	draft := draftApplies(rtype, p.meta) && values.AsBool(draftRaw)

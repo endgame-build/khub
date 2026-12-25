@@ -99,6 +99,13 @@ func TestUpgradeStopsOnARenameItCannotSettle(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, src := renameWorkspace(t)
+			ontology := filepath.Join(root, ".khub", "ontology.yaml")
+			own := readFile(t, ontology)
+			allowing := strings.Replace(own, "'quiet', 'loud'", "'quiet', 'loud', 'shrill'", 1)
+			if allowing == own {
+				t.Fatalf("no enum to widen in\n%s", own)
+			}
+			writeFile(t, ontology, allowing)
 			writeFile(t, filepath.Join(root, "notes", "z.md"), tt.file)
 			releaseRenames(t, src)
 			before := upgradeTree(t, root)
@@ -170,6 +177,17 @@ func TestUpgradeKeepsTheLockOfARelationRenamedToAField(t *testing.T) {
 		t.Error("a refused upgrade wrote")
 	}
 	mustUpgrade(t, root, UpgradeOptions{Unlock: []string{"note.cites"}})
+}
+
+// A value no schema allowed is not the upgrade's doing, so it stays as it is.
+func TestUpgradeLeavesAValueThatWasInvalidBefore(t *testing.T) {
+	root, src := renameWorkspace(t)
+	writeFile(t, filepath.Join(root, "notes", "z.md"), "---\ntype: note\nlabel: red\ntone: quite\n---\n")
+	releaseRenames(t, src)
+	mustUpgrade(t, root, UpgradeOptions{})
+	if got := readFile(t, filepath.Join(root, "notes", "z.md")); got != "---\ntype: note\nmark: red\ntone: quite\n---\n" {
+		t.Errorf("got %q", got)
+	}
 }
 
 // A conflict of a retired flag stops nothing when the entity needs no rename.

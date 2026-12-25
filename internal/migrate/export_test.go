@@ -8,7 +8,7 @@ import (
 // Doc and Rewrite expose the per-document rewrite to the fuzz target in
 // package migrate_test.
 func Doc(rtype *schema.ResolvedType, text, format string, scan *omap.Map) (Rewrite, error) {
-	return rewriteDoc(planEntity, rtype, "", text, format, scan)
+	return planner{}.doc(rtype, "", text, format, scan)
 }
 
 type Rewrite = rewrite

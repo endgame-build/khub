@@ -200,7 +200,7 @@ func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect
 	if r.is, err = readable(root, cur); err != nil {
 		return nil, err
 	}
-	migrate.ApplyRenames(r.is, cur)
+	migrate.ApplyRenames(r.is, old, cur)
 	// The old rules are read at the current places, so a type that moved with
 	// its files is judged on its content alone.
 	placed := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType](), Ignore: cur.Ignore}
@@ -218,7 +218,7 @@ func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect
 	if r.was, err = evolve.Scan(root, placed, cur); err != nil {
 		return nil, err
 	}
-	migrate.ApplyRenames(r.was, cur)
+	migrate.ApplyRenames(r.was, old, cur)
 	for _, name := range old.Types.Keys() {
 		if !cur.Types.Has(name) {
 			r.unread[name] = evolve.Unread(r.was, name, r.is.Malformed)

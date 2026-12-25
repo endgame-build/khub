@@ -94,7 +94,7 @@ func read(t testing.TB, root, rel string) string {
 
 func run(t *testing.T, root string) *migrate.Result {
 	t.Helper()
-	res, err := migrate.Run(root, fsio.AtomicWriteIn)
+	res, err := migrate.Run(root, nil, fsio.AtomicWriteIn)
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

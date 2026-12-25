@@ -24,26 +24,27 @@ const (
 )
 
 // Renames moves the entities under root to the current names of resolved, and
-// makes no other change. It opens only the files that need one.
-func Renames(root string, resolved *schema.ResolvedSchema, write Writer) (*Result, error) {
-	r, err := newRunner(root, resolved, planRenames, write)
+// makes no other change. It opens only the files that need one. was is the
+// schema the entities were written under, nil when it is not known.
+func Renames(root string, was, resolved *schema.ResolvedSchema, write Writer) (*Result, error) {
+	r, err := newRunner(root, resolved, planner{was: was, only: true}, write)
 	if err != nil {
 		return nil, err
 	}
-	r.only = true
 	return r.res, r.run()
 }
 
 // ApplyRenames brings the frontmatter idx has read to the current names of
 // resolved, as Renames writes it, and changes no file. An entity with a conflict
 // keeps what it holds.
-func ApplyRenames(idx *index.Index, resolved *schema.ResolvedSchema) {
+func ApplyRenames(idx *index.Index, was, resolved *schema.ResolvedSchema) {
+	pl := planner{was: was, only: true}
 	for _, n := range idx.Order {
 		rtype, kept := resolved.Types.Get(n.Type)
 		if !kept {
 			continue
 		}
-		if p := planRenames(rtype, idx.Paths[n], idx.Meta[n], idx.Meta[n], nil); len(p.changes) > 0 && len(p.conflicts) == 0 {
+		if p := pl.renames(rtype, idx.Paths[n], idx.Meta[n], idx.Meta[n], nil); len(p.changes) > 0 && len(p.conflicts) == 0 {
 			idx.Meta[n] = p.meta
 		}
 	}
@@ -56,16 +57,16 @@ func Blocking(conflicts []Conflict) []Conflict {
 
 // blocked gives c the code that stops the run when the entity it leaves as
 // written still holds a former name or value.
-func blocked(c Conflict, rtype *schema.ResolvedType, rel string, scan *omap.Map) Conflict {
-	if !planRenames(rtype, rel, scan, scan, nil).idle() {
+func (pl planner) blocked(c Conflict, rtype *schema.ResolvedType, rel string, scan *omap.Map) Conflict {
+	if !pl.renames(rtype, rel, scan, scan, nil).idle() {
 		c.Code = CodeRenameConflict
 	}
 	return c
 }
 
-// planRenames is the plan that applies rtype's declared renames. A stray is no
+// renames is the plan that applies rtype's declared renames. A stray is no
 // entity of the type, so it stays as written.
-func planRenames(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, prefix []string) *plan {
+func (pl planner) renames(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, prefix []string) *plan {
 	p := &plan{meta: renamed(meta, "", "")}
 	if scan.Value("type") != rtype.Name {
 		return p
@@ -74,7 +75,7 @@ func planRenames(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, p
 		a, _ := rtype.Attributes.Get(name)
 		if len(a.RenamedFrom) > 0 || len(a.ValueRenames()) > 0 {
 			p.takeFormer(prefix, rtype, name, a.RenamedFrom, a)
-			p.mapValues(rtype, rel, a)
+			p.mapValues(rtype, rel, a, pl.allowed(rtype.Name, a))
 		}
 	}
 	for _, name := range rtype.Relations.Keys() {
@@ -115,10 +116,28 @@ func (p *plan) stop(code, field, reason string) {
 	p.conflicts = append(p.conflicts, Conflict{Code: code, Field: field, Reason: reason})
 }
 
-// mapValues replaces each former value of a's enum. A value the enum does not
-// hold and no rename maps is a conflict, and so is a value that places the
-// entity's file.
-func (p *plan) mapValues(rtype *schema.ResolvedType, rel string, a *schema.ResolvedAttribute) {
+// allowed reports which values a, a field of the type name, could hold under
+// the old schema. Every value counts when there is no old schema to ask.
+func (pl planner) allowed(typeName string, a *schema.ResolvedAttribute) func(value string) bool {
+	if pl.was == nil {
+		return func(string) bool { return true }
+	}
+	var enum []string
+	if old, had := pl.was.Types.Get(typeName); had {
+		for _, name := range append([]string{a.Name}, a.RenamedFrom...) {
+			if oa, isAttr := old.Attributes.Get(name); isAttr && oa.EnumHolder() != nil {
+				enum = append(enum, oa.EnumHolder().Enum...)
+			}
+		}
+	}
+	return func(value string) bool { return slices.Contains(enum, value) }
+}
+
+// mapValues replaces each former value of a's enum. A value the old schema
+// allowed, the enum does not hold and no rename maps is a conflict, and so is a
+// value that places the entity's file. Any other value the enum does not hold
+// was invalid before the change, so it stays for validate to report.
+func (p *plan) mapValues(rtype *schema.ResolvedType, rel string, a *schema.ResolvedAttribute, allowed func(value string) bool) {
 	enum := a.EnumHolder()
 	v, _ := p.meta.Get(a.Name)
 	if enum == nil || !evolve.Holds(v, nil) {
@@ -134,8 +153,10 @@ func (p *plan) mapValues(rtype *schema.ResolvedType, rel string, a *schema.Resol
 		}
 		to, mapped := enum.CurrentValue(text)
 		if !mapped {
-			p.stop(CodeValueUnmapped, a.Name, fmt.Sprintf("'%s' is not a value of %s (%s), and no rename maps it",
-				text, a.Name, strings.Join(enum.Enum, ", ")))
+			if allowed(text) {
+				p.stop(CodeValueUnmapped, a.Name, fmt.Sprintf("'%s' is not a value of %s (%s), and no rename maps it",
+					text, a.Name, strings.Join(enum.Enum, ", ")))
+			}
 			return item, false
 		}
 		p.change(OpMapValue, a.Name, item, to)

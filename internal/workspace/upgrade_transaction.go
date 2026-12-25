@@ -131,7 +131,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	// Entity rewrites land in the candidate, so CandidateChanges stages them with
 	// the schema files: one journal, one rollback, one dry run. migrate takes
 	// no lock, and nothing may lock the candidate before the diff.
-	migrated, err := migrate.Run(candidate, WriteCandidate)
+	migrated, err := migrate.Run(candidate, old, WriteCandidate)
 	if err != nil {
 		return nil, err
 	}
