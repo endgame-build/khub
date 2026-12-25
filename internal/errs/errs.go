@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -830,14 +831,23 @@ func InboundEdgeRefusal(type_, slug string, count int) *Located {
 	}
 }
 
+// shellPlain matches an id that is one word to any shell, with no quoting.
+var shellPlain = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+
 // ConcurrentModification is `concurrent_modification`: a write guarded by the
-// revision its caller read met another one. expected holds the current one.
+// revision its caller read met another one. expected holds the current one. The
+// command it offers names the id only when every shell reads the id as itself: an
+// id is a file's name and can hold anything a shell would run.
 func ConcurrentModification(id, given, current string) *Located {
+	read := "khub get"
+	if shellPlain.MatchString(id) {
+		read += " " + id
+	}
 	return &Located{
 		Code: "concurrent_modification",
 		Message: fmt.Sprintf("'%s' is at revision '%s', not '%s': it changed after that reading, so nothing was written. "+
-			"Read it again with `khub get %s`, then retry with the revision that read returns",
-			id, current, given, id),
+			"Read it again with `%s`, then retry with the revision that read returns",
+			id, current, given, read),
 		Expected: []string{current},
 	}
 }
