@@ -184,7 +184,7 @@ func TestMigrationLine(t *testing.T) {
 		{Op: migrate.OpMoveEntries, Field: "sources", From: []any{"a"}, To: "references"},
 	}})
 	want := "migrated adr/x (decisions/x.md): status → decision, status true → draft, dropped draft, " +
-		"sources → references — rewritten whole, comments not kept"
+		"sources → references — comments not kept"
 	if got != want {
 		t.Fatalf("\n got: %q\nwant: %q", got, want)
 	}

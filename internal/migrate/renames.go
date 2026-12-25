@@ -7,6 +7,7 @@ package migrate
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/endgame-build/khub/internal/canon"
@@ -75,7 +76,7 @@ func (pl planner) renames(rtype *schema.ResolvedType, rel string, meta, scan *om
 		a, _ := rtype.Attributes.Get(name)
 		if len(a.RenamedFrom) > 0 || len(a.ValueRenames()) > 0 {
 			p.takeFormer(prefix, rtype, name, a.RenamedFrom, a)
-			p.mapValues(rtype, rel, a, pl.allowed(rtype.Name, a))
+			p.mapValues(prefix, rtype, rel, a, pl.allowed(rtype.Name, a))
 		}
 	}
 	for _, name := range rtype.Relations.Keys() {
@@ -99,9 +100,11 @@ func (p *plan) takeFormer(prefix []string, rtype *schema.ResolvedType, name stri
 		case !taken:
 			p.rename(prefix, old, name)
 		case !evolve.Holds(v, nil) || sameValue(a, v, cur):
+			p.lists = append(p.lists, listEdit{path: at(prefix, old)})
 			p.meta.Delete(old)
 			p.change(OpDeleteKey, old, v, nil)
 		case !evolve.Holds(cur, nil):
+			p.lists = append(p.lists, listEdit{path: at(prefix, old), into: name})
 			p.meta.Set(name, v)
 			p.meta.Delete(old)
 			p.change(OpRenameKey, old, old, name)
@@ -137,7 +140,7 @@ func (pl planner) allowed(typeName string, a *schema.ResolvedAttribute) func(val
 // allowed, the enum does not hold and no rename maps is a conflict, and so is a
 // value that places the entity's file. Any other value the enum does not hold
 // was invalid before the change, so it stays for validate to report.
-func (p *plan) mapValues(rtype *schema.ResolvedType, rel string, a *schema.ResolvedAttribute, allowed func(value string) bool) {
+func (p *plan) mapValues(prefix []string, rtype *schema.ResolvedType, rel string, a *schema.ResolvedAttribute, allowed func(value string) bool) {
 	enum := a.EnumHolder()
 	v, _ := p.meta.Get(a.Name)
 	if enum == nil || !evolve.Holds(v, nil) {
@@ -176,17 +179,104 @@ func (p *plan) mapValues(rtype *schema.ResolvedType, rel string, a *schema.Resol
 		p.meta.Set(a.Name, to)
 		return
 	}
+	edit := listEdit{path: p.written(prefix, a.Name)}
 	out, changed := make([]any, 0, len(list)), false
-	for _, item := range list {
+	for i, item := range list {
 		to, moved := single(item)
 		changed = changed || moved
 		if !moved || !slices.Contains(list, to) && !slices.Contains(out, to) {
 			out = append(out, to)
 		}
+		if moved {
+			edit.items = append(edit.items, canon.ItemEdit{Path: at(edit.path, strconv.Itoa(i)), Value: values.Str(to)})
+		}
 	}
-	if changed {
-		p.meta.Set(a.Name, out)
+	if !changed {
+		return
 	}
+	p.meta.Set(a.Name, out)
+	if len(out) < len(list) {
+		edit.items = nil
+	}
+	if edit.path != nil {
+		p.lists = append(p.lists, edit)
+	}
+}
+
+// listEdit is what a rewrite does to one value, addressed in the text as it
+// stands. With no items the value is written again whole, or its key goes, and
+// the comments inside it go too. into is the empty key its value moves under.
+type listEdit struct {
+	path  []string
+	into  string
+	items []canon.ItemEdit
+}
+
+// at is the path of key under prefix.
+func at(prefix []string, key string) []string { return append(slices.Clone(prefix), key) }
+
+// written is the path the value of name has in the text, nil when an earlier
+// edit already moves it there from another key.
+func (p *plan) written(prefix []string, name string) []string {
+	if slices.ContainsFunc(p.lists, func(l listEdit) bool { return l.into == name }) {
+		return nil
+	}
+	for _, r := range p.renames {
+		if r.To == name {
+			return r.Path
+		}
+	}
+	return at(prefix, name)
+}
+
+// editLists applies the list items the plans change to text, and reports for
+// each plan whether comments inside a list are lost, because the splice has to
+// write that list again.
+func editLists(text, format string, plans []*plan) (string, []bool) {
+	lost := make([]bool, len(plans))
+	if format != "md" && format != "yaml" {
+		return text, lost // json and jsonl carry no comments
+	}
+	var lists []listEdit
+	var owner []int
+	for i, p := range plans {
+		for _, l := range p.lists {
+			lists, owner = append(lists, l), append(owner, i)
+		}
+	}
+	// Half by half, so one item that cannot be edited costs its own list only.
+	whole := [][]string{}
+	from := []int{}
+	var apply func(lo, hi int)
+	apply = func(lo, hi int) {
+		var items []canon.ItemEdit
+		for _, l := range lists[lo:hi] {
+			items = append(items, l.items...)
+		}
+		if len(items) > 0 {
+			if out, err := canon.SetItems(text, format, items); err == nil {
+				text = out
+			} else if hi-lo > 1 {
+				apply(lo, (lo+hi)/2)
+				apply((lo+hi)/2, hi)
+				return
+			} else {
+				lists[lo].items = nil
+			}
+		}
+		for i := lo; i < hi; i++ {
+			if lists[i].items == nil {
+				whole, from = append(whole, lists[i].path), append(from, owner[i])
+			}
+		}
+	}
+	apply(0, len(lists))
+	if len(whole) > 0 {
+		for i, held := range canon.CommentsBelow(text, format, whole) {
+			lost[from[i]] = lost[from[i]] || held
+		}
+	}
+	return text, lost
 }
 
 // sameValue reports whether two values of one element say the same. A scalar

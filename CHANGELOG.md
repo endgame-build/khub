@@ -39,14 +39,15 @@ without the keys works with every version as before.
   show a rename as a rename. See [Renaming](docs/schema.md#renaming).
 - **`khub schema migrate` moves entities to the declared names.** It compares the
   schema with a commit (`--against`, `HEAD` by default), previews by default and
-  writes with `--execute`. An edit changes only the lines of the renamed keys, in
-  every layout and format. Saved queries that state the type, and the type's body
+  writes with `--execute`. In Markdown and YAML only the renamed keys and values
+  change, and the plan names an entity that loses comments. A JSON or JSONL file
+  is written whole, and a rewritten file gets LF line endings. Saved queries that state the type, and the type's body
   template, follow the new names. The preview lists each entity, the reviews that
   lapse and the undeclared keys entities hold. It refuses, with nothing written,
   when the schema lost an element with no rename declared (`undeclared_rename`,
   or `--accept-loss <name>`), an entity holds different values under the old and
-  the new name (`rename_conflict`), or it holds a value that the new enum does not
-  list and no `renamed_values` maps (`value_unmapped`). A second run changes
+  the new name (`rename_conflict`), or it holds a value the old enum allowed, the new one
+  does not list and no `renamed_values` maps (`value_unmapped`). A second run changes
   nothing. An interrupted run is rolled back, and one that was killed leaves a
   journal that `khub doctor` names. See
   [Renaming fields, relations and values](docs/cli.md#renaming-fields-relations-and-values).

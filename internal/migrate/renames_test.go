@@ -193,7 +193,7 @@ func TestOnlyAValueTheOldEnumAllowedStops(t *testing.T) {
 	const typos = "---\ntype: filed\nowner: ana\nkind: gagdet\nlangs: [golang, colbol]\n---\n"
 	write(t, root, "filed/typo.md", typos)
 	res := renamesFrom(t, root, was, resolved)
-	want := "---\ntype: filed\nteam: ana\nkind: gagdet\nuses:\n- go\n- colbol\n---\n"
+	want := "---\ntype: filed\nteam: ana\nkind: gagdet\nuses: [go, colbol]\n---\n"
 	if got := read(t, root, "filed/typo.md"); got != want || len(res.Conflicts) > 0 {
 		t.Fatalf("got %q, %+v", got, res.Conflicts)
 	}
@@ -245,6 +245,59 @@ func TestStraysAndSeveralDocuments(t *testing.T) {
 	}
 	if len(res.Conflicts)+len(res.Migrated) != 1 {
 		t.Fatalf("got %+v", res)
+	}
+}
+
+// A renamed value inside a list changes its own token, so the comments between
+// the items stay. A list that has to be written again says that it lost them.
+func TestCommentsInsideAList(t *testing.T) {
+	cases := []struct {
+		name, before, after string
+		lost                bool
+	}{
+		{"block", "langs:   # why\n# legal asked for it\n- rust # contract\n- golang   # deprecated\n# end\nother: 1\n",
+			"uses:   # why\n# legal asked for it\n- rust # contract\n- go   # deprecated\n# end\nother: 1\n", false},
+		{"indented and quoted", "uses:\n  - 'golang'  # old\n  # last\n  - rust\n", "uses:\n  - go  # old\n  # last\n  - rust\n", false},
+		{"flow", "langs: [golang, rust] # both\n", "uses: [go, rust] # both\n", false},
+		{"flow on several lines", "uses: [\n  golang, # old\n  rust\n]\n", "uses: [\n  go, # old\n  rust\n]\n", false},
+		{"a value twice", "uses:\n- golang # old\n- go # new\n- rust\n", "uses:\n- go\n- rust\n", true},
+		{"a value twice, no comment inside", "uses: # why\n- golang\n- go\n", "uses: # why\n- go\n", false},
+		{"a former name beside an empty one", "langs:\n- golang # old\nuses:\n", "uses:\n- go\n", true},
+		{"a former name beside an equal one", "langs:\n- go # old\nuses: [go]\n", "uses: [go]\n", true},
+		{"an item under an anchor", "uses:\n- &g golang # old\n- rust\nother: *g\n", "uses:\n- &g go # old\n- rust\nother: golang\n", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root, resolved := renamedWS(t)
+			for _, f := range []struct{ rel, head, tail string }{
+				{"filed/a.md", "---\ntype: filed\n", "---\nBody # not a comment\n"},
+				{"yamled/a.yaml", "type: yamled\n", ""},
+			} {
+				write(t, root, f.rel, f.head+c.before+f.tail)
+			}
+			indent := func(s string) string {
+				return strings.ReplaceAll("\n"+strings.TrimSuffix(s, "\n"), "\n", "\n  ")[1:] + "\n"
+			}
+			write(t, root, "rowed.yaml", "a:\n"+indent(c.before)+"b:\n  owner: bo\n")
+			res := renames(t, root, resolved)
+			if len(res.Migrated) != 4 || len(res.Conflicts) > 0 {
+				t.Fatalf("got %+v", res)
+			}
+			for rel, want := range map[string]string{
+				"filed/a.md":    "---\ntype: filed\n" + c.after + "---\nBody # not a comment\n",
+				"yamled/a.yaml": "type: yamled\n" + c.after,
+				"rowed.yaml":    "a:\n" + indent(c.after) + "b:\n  team: bo\n",
+			} {
+				if got := read(t, root, rel); got != want {
+					t.Errorf("%s\n got: %q\nwant: %q", rel, got, want)
+				}
+			}
+			for _, e := range res.Migrated {
+				if want := c.lost && e.ID != "rowed/b"; e.Reemitted != want {
+					t.Errorf("%s: reemitted %v, want %v", e.ID, e.Reemitted, want)
+				}
+			}
+		})
 	}
 }
 

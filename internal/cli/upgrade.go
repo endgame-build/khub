@@ -429,7 +429,7 @@ func conflictLine(c migrate.Conflict) string {
 func migrationLine(e migrate.Entity) string {
 	line := fmt.Sprintf("migrated %s (%s): %s", e.ID, e.Path, changeList(e.Changes))
 	if e.Reemitted {
-		line += " — rewritten whole, comments not kept"
+		line += " — comments not kept"
 	}
 	return line
 }

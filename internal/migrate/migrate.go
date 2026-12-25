@@ -52,9 +52,9 @@ type Change struct {
 	From, To any
 }
 
-// Entity is one migrated entity. Reemitted reports that its md or yaml file
-// could not be spliced in place and was written whole, which drops the file's
-// comments.
+// Entity is one migrated entity. Reemitted reports that comments were lost,
+// because its md or yaml file could not be spliced in place and was written
+// whole, or because a renamed list with comments between its items was.
 type Entity struct {
 	ID, Path  string
 	Changes   []Change
@@ -271,6 +271,7 @@ func (pl planner) doc(rtype *schema.ResolvedType, rel, text, format string, scan
 	if len(p.changes) == 0 {
 		return rewrite{}, nil
 	}
+	text, lost := editLists(text, format, []*plan{p})
 	out, err := canon.SpliceDoc(text, p.meta, body, format, p.renames...)
 	reemitted := errors.Is(err, canon.ErrNoSplice)
 	if reemitted {
@@ -283,7 +284,7 @@ func (pl planner) doc(rtype *schema.ResolvedType, rel, text, format string, scan
 		return rewrite{}, err
 	}
 	// json carries no comments, so its re-emit loses nothing.
-	return rewrite{Text: out, Changes: p.changes, Reemitted: reemitted && format != "json"}, nil
+	return rewrite{Text: out, Changes: p.changes, Reemitted: reemitted && format != "json" || lost[0]}, nil
 }
 
 // rereadChanges lists what khub 0.38.0 read differently in a document of one
@@ -403,6 +404,7 @@ func rereadRows(rel, text string, rtype *schema.ResolvedType, idx *index.Index, 
 func (r *runner) rows(rel, path, text string, rows *omap.Map, rtype *schema.ResolvedType) error {
 	idx, res := r.idx, r.res
 	var migrated []Entity
+	var plans []*plan
 	var renames []canon.Rename
 	for _, slug := range rows.Keys() {
 		node := index.Node{Type: rtype.Name, Slug: slug}
@@ -423,12 +425,14 @@ func (r *runner) rows(rel, path, text string, rows *omap.Map, rtype *schema.Reso
 			continue
 		}
 		rows.Set(slug, p.meta)
+		plans = append(plans, p)
 		renames = append(renames, p.renames...)
 		migrated = append(migrated, Entity{node.ID(), rel, p.changes, false})
 	}
 	if len(migrated) == 0 {
 		return nil
 	}
+	text, lost := editLists(text, rtype.Storage.Fmt, plans)
 	out, err := canon.SpliceCollection(text, rows, rtype.Storage.Fmt, renames...)
 	reemitted := errors.Is(err, canon.ErrNoSplice)
 	if reemitted {
@@ -449,17 +453,19 @@ func (r *runner) rows(rel, path, text string, rows *omap.Map, rtype *schema.Reso
 	}
 	for i := range migrated {
 		// json and jsonl carry no comments, so their re-emit loses nothing.
-		migrated[i].Reemitted = reemitted && rtype.Storage.Fmt == "yaml"
+		migrated[i].Reemitted = reemitted && rtype.Storage.Fmt == "yaml" || lost[i]
 	}
 	res.Migrated = append(res.Migrated, migrated...)
 	return nil
 }
 
-// plan is one entity's rewrite: the wanted mapping, the key renames that
-// produce it in place, and the changes to report. A conflict voids the rest.
+// plan is one entity's rewrite: the wanted mapping, the key renames and list
+// items that produce it in place, and the changes to report. A conflict voids
+// the rest.
 type plan struct {
 	meta      *omap.Map
 	renames   []canon.Rename
+	lists     []listEdit
 	changes   []Change
 	conflicts []Conflict
 }

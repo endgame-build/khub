@@ -39,6 +39,26 @@ func TestEditTokensKeepsEveryOtherByte(t *testing.T) {
 	}
 }
 
+// SetItems writes an item as the emitter would, and refuses one whose text
+// would read as another value where it stands.
+func TestSetItems(t *testing.T) {
+	for _, c := range []struct{ name, text, value, want string }{
+		{"plain", "a:\n- x # c\n", "y", "a:\n- y # c\n"},
+		{"needs quotes", "a:\n- x # c\n", "1", "a:\n- '1' # c\n"},
+		{"needs quotes in YAML 1.1", "a: [x, z]\n", "yes", "a: ['yes', z]\n"},
+		{"a comma in a flow list", "a: [x, z]\n", "y, w", ""},
+		{"an alias", "b: &b x\na: [*b]\n", "y", ""},
+		{"no such item", "a: []\n", "y", ""},
+		{"a text over two lines", "a:\n- x\n  y\n", "z", ""},
+		{"a later document", "a: [x]\n---\na: [x]\n", "y", "a: [y]\n---\na: [x]\n"},
+	} {
+		got, err := SetItems(c.text, "yaml", []ItemEdit{{Path: []string{"a", "0"}, Value: c.value}})
+		if refused := errors.Is(err, ErrNoSplice); got != c.want || refused != (c.want == "") {
+			t.Errorf("%s: err %v, got %q, want %q", c.name, err, got, c.want)
+		}
+	}
+}
+
 // khub reads a file's first YAML document only. A splice edits that one and
 // keeps the rest byte for byte; a change that would need the first re-emitted
 // refuses rather than drop the rest. A token edit leaves the rest alone too.

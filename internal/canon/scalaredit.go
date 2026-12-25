@@ -78,6 +78,100 @@ func EditTokens(text string, edits []TokenEdit) (string, error) {
 	return out, nil
 }
 
+// ItemEdit sets one item of a list to a string. Path addresses the item as
+// TokenEdit does.
+type ItemEdit struct {
+	Path  []string
+	Value string
+}
+
+// SetItems rewrites list items of an md or yaml document in place, each written
+// as the emitter writes it, and keeps every other byte. ErrNoSplice means an
+// item is no scalar on one line, or that its new text would read as another
+// value there; nothing is applied.
+func SetItems(text, format string, edits []ItemEdit) (string, error) {
+	if format == "md" {
+		yamlText, body, err := SplitFrontmatter(text)
+		if err != nil {
+			return "", ErrNoSplice
+		}
+		out, err := SetItems(yamlText, "yaml", edits)
+		if err != nil {
+			return "", err
+		}
+		return RenderMD(out, body), nil
+	}
+	toks, _, err := spliceable(text)
+	if err != nil {
+		return "", err
+	}
+	f, err := parseYAML(text)
+	if err != nil || len(f.Docs) == 0 {
+		return "", ErrNoSplice
+	}
+	at := tokenIndex(toks)
+	for _, e := range edits {
+		tk := locate(f.Docs[0].Body, e.Path, false)
+		if tk == nil || tk.Position == nil {
+			return "", ErrNoSplice
+		}
+		i, found := at[tk.Position.Offset]
+		rendered, inline := renderKey(e.Value)
+		if !found || !inline || !setCore(toks[i], rendered) {
+			return "", ErrNoSplice
+		}
+	}
+	out := reconcat(toks, text)
+	doc, nonMap, err := LoadDocMap(out)
+	if err != nil || nonMap != nil {
+		return "", ErrNoSplice
+	}
+	for _, e := range edits {
+		last := len(e.Path) - 1
+		parent, ok := mapAt(doc, e.Path[:last-1])
+		if !ok {
+			return "", ErrNoSplice
+		}
+		list, _ := parent.Value(e.Path[last-1]).([]any)
+		if i, err := strconv.Atoi(e.Path[last]); err != nil || i >= len(list) || list[i] != any(e.Value) {
+			return "", ErrNoSplice
+		}
+	}
+	return out, nil
+}
+
+// CommentsBelow reports, for each key path of an md or yaml document, whether
+// its value holds a comment below the key's own line. Rewriting the value
+// (replaceValues) or deleting the key drops those.
+func CommentsBelow(text, format string, paths [][]string) []bool {
+	found := make([]bool, len(paths))
+	if format == "md" {
+		yamlText, _, err := SplitFrontmatter(text)
+		if err != nil {
+			return found
+		}
+		text = yamlText
+	}
+	toks := lexYAML(text)
+	locs, err := keyLocs(text)
+	if err != nil {
+		return found
+	}
+	at, starts := tokenIndex(toks), tokenStarts(toks)
+	for n, path := range paths {
+		loc, ok := locs[pathKey(path)]
+		ki, lexed := at[loc.offset]
+		if !ok || !lexed {
+			continue
+		}
+		_, to, ok := pairLines(text, toks, starts, ki)
+		for i := ki + 1; ok && i < len(toks) && starts[i]+leadLen(toks[i].Origin) < to; i++ {
+			found[n] = found[n] || toks[i].Type == token.CommentType && toks[i].Position.Line > toks[ki].Position.Line
+		}
+	}
+	return found
+}
+
 // locate walks n along path and returns the addressed scalar's token: the
 // key token of the last pair when key is set, else its value token.
 func locate(n ast.Node, path []string, key bool) *token.Token {
