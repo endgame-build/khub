@@ -75,3 +75,7 @@ steps:
 - argv: ["schema", "migrate", "--move", "component.description=nope", "--format", "json"]
 - argv: ["schema", "migrate", "--move", "component.description=squad", "--execute", "--format", "json"]
 - sh: "cat components/cli.md"
+# index.md shows a description, so a run that moves one says the file lags.
+- sh: "printf -- '---\\ntype: component\\ntitle: Cli\\ndescription: bo\\n---\\n' > components/cli.md"
+- argv: ["reindex"]
+- argv: ["schema", "migrate", "--move", "component.description=squad", "--execute", "--format", "json"]

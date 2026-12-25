@@ -237,7 +237,8 @@ that everyone on the workspace upgrades khub first.
    the owner first.
 3. `rename_conflict` or `value_unmapped` names the entities that need a person's choice.
    `khub edit` each one, then preview again.
-4. `khub schema migrate --execute` moves the entities, saved queries and templates.
+4. `khub schema migrate --execute` moves the entities, saved queries and templates. Run
+   `khub reindex` when a `note:` says `index.md` lags.
 
 ## Reviewing a body
 

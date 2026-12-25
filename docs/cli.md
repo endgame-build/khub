@@ -304,6 +304,8 @@ What it changes:
 - **Saved queries** that state their `type`, the filter values included. One that states no `type` is listed and stays as written, because the name may mean another type's field.
 - **The lens conditions (`when`) of body templates.**
 
+`index.md` names relations and stays as it is, because a hand edit in it would be lost. A `note:` says when it lags, and `khub reindex` regenerates it.
+
 What each entity ends up with:
 
 | The entity holds | Result |
@@ -312,10 +314,10 @@ What each entity ends up with:
 | both names with the same value, or a former name with no value | the former key goes |
 | both names, the current one empty | the current name takes the value |
 | both names with different values | the run stops (`rename_conflict`) and names the entity and both values |
-| a value of a renamed enum that the enum does not list and no rename maps | the run stops (`value_unmapped`) and names the value and the allowed ones |
+| in a field with a declared rename of its name or its values, a value that the enum does not list and no rename maps | the run stops (`value_unmapped`) and names the value and the allowed ones |
 | a former value in a field that places the entity's file (a [path template](schema.md#nested-storage-path-templates)) | the run stops (`rename_conflict`), because the file would have to move |
 
-One such entity or collection row stops the whole run with nothing written. `khub edit <id> <field> <value>` settles it, because writing the current name drops a former one. Any other invalid value moves as it is, so run `khub validate` and `khub check` afterwards.
+One such entity or collection row stops the whole run with nothing written. `khub edit <id> <field> <value>` settles it, because writing the current name drops a former one. An invalid value of any other kind stays as it is, so run `khub validate` and `khub check` afterwards.
 
 **Names dropped without a rename.** The files alone cannot tell a dropped field from a free extension key, so the command compares the schema with the one at a commit. `--against <ref>` names it, and the default is `HEAD`, which covers an edit that is not committed yet. A pull request check passes its base branch. When entities hold a name the schema dropped since then and no rename declares, the run refuses (`undeclared_rename`, exit 2). The refusal names each one, how many entities hold it and the names its type gained. Declare the rename, or leave the data unread with `--accept-loss <type>` or `--accept-loss <type>.<name>`. khub never guesses which new name belongs to an old one.
 

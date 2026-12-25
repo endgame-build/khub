@@ -14,6 +14,7 @@ import (
 	"github.com/endgame-build/khub/internal/gitlog"
 	"github.com/endgame-build/khub/internal/migrate"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/reindex"
 	"github.com/endgame-build/khub/internal/rename"
 	"github.com/endgame-build/khub/internal/workspace"
 )
@@ -87,7 +88,19 @@ func schemaMigrate(ref string, stated bool, opt rename.Options, format string) e
 		Note("entities hold keys the schema does not declare. If an earlier commit renamed one, " +
 			"`khub schema migrate --against <ref>` compares with the schema before it")
 	}
+	if plan.Executed && !plan.Idle() {
+		noteStaleIndex(root)
+	}
 	return Emit(migratePayload(plan, ref, commit), format, func() { printPlan(plan) })
+}
+
+// noteStaleIndex says that index.md lags the migrated graph, since it names
+// relations. The run leaves the file alone, because a hand edit in it that is
+// not committed would be lost.
+func noteStaleIndex(root string) {
+	if index, err := reindex.Check(root); err == nil && index.Stale && !index.Missing {
+		Note("index.md lags the graph: run `khub reindex` to regenerate it")
+	}
 }
 
 func migratePayload(plan *rename.Plan, ref, commit string) *omap.Map {
