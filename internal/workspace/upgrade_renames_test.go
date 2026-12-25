@@ -13,10 +13,10 @@ import (
 
 const renamePolicy = "policy:\n  note: { locked_relations: [cites] }\n"
 
-// renamedRelease is lossOntology one release later: label is tag on every
+// renamedRelease is lossOntology one release later: label is mark on every
 // type, cites is refers_to, and one value of tone has another name.
 var renamedRelease = strings.NewReplacer(
-	"label: { type: text }", "tag: { type: text, renamed_from: [label] }",
+	"label: { type: text }", "mark: { type: text, renamed_from: [label] }",
 	"kept: { type: text }", "kept: { type: text }\n        tone: { enum: [calm, loud], renamed_values: { quiet: calm } }",
 	"cites: { to: any, many: true }", "refers_to: { to: any, many: true, renamed_from: [cites] }",
 	"1.0.0", "2.0.0").Replace(lossOntology)
@@ -65,11 +65,11 @@ func TestUpgradeAppliesTheRenamesAPresetShips(t *testing.T) {
 		t.Errorf("saved queries %+v", result.SavedQueries)
 	}
 	for rel, want := range map[string]string{
-		"notes/a.md":           "---\ntype: note\ntag: red # why\ntone: calm\nrefers_to: [b]\n---\nBody.\n",
+		"notes/a.md":           "---\ntype: note\nmark: red # why\ntone: calm\nrefers_to: [b]\n---\nBody.\n",
 		"notes/b.md":           "---\ntype: note\nkept: yes it is\n---\n",
-		"dossiers/c/_index.md": "---\ntype: dossier\ntag: blue\n---\n",
-		"vendors.yaml":         "neon:\n  tag: db\nacme:\n  title: Acme\n",
-		".khub/queries.yaml":   "red:\n  type: note\n  tag: red\n",
+		"dossiers/c/_index.md": "---\ntype: dossier\nmark: blue\n---\n",
+		"vendors.yaml":         "neon:\n  mark: db\nacme:\n  title: Acme\n",
+		".khub/queries.yaml":   "red:\n  type: note\n  mark: red\n",
 	} {
 		if got := readFile(t, filepath.Join(root, rel)); got != want {
 			t.Errorf("%s:\n%s\nwant\n%s", rel, got, want)
@@ -93,7 +93,8 @@ func TestUpgradeAppliesTheRenamesAPresetShips(t *testing.T) {
 
 func TestUpgradeStopsOnARenameItCannotSettle(t *testing.T) {
 	for name, tt := range map[string]struct{ file, code, field string }{
-		"both names":       {"---\ntype: note\nlabel: red\ntag: blue\n---\n", migrate.CodeRenameConflict, "tag"},
+		"both names":       {"---\ntype: note\nlabel: red\nmark: blue\n---\n", migrate.CodeRenameConflict, "mark"},
+		"retired draft":    {"---\ntype: note\nlabel: red\ndraft: true\nstatus: stable\n---\n", migrate.CodeRenameConflict, "draft"},
 		"value not mapped": {"---\ntype: note\ntone: shrill\n---\n", migrate.CodeValueUnmapped, "tone"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -144,7 +145,7 @@ func TestUpgradeRewritesTheWorkspacesOwnTemplate(t *testing.T) {
 	writeFile(t, rel, "sections: []\nlenses:\n- { code: q, instruction: Quiet?, when: { tone: quiet } }\n- { code: l, instruction: Red?, when: { label: red } }\n")
 	releaseRenames(t, src)
 	result := mustUpgrade(t, root, UpgradeOptions{})
-	want := "sections: []\nlenses:\n- { code: q, instruction: Quiet?, when: { tone: calm } }\n- { code: l, instruction: Red?, when: { tag: red } }\n"
+	want := "sections: []\nlenses:\n- { code: q, instruction: Quiet?, when: { tone: calm } }\n- { code: l, instruction: Red?, when: { mark: red } }\n"
 	if got := readFile(t, rel); got != want || len(result.Templates) != 1 {
 		t.Errorf("templates %+v\n%s", result.Templates, got)
 	}
@@ -169,4 +170,14 @@ func TestUpgradeKeepsTheLockOfARelationRenamedToAField(t *testing.T) {
 		t.Error("a refused upgrade wrote")
 	}
 	mustUpgrade(t, root, UpgradeOptions{Unlock: []string{"note.cites"}})
+}
+
+// A conflict of a retired flag stops nothing when the entity needs no rename.
+func TestUpgradePassesALegacyConflictWithNoRename(t *testing.T) {
+	root, src := renameWorkspace(t)
+	writeFile(t, filepath.Join(root, "notes", "z.md"), "---\ntype: note\ndraft: true\nstatus: stable\n---\n")
+	releaseRenames(t, src)
+	if result := mustUpgrade(t, root, UpgradeOptions{}); len(result.MigrationConflicts) != 1 {
+		t.Errorf("conflicts %+v", result.MigrationConflicts)
+	}
 }

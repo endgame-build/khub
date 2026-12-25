@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/endgame-build/khub/internal/fsio"
+	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/migrate"
 )
 
@@ -15,7 +16,7 @@ libs: { type: filed, kind: lib, owner: ana }   # ours
 gaps:
   type: filed
   missing: 'owner'   # who?
-  count: ["system>1", "out>2"]
+  count: ["system>1", "out>2", "system>1"]
 under: { type: filed, under: system/core, via: system }
 both: { type: filed, owner: ana, team: bo }
 loose: { owner: ana }
@@ -30,7 +31,7 @@ libs: { type: filed, kind: library, team: ana }   # ours
 gaps:
   type: filed
   missing: 'team'   # who?
-  count: ["platform>1", "out>2"]
+  count: ["platform>1", "out>2", "platform>1"]
 under: { type: filed, under: system/core, via: platform }
 both: { type: filed, owner: ana, team: bo }
 loose: { owner: ana }
@@ -53,6 +54,31 @@ fine: { type: filed, team: ana, kind: library }
 	again, _, err := migrate.References(root, resolved, fsio.AtomicWriteIn)
 	if err != nil || !reflect.DeepEqual(again, rows[3:]) || read(t, root, ".khub/queries.yaml") != want {
 		t.Errorf("second run: %+v, %v", again, err)
+	}
+}
+
+// A query cannot filter on a field named like one of its options, so the
+// former name stays and the query is listed for the author.
+func TestAQueryKeepsANameThatWouldBecomeAnOption(t *testing.T) {
+	for _, option := range []string{"tag", "limit"} {
+		root := t.TempDir()
+		write(t, root, ".khub/config.yaml", "preset: p\nversion: \"0.1.0\"\n")
+		write(t, root, ".khub/ontology.yaml", "version: \"0.1.0\"\nontology:\n  entities:\n    note:\n      attributes:\n        "+
+			option+": { type: text, renamed_from: [owner] }\n")
+		write(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes }\n")
+		const stored = "mine: { type: note, owner: ana }\n"
+		write(t, root, ".khub/queries.yaml", stored)
+		resolved, err := introspect.LoadSchemaAnyVocabulary(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		queries, _, err := migrate.References(root, resolved, fsio.AtomicWriteIn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(queries) != 1 || queries[0].Rewritten || read(t, root, ".khub/queries.yaml") != stored {
+			t.Errorf("%s: %+v\n%s", option, queries, read(t, root, ".khub/queries.yaml"))
+		}
 	}
 }
 

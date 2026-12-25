@@ -472,9 +472,11 @@ func (p *plan) refuse(field, reason string) {
 // planEntity runs the ops in order over a copy of meta: the declared renames
 // first, then status, so a status that moves to another field frees `status`
 // for the draft flag. scan holds the retired `draft` flag at the altitude it
-// was read at. The first op with a conflict ends the plan.
+// was read at. The first op with a conflict ends the plan, and it stops the run
+// when a rename is due, because the entity would keep its former names.
 func planEntity(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, prefix []string) *plan {
 	p := planRenames(rtype, rel, meta, scan, prefix)
+	due := !p.idle()
 	draftRaw, _ := scan.Get("draft")
 	draft := draftApplies(rtype, p.meta) && values.AsBool(draftRaw)
 	for _, op := range []func(){
@@ -486,7 +488,9 @@ func planEntity(rtype *schema.ResolvedType, rel string, meta, scan *omap.Map, pr
 		if len(p.conflicts) > 0 {
 			break
 		}
-		op()
+		if op(); due && len(p.conflicts) > 0 {
+			p.conflicts[0].Code = CodeRenameConflict
+		}
 	}
 	return p
 }

@@ -213,7 +213,8 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 				expr, _ := item.(string)
 				cut := max(strings.IndexAny(expr, "=!<>"), 0)
 				for _, t := range types {
-					if to, former := t.RenamedTo(expr[:cut]); former && change(Change{OpMapValue, key, expr, to + expr[cut:]}) {
+					if to, former := t.RenamedTo(expr[:cut]); former {
+						change(Change{OpMapValue, key, expr, to + expr[cut:]})
 						edits.value(append(slices.Clone(at), strconv.Itoa(i)), expr, to+expr[cut:])
 					}
 				}
@@ -227,7 +228,8 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 						edits.key(at, key, to)
 					}
 					_, both := def.Get(to)
-					edits.uncertain = edits.uncertain || both
+					// A key named like an option is the option, never a field.
+					edits.uncertain = edits.uncertain || both || slices.Contains(QueryOptions, to)
 				}
 				if to, former := currentValue(t, field, v); former && change(Change{OpMapValue, field, v, to}) {
 					edits.value(at, v.(string), to)
