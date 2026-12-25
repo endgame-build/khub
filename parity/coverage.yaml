@@ -262,6 +262,7 @@ commands:
   - '--execute'
   - '--against'
   - '--accept-loss'
+  - '--move'
   - '--format'
 - name: 'schema scaffold'
   params:
@@ -347,6 +348,7 @@ error_codes:
 - migrate_target_exists
 - migrate_unchanged
 - migrate_unclean
+- move_invalid
 - rename_conflict
 - status_draft_conflict
 # missing_base: unreachable through the CLI since the ontology/policy/storage

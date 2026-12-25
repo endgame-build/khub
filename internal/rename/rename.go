@@ -26,12 +26,14 @@ import (
 
 // Options controls a run. Old is the schema whose names are compared with the
 // current ones, nil when there is none to compare with. AcceptLoss are the
-// dropped names to leave unread, as `type` or `type.name`. Without Execute
-// nothing is written or locked.
+// dropped names to leave unread, as `type` or `type.name`. Moves are renames
+// for this run alone, as `type.old=new`. Without Execute nothing is written or
+// locked.
 type Options struct {
 	Execute    bool
 	Old        *schema.ResolvedSchema
 	AcceptLoss []string
+	Moves      []string
 }
 
 // Plan is what a run will do, or did. Renames and Values count the entities
@@ -87,6 +89,10 @@ func plan(root string, opt Options) (p *Plan, err error) {
 	if err := workspace.RefuseMigrateJournal(root); err != nil {
 		return nil, err
 	}
+	entities, references, err := withMoves(resolved, opt.Moves)
+	if err != nil {
+		return nil, err
+	}
 	candidate, before, dirs, cleanup, err := workspace.Candidate(root, resolved)
 	if err != nil {
 		return nil, err
@@ -100,11 +106,11 @@ func plan(root string, opt Options) (p *Plan, err error) {
 	}
 	valid := index.Filter(was, index.StrayNodes(was))
 	p = &Plan{Lapsed: []string{}, Losses: []errs.Loss{}, Unread: was.Malformed}
-	p.Renames, p.Values = migrate.Uses(resolved, valid)
-	if p.Queries, p.Templates, err = migrate.References(candidate, resolved, workspace.WriteCandidate); err != nil {
+	p.Renames, p.Values = migrate.Uses(entities, valid)
+	if p.Queries, p.Templates, err = migrate.References(candidate, references, workspace.WriteCandidate); err != nil {
 		return nil, err
 	}
-	moved, err := migrate.Renames(candidate, resolved, workspace.WriteCandidate)
+	moved, err := migrate.Renames(candidate, entities, workspace.WriteCandidate)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +130,7 @@ func plan(root string, opt Options) (p *Plan, err error) {
 			"Refusing to migrate: the copy khub rewrote reads back as %d entities where the workspace has %d", len(is.Order), len(was.Order)))
 	}
 	p.Undeclared = integrity.UndeclaredKeys(resolved, index.Filter(is, index.StrayNodes(is)))
-	p.lapsedReviews(resolved, was, is)
+	p.lapsedReviews(resolved, entities, was, is)
 	if p.changes, p.dirs, err = workspace.CandidateChanges(candidate, before, dirs); err != nil {
 		return nil, err
 	}
@@ -191,7 +197,7 @@ func added(old, cur *schema.ResolvedSchema, l errs.Loss) []string {
 // lapsedReviews lists the migrated entities with a review that counted under
 // the former names and does not under the current ones. The revision a review
 // records covers the names of the fields.
-func (p *Plan) lapsedReviews(resolved *schema.ResolvedSchema, was, is *index.Index) {
+func (p *Plan) lapsedReviews(resolved, entities *schema.ResolvedSchema, was, is *index.Index) {
 	former := map[string]*schema.ResolvedType{}
 	for _, e := range p.Migrated {
 		n, ok := nodeOf(was, e.ID)
@@ -200,7 +206,8 @@ func (p *Plan) lapsedReviews(resolved *schema.ResolvedSchema, was, is *index.Ind
 		}
 		rtype, _ := resolved.Types.Get(n.Type)
 		if former[n.Type] == nil {
-			former[n.Type] = underFormerNames(rtype)
+			renamed, _ := entities.Types.Get(n.Type)
+			former[n.Type] = underFormerNames(renamed)
 		}
 		lapsed := map[int]bool{}
 		for _, s := range trust.Superseded(rtype, is.Meta[n], is.Body[n]) {
@@ -236,6 +243,9 @@ func underFormerNames(t *schema.ResolvedType) *schema.ResolvedType {
 	}
 	for _, name := range t.FieldNames() {
 		for _, old := range t.FormerNames(name) {
+			if t.Declares(old) {
+				continue
+			}
 			out.Attributes.Set(old, &schema.ResolvedAttribute{Name: old, BaseType: "text"})
 		}
 	}

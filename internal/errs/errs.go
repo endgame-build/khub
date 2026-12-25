@@ -495,6 +495,14 @@ func UndeclaredRename(losses []Loss) *Located {
 // every one.
 const maxConflictsShown = 10
 
+// MoveInvalid is `move_invalid`: a --move of `schema migrate` that names no move
+// khub can make.
+func MoveInvalid(move, why string) *Located {
+	e := New("move_invalid", fmt.Sprintf("Cannot apply --move %s: %s", shellWord(move), why))
+	e.Target = move
+	return e
+}
+
 // MigrationStopped is the refusal of `schema migrate` over data a declared
 // rename cannot settle. Its code is the first conflict's.
 func MigrationStopped(conflicts []Conflict) *Located {

@@ -48,6 +48,15 @@ func (t *ResolvedType) FormerNames(name string) []string {
 	return nil
 }
 
+// Copy is a with its own fields to change. What they point to is shared.
+func (a *ResolvedAttribute) Copy() *ResolvedAttribute {
+	return &ResolvedAttribute{
+		Name: a.Name, BaseType: a.BaseType, Required: a.Required, Pattern: a.Pattern, Enum: a.Enum, Default: a.Default,
+		OverriddenFromBase: a.OverriddenFromBase, Fields: a.Fields, Items: a.Items,
+		RenamedFrom: a.RenamedFrom, RenamedValues: a.RenamedValues,
+	}
+}
+
 // EnumHolder is the part of the attribute that declares its enum: the
 // attribute, or the element of its list. nil means neither does.
 func (a *ResolvedAttribute) EnumHolder() *ResolvedAttribute {
@@ -138,7 +147,8 @@ func checkRenames(typeName string, decl *TypeDecl, base *BaseBlock, attributes *
 				return errs.New("invalid_schema", at+" is renamed from an empty name")
 			case declHas(base.Attributes, old) || declHas(base.Relations, old):
 				return errs.New("schema_error", fmt.Sprintf(
-					"%s is renamed from '%s', which khub declares on every type", at, old))
+					"%s is renamed from '%s', which khub declares on every type; remove the rename and move the values once with "+
+						"`khub schema migrate --move %s.%s=%s`", at, old, typeName, old, name))
 			case attributes.Has(old) || relations.Has(old):
 				return errs.New("schema_error", fmt.Sprintf(
 					"%s is renamed from '%s', which %s declares again; remove the rename once no entity and no branch uses the old name",

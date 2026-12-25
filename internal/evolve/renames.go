@@ -78,11 +78,8 @@ func renamedType(old, next *schema.ResolvedType) *schema.ResolvedType {
 // renamedAttribute is a under name, with the members of its enum, or of its
 // items', as next names them. next is nil for a field next does not declare.
 func renamedAttribute(a, next *schema.ResolvedAttribute, name string) *schema.ResolvedAttribute {
-	out := &schema.ResolvedAttribute{
-		Name: name, BaseType: a.BaseType, Required: a.Required, Pattern: a.Pattern, Enum: a.Enum, Default: a.Default,
-		OverriddenFromBase: a.OverriddenFromBase, Fields: a.Fields, Items: a.Items,
-		RenamedFrom: a.RenamedFrom, RenamedValues: a.RenamedValues,
-	}
+	out := a.Copy()
+	out.Name = name
 	if next == nil {
 		return out
 	}

@@ -25,11 +25,11 @@ const defaultRef = "HEAD"
 func registerSchemaMigrate(schemaCmd *cobra.Command) {
 	var execute bool
 	var against, format string
-	var acceptLoss []string
+	var acceptLoss, moves []string
 	cmd := newCmd("migrate", "Move entities to the names the schema declares with renamed_from and renamed_values.", "",
 		func(cmd *cobra.Command, args []string) error {
 			return Guard(format, func() error {
-				return schemaMigrate(against, cmd.Flags().Changed("against"), rename.Options{Execute: execute, AcceptLoss: acceptLoss}, format)
+				return schemaMigrate(against, cmd.Flags().Changed("against"), rename.Options{Execute: execute, AcceptLoss: acceptLoss, Moves: moves}, format)
 			})
 		})
 	cmd.Args = clickArity(0)
@@ -42,6 +42,8 @@ func registerSchemaMigrate(schemaCmd *cobra.Command) {
 	cmd.Flags().StringVar(&against, "against", "", "Find dropped names by comparing with the schema at this commit, branch or tag (default: HEAD).")
 	cmd.Flags().StringArrayVar(&acceptLoss, "accept-loss", nil,
 		"Leave a dropped name unread in its files: a type, or a field or relation as type.name; repeatable.")
+	cmd.Flags().StringArrayVar(&moves, "move", nil,
+		"Move the values of one name once, as type.old=new, for a name renamed_from cannot hold; repeatable.")
 	cmd.Flags().StringVar(&format, "format", "text", "text (default) or json (emits the plan and what ran).")
 	schemaCmd.AddCommand(cmd)
 }
