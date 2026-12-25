@@ -127,6 +127,36 @@ func TestLinkAndUnlinkMoveFormerEdges(t *testing.T) {
 	}
 }
 
+// The graph does not hold an edge under a former name, so linking the same
+// target is a change: it moves the edge to the current one.
+func TestLinkOfAFormerEdgeMovesIt(t *testing.T) {
+	root := renamedWS(t)
+	for _, c := range [][2]string{{"component/web", "platform"}, {"component/web", "uses"}, {"part/bolt", "uses"}} {
+		id, predicate := c[0], c[1]
+		res, err := Link(root, id, predicate, "core", "", false, nil)
+		requireNoError(t, err)
+		if !res.Changed {
+			t.Errorf("%s %s: the edge stayed under its former name", id, predicate)
+		}
+		view, err := Get(root, id, true)
+		requireNoError(t, err)
+		if _, has := view.Meta.Get(predicate); !has {
+			t.Errorf("%s: %s", id, view.Raw)
+		}
+		if res, err = Link(root, id, predicate, "core", "", false, nil); err != nil || res.Changed {
+			t.Errorf("%s %s: a second link changed it again (%v)", id, predicate, err)
+		}
+	}
+	root = renamedWS(t)
+	before := treeSnapshot(t, root)
+	res, err := Unlink(root, "component/web", "uses", "edge", "", false, nil)
+	requireNoError(t, err)
+	if res.Changed {
+		t.Error("unlinking an edge the entity has not changed it")
+	}
+	requireSameTree(t, before, treeSnapshot(t, root))
+}
+
 func TestRemoveCountsAnEdgeUnderAFormerName(t *testing.T) {
 	root := renamedWS(t)
 	res, err := Delete(root, "system/core", false, false, nil)

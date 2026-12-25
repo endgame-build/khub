@@ -830,6 +830,7 @@ func link(root, id, predicate, target, actor string, out sink, ifRevision *strin
 	target = canonicalTarget(target, matches)
 
 	apply := func(m *omap.Map) (bool, error) {
+		moved := moveFormer(rel, m)
 		existing, _ := m.Get(predicate)
 		if rel.Many {
 			// A scalar many-value reads as [value], never char-split.
@@ -838,7 +839,7 @@ func link(root, id, predicate, target, actor string, out sink, ifRevision *strin
 			if !truthy(existing) {
 				list = []any{}
 			}
-			changed := len(original) != len(list)
+			changed := moved || len(original) != len(list)
 			if !containsTarget(idx, rel, list, target) {
 				list = append(list, target)
 				changed = true
@@ -854,14 +855,14 @@ func link(root, id, predicate, target, actor string, out sink, ifRevision *strin
 			return false, errs.CardinalityViolation(predicate)
 		}
 		if hasCurrent && sameTarget(idx, rel, current, target) {
-			return false, nil
+			return moved, nil
 		}
 		changed := current != target
 		m.Set(predicate, target)
 		return changed, nil
 	}
 
-	changed, revision, err := cur.applyEdgeMutation(root, idx, node, predicate, actor, out, apply)
+	changed, revision, err := cur.applyEdgeMutation(root, idx, node, actor, out, apply)
 	if err != nil {
 		return nil, err
 	}
@@ -906,6 +907,7 @@ func unlink(root, id, predicate, target, actor string, out sink, ifRevision *str
 		return sameTarget(idx, rel, v, target) || sameTarget(idx, rel, v, literal)
 	}
 	apply := func(m *omap.Map) (bool, error) {
+		moveFormer(rel, m)
 		existing, has := m.Get(predicate)
 		if rel.Many {
 			list := asList(existing)
@@ -934,7 +936,7 @@ func unlink(root, id, predicate, target, actor string, out sink, ifRevision *str
 		}
 		return false, nil
 	}
-	changed, revision, err := cur.applyEdgeMutation(root, idx, node, predicate, actor, out, apply)
+	changed, revision, err := cur.applyEdgeMutation(root, idx, node, actor, out, apply)
 	if err != nil {
 		return nil, err
 	}
@@ -977,24 +979,28 @@ func edgeContext(root, id, predicate string, ifRevision *string) (
 	return cur, index.Filter(idx, index.StrayNodes(idx)), node, rel, nil
 }
 
-// moveFormer moves the edges stored under a former name of predicate to it, so
-// link and unlink act on the edges the entity has. Where both names hold
-// edges the former one stays, for `schema migrate` to judge.
-func moveFormer(rtype *schema.ResolvedType, m *omap.Map, predicate string) {
-	for _, old := range rtype.FormerNames(predicate) {
+// moveFormer moves the edges stored under a former name of rel to its current
+// one, so link and unlink act on the edges the entity has, and reports whether
+// there were any. Where both names hold edges the former one stays, for `schema
+// migrate` to judge.
+func moveFormer(rel *schema.ResolvedRelation, m *omap.Map) bool {
+	moved := false
+	for _, old := range rel.RenamedFrom {
 		v, _ := m.Get(old)
-		if cur, _ := m.Get(predicate); truthy(v) && !truthy(cur) {
-			m.Set(predicate, v)
+		if cur, _ := m.Get(rel.Predicate); truthy(v) && !truthy(cur) {
+			m.Set(rel.Predicate, v)
 			m.Delete(old)
+			moved = true
 		}
 	}
+	return moved
 }
 
 // applyEdgeMutation runs one link/unlink mutation against per-item or collection
 // storage: apply it to the stored document or row, write only when it changed
 // (no spurious rewrite). It returns whether it changed, and the revision after.
 func (s *stored) applyEdgeMutation(
-	root string, idx *index.Index, node index.Node, predicate, actor string, out sink,
+	root string, idx *index.Index, node index.Node, actor string, out sink,
 	edit func(*omap.Map) (bool, error),
 ) (bool, string, error) {
 	rtype, _ := idx.Resolved.Types.Get(node.Type)
@@ -1003,7 +1009,6 @@ func (s *stored) applyEdgeMutation(
 	// body is never touched here, so the revision compares frontmatter alone.
 	apply := func(m *omap.Map) (bool, error) {
 		before := trust.Rev(rtype, m, "")
-		moveFormer(rtype, m, predicate)
 		changed, err := edit(m)
 		if changed && err == nil && trust.Rev(rtype, m, "") != before {
 			stamp(rtype, m, actor)
