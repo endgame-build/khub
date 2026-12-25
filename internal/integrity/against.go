@@ -198,10 +198,10 @@ func judge(root string, resolved *schema.ResolvedSchema, idx *index.Index, bodie
 func (r *rater) newly(c introspect.Change, wanted func(aspect) bool) int {
 	n := 0
 	for _, node := range r.is.Order {
-		if node.Type != c.Path[1] {
-			continue
-		}
 		for a := range r.after[node] {
+			if node.Type != c.Path[1] && !r.detects(c, a) {
+				continue
+			}
 			if wanted(a) && !r.before[node][a] && r.behind(c, node, a) {
 				n++
 				break
@@ -209,6 +209,20 @@ func (r *rater) newly(c introspect.Change, wanted func(aspect) bool) int {
 		}
 	}
 	return n
+}
+
+// detects reports whether a is a cycle that c makes check look for. It looks in
+// the edges of every type that has the predicate, not of c's type alone.
+func (r *rater) detects(c introspect.Change, a aspect) bool {
+	acyclic := func(s *schema.ResolvedSchema) bool {
+		t, ok := s.Types.Get(c.Path[1])
+		if !ok {
+			return false
+		}
+		rel, ok := t.Relations.Get(a.name[1:])
+		return ok && rel.Acyclic
+	}
+	return a.cycle && (wholeElement(c) || c.Path[len(c.Path)-1] == "acyclic") && acyclic(r.cur) && !acyclic(r.old)
 }
 
 // behind reports whether c is behind the finding a.
@@ -423,7 +437,7 @@ func (r *rater) rate(c introspect.Change) (string, int) {
 		return needs(func(a aspect) bool { return a.name == aspectID })
 	case "path_refs":
 		return needs(func(a aspect) bool {
-			return a.name != "" && a.name[0] == '.' && !a.missing && !a.cycle && ct.Relations.Has(a.name[1:])
+			return a.name != "" && a.name[0] == '.' && !a.missing && ct.Relations.Has(a.name[1:])
 		})
 	case "template":
 		return needs(func(a aspect) bool { return a.name == aspectBody })
@@ -458,6 +472,8 @@ func (r *rater) rateField(c introspect.Change, loses func(int) (string, int), ne
 			return a.missing
 		case "acyclic":
 			return a.cycle
+		case "to":
+			return !a.missing // a value that resolves now can close a cycle
 		case "default", "inverse":
 			return false
 		}

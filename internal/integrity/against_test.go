@@ -350,6 +350,85 @@ func TestRateChangesBlamesNoFacetForARemovedTarget(t *testing.T) {
 	}
 }
 
+// check looks for a cycle in the edges of every type that has the predicate, so
+// a change that makes it acyclic on one type answers for the others too.
+func TestRateChangesCountsACycleInEveryType(t *testing.T) {
+	const memo = "    memo: { relations: { cites: { to: any }, next: { to: any } } }\n"
+	both := func(note string) string { return "ontology:\n  entities:\n" + note + memo }
+	plain := both("    note: { relations: { cites: { to: any } } }\n")
+	for _, c := range []struct {
+		name, old, cur string
+		want           []string
+	}{
+		{"a facet", plain, both("    note: { relations: { cites: { to: any, acyclic: true } } }\n"),
+			[]string{"changed note.relations.cites.acyclic needs_data 2"}},
+		{"an added relation", both("    note: {}\n"), both("    note: { relations: { cites: { to: any, acyclic: true } } }\n"),
+			[]string{"added note.relations.cites needs_data 2"}},
+		{"an added type", both(""), both("    note: { relations: { cites: { to: any, acyclic: true } } }\n"),
+			[]string{"added note needs_data 2"}},
+		{"another predicate", plain, both("    note: { relations: { cites: { to: any }, backs: { to: any, acyclic: true } } }\n"),
+			[]string{"added note.relations.backs safe 0"}},
+		{"a cycle another type already reports", strings.Replace(plain, "cites: { to: any }, next", "cites: { to: any, acyclic: true }, next", 1),
+			strings.ReplaceAll(plain, "cites: { to: any }", "cites: { to: any, acyclic: true }"),
+			[]string{"changed note.relations.cites.acyclic safe 0"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			schemaOf := func(ontology string) {
+				storage := "storage:\n  memo: { layout: file, path: memos }\n"
+				if strings.Contains(ontology, "    note:") {
+					storage += "  note: { layout: file, path: notes }\n"
+				}
+				writeRaw(t, root, ".khub/ontology.yaml", ontology)
+				writeRaw(t, root, ".khub/storage.yaml", storage)
+			}
+			schemaOf(c.old)
+			writeRaw(t, root, "memos/a.md", "---\ntype: memo\n"+stamped+"cites: b\nnext: b\n---\n")
+			writeRaw(t, root, "memos/b.md", "---\ntype: memo\n"+stamped+"cites: a\nnext: a\n---\n")
+			old, err := introspect.LoadSchema(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			schemaOf(c.cur)
+			if got := ratedRows(t, root, old); !slices.Equal(got, c.want) {
+				t.Fatalf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}
+
+// A value that dangled can become an edge, and that edge can close a cycle.
+func TestRateChangesCountsACycleThatNewEdgesClose(t *testing.T) {
+	ontology := func(to string) string {
+		return "ontology:\n  entities:\n    vendor: {}\n    note: { relations: { cites: { to: " + to + ", acyclic: true } } }\n"
+	}
+	const pathRefs = "policy:\n  note: { path_refs: true }\n"
+	for _, c := range []struct {
+		name, oldTo, policy, a, b string
+		want                      []string
+	}{
+		{"to", "vendor", "policy: {}\n", "b", "a", []string{"changed note.relations.cites.to needs_data 2"}},
+		{"path_refs", "note", pathRefs, "notes/b.md", "notes/a.md", []string{"added note.path_refs needs_data 2"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeRaw(t, root, ".khub/ontology.yaml", ontology(c.oldTo))
+			writeRaw(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes }\n  vendor: { layout: file, path: vendors }\n")
+			writeRaw(t, root, "notes/a.md", "---\ntype: note\n"+stamped+"cites: "+c.a+"\n---\n")
+			writeRaw(t, root, "notes/b.md", "---\ntype: note\n"+stamped+"cites: "+c.b+"\n---\n")
+			old, err := introspect.LoadSchema(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeRaw(t, root, ".khub/ontology.yaml", ontology("note"))
+			writeRaw(t, root, ".khub/policy.yaml", c.policy)
+			if got := ratedRows(t, root, old); !slices.Equal(got, c.want) {
+				t.Fatalf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}
+
 func ratedRows(t *testing.T, root string, old *schema.ResolvedSchema) []string {
 	t.Helper()
 	changes, err := RateChanges(root, old)
