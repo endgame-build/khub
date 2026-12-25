@@ -273,6 +273,59 @@ func TestDroppedValuesAreListed(t *testing.T) {
 	if p := run(t, root, rename.Options{Old: text}); !reflect.DeepEqual(p.Dropped, want) {
 		t.Errorf("a new enum: %+v", p.Dropped)
 	}
+
+	// So did a relation, under its former name too.
+	put(t, root, ".khub/ontology.yaml", ontology(`  requires: ["ComponentKind IN ('service', 'lib')"]`, "name: owner", "name: class", "name: kind"))
+	related, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, ".khub/ontology.yaml", ontology(`  requires: ["ComponentKind IN ('service', 'lib')"]`,
+		"name: owner", "name: sort, annotations: { khub: { renamed_from: [kind] } }", "name: system"))
+	want = []migrate.DroppedValue{{Type: "component", Field: "sort", Value: "libb", Entities: 1}}
+	if p := run(t, root, rename.Options{Old: related, AcceptLoss: []string{"component.class"}}); !reflect.DeepEqual(p.Dropped, want) {
+		t.Errorf("a relation that became an enum: %+v", p.Dropped)
+	}
+
+	// A former value was allowed as well.
+	put(t, root, ".khub/ontology.yaml", after)
+	was, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, ".khub/ontology.yaml", kinds("'service', 'module'"))
+	want = []migrate.DroppedValue{{Type: "component", Field: "kind", Value: "lib", Entities: 2}}
+	if p := run(t, root, rename.Options{Old: was, AcceptLoss: []string{"component.team", "component.platform", "component.owner"}}); !reflect.DeepEqual(p.Dropped, want) {
+		t.Errorf("a former value: %+v", p.Dropped)
+	}
+}
+
+// A compared schema that has the rename already says nothing about a value that
+// went away with it, so the plan counts what it cannot judge.
+func TestValuesOfAnEarlierRenameAreCounted(t *testing.T) {
+	root, old := workspace(t)
+	put(t, root, ".khub/ontology.yaml", after)
+	put(t, root, "components/api.md", "---\ntype: component\nkind: tool\n---\n")
+	declared, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, execute := range []bool{false, true} {
+		p := run(t, root, rename.Options{Old: declared, Execute: execute})
+		if want := (migrate.Unjudged{Entities: 1, Fields: []string{"component.kind"}}); !reflect.DeepEqual(p.Unjudged, want) || len(p.Dropped) != 0 {
+			t.Errorf("execute %v: %+v, dropped %+v", execute, p.Unjudged, p.Dropped)
+		}
+	}
+	// The schema before the rename never held the value, and one with no rename
+	// is not asked.
+	put(t, root, "components/web.md", web)
+	if p := run(t, root, rename.Options{Old: old}); p.Unjudged.Entities != 0 {
+		t.Errorf("before the rename: %+v", p.Unjudged)
+	}
+	put(t, root, ".khub/ontology.yaml", before)
+	if p := run(t, root, rename.Options{Old: old}); p.Unjudged.Entities != 0 {
+		t.Errorf("no rename: %+v", p.Unjudged)
+	}
 }
 
 // An entity the compared schema places and the schema now does not would drop

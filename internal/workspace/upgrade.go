@@ -124,6 +124,11 @@ type UpgradeResult struct {
 	SchemaChanges []introspect.Change
 	// Losses lists what the upgrade leaves unread, each accepted by name.
 	Losses []errs.Loss
+	// DroppedValues lists the values entities hold that the schema before the
+	// upgrade allowed and the enum no longer lists. Unjudged counts those that may
+	// have gone away with an earlier rename. Neither stops the upgrade.
+	DroppedValues []migrate.DroppedValue
+	Unjudged      migrate.Unjudged
 	// Unmatched lists the AcceptLoss names that match no loss, when the schemas
 	// were compared.
 	Unmatched []string

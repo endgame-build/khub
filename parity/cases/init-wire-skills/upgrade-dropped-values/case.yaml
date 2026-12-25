@@ -1,0 +1,42 @@
+# The values an enum no longer lists after an upgrade, where the field had an
+# enum before, was free text or was a relation. `dropped_values` lists them and
+# nothing stops. The comment beside a former key that goes sets `reemitted`. The
+# next upgrade compares with a schema that has the rename already, so a `note:`
+# counts the value it cannot judge.
+steps:
+- sh: |
+    mkdir -p src/kb
+    printf 'policy: {}\n' > src/kb/policy.yaml
+    printf 'storage:\n  component: { layout: file, path: components }\n' > src/kb/storage.yaml
+    cat > src/kb/ontology.yaml <<'Y'
+    version: "1.0.0"
+    ontology:
+      entities:
+        component:
+          attributes:
+            owner: { type: text }
+            kind: { enum: [service, lib, tool] }
+            tier: { type: text }
+          relations:
+            plat: { to: component }
+    Y
+- argv: ["init", "kb", "ws", "--preset-source", "src", "--no-wire", "--format", "json"]
+- sh: |
+    printf -- '---\ntype: component\ntitle: Core\nkind: service\ntier: gold\n---\n' > ws/components/core.md
+    printf -- '---\ntype: component\ntitle: Web\nowner: ana # moved from Bo\nteam: ana\nkind: tool\nplat: core\n---\n' > ws/components/web.md
+    cat > src/kb/ontology.yaml <<'Y'
+    version: "2.0.0"
+    ontology:
+      entities:
+        component:
+          attributes:
+            team: { type: text, renamed_from: [owner] }
+            kind: { enum: [service, lib] }
+            tier: { enum: [silver] }
+            sort: { enum: [web], renamed_from: [plat] }
+    Y
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--dry-run", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- sh: "cat ws/components/web.md"
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- argv: ["-C", "ws", "validate", "--format", "json"]

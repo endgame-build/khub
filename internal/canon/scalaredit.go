@@ -140,11 +140,17 @@ func SetItems(text, format string, edits []ItemEdit) (string, error) {
 	return out, nil
 }
 
-// CommentsBelow reports, for each key path of an md or yaml document, whether
-// its value holds a comment below the key's own line. Rewriting the value
-// (replaceValues) or deleting the key drops those.
-func CommentsBelow(text, format string, paths [][]string) []bool {
-	found := make([]bool, len(paths))
+// Removal is a value about to be written again, or with Key a pair about to go.
+type Removal struct {
+	Path []string
+	Key  bool
+}
+
+// CommentsLost reports, for each removal in an md or yaml document, whether a
+// comment goes with it. Rewriting the value (replaceValues) keeps the one on the
+// key's own line, and deleting the key does not.
+func CommentsLost(text, format string, removals []Removal) []bool {
+	found := make([]bool, len(removals))
 	if format == "md" {
 		yamlText, _, err := SplitFrontmatter(text)
 		if err != nil {
@@ -162,15 +168,15 @@ func CommentsBelow(text, format string, paths [][]string) []bool {
 		return found
 	}
 	at, starts := tokenIndex(toks), tokenStarts(toks)
-	for n, path := range paths {
-		loc, ok := locs[pathKey(path)]
+	for n, r := range removals {
+		loc, ok := locs[pathKey(r.Path)]
 		ki, lexed := at[loc.offset]
 		if !ok || !lexed {
 			continue
 		}
 		_, to, ok := pairLines(text, toks, starts, ki)
 		for i := ki + 1; ok && i < len(toks) && starts[i]+leadLen(toks[i].Origin) < to; i++ {
-			found[n] = found[n] || toks[i].Type == token.CommentType && toks[i].Position.Line > toks[ki].Position.Line
+			found[n] = found[n] || toks[i].Type == token.CommentType && (r.Key || toks[i].Position.Line > toks[ki].Position.Line)
 		}
 	}
 	return found

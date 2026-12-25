@@ -1,0 +1,46 @@
+# A path that names two former fields of one new field. The schema does not load
+# until one is left. A path that no longer reaches the files stops the run, dry
+# run included, and names each entity and its file. Moving the files or giving
+# the type up lets it pass. Once the rename is committed, a `note:` counts the
+# values that may have gone away with it.
+steps:
+- sh: |
+    mkdir -p .khub components/ana/bo components/cy/cy
+    printf 'preset: kb\nversion: "1.0.0"\n' > .khub/config.yaml
+    printf '.khub/generated/\n' > .gitignore
+    printf "storage:\n  component: { layout: file, path: 'components/{owner}/{lead}/{slug}.md' }\n" > .khub/storage.yaml
+    cat > .khub/ontology.yaml <<'Y'
+    version: 0.3.0.dev0
+    name: kb
+    ontology:
+    - concept: ComponentKind
+      type: ValueType
+      extends: [String]
+      requires: ["ComponentKind IN ('service', 'lib', 'tool')"]
+    - concept: component
+      type: EntityType
+      relationships:
+      - { name: owner, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{component} has owner {String}'] }
+      - { name: lead, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{component} has lead {String}'] }
+      - { name: kind, roles: [{ concept: ComponentKind }], multiplicity: ManyToOne, verbalizes: ['{component} has kind {ComponentKind}'] }
+    Y
+    printf -- '---\ntype: component\ntitle: Web\nowner: ana\nlead: bo\nkind: lib\n---\n' > components/ana/bo/web.md
+    printf -- '---\ntype: component\ntitle: Api\nowner: cy\nlead: cy\nkind: tool\n---\n' > components/cy/cy/api.md
+    git init -q -b main . && git add -A && GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm start
+    perl -ni -e 's/name: owner,/name: team, annotations: { khub: { renamed_from: [owner, lead] } },/; s/has owner/has team/; s/^(  requires: .*)\x27lib\x27, \x27tool\x27(.*)$/$1\x27library\x27, \x27tool\x27$2\n  annotations: { khub: { renamed_values: { lib: library } } }/; print unless /name: lead/' .khub/ontology.yaml
+- argv: ["schema", "migrate", "--format", "json"]
+- sh: "perl -pi -e 's|\\{owner\\}/\\{lead\\}|{team}/{team}|' .khub/storage.yaml"
+- argv: ["schema", "migrate", "--format", "json"]
+- argv: ["schema", "migrate", "--execute", "--format", "json"]
+- argv: ["schema", "migrate", "--accept-loss", "component", "--format", "json"]
+- sh: |
+    perl -pi -e 's|\{team\}/\{team\}|{team}|' .khub/storage.yaml
+    mv components/cy/cy/api.md components/cy/api.md && mv components/ana/bo/web.md components/ana/web.md
+    perl -ni -e 'print unless /^lead: bo/' components/ana/web.md
+- argv: ["schema", "migrate", "--execute", "--format", "json"]
+- argv: ["query", "--format", "json"]
+- sh: |
+    perl -pi -e "s/, 'tool'//" .khub/ontology.yaml
+    git add -A && GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm renamed
+- argv: ["schema", "migrate", "--format", "json"]
+- argv: ["schema", "migrate", "--against", "HEAD~1", "--format", "json"]

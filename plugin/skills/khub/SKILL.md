@@ -237,7 +237,8 @@ that everyone on the workspace upgrades khub first.
    the same thing under a new name. `--accept-loss <name>` leaves the data unread, so ask
    the owner first.
 3. `rename_conflict` or `value_unmapped` names the entities that need a person's choice.
-   `khub edit` each one, then preview again.
+   `khub edit` each one, then preview again. `location_conflict` names entities whose file
+   the changed `path` no longer reaches: move each file or correct the path.
 4. `khub schema migrate --execute` moves the entities, saved queries and templates. One with
    `rewritten: false` stays as written, because the new name may give another answer: ask what
    it should say. Run `khub reindex` when a `note:` says `index.md` lags.

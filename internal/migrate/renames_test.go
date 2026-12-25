@@ -186,7 +186,8 @@ func TestOnlyAValueTheOldEnumAllowedStops(t *testing.T) {
 	filed, _ := resolved.Types.Get("filed")
 	old := *filed
 	old.Attributes = schema.NewOrdered[*schema.ResolvedAttribute]()
-	old.Attributes.Set("kind", &schema.ResolvedAttribute{Name: "kind", Enum: []string{"service", "lib", "gadget"}})
+	old.Attributes.Set("kind", &schema.ResolvedAttribute{Name: "kind", Enum: []string{"service", "lib", "gadget"},
+		RenamedValues: []schema.ValueRename{{Old: "gizmo", New: "gadget"}}})
 	old.Attributes.Set("langs", &schema.ResolvedAttribute{Name: "langs", Items: &schema.ResolvedAttribute{Enum: []string{"golang", "rust", "cobol"}}})
 	was.Types.Set("filed", &old)
 
@@ -200,6 +201,12 @@ func TestOnlyAValueTheOldEnumAllowedStops(t *testing.T) {
 	write(t, root, "filed/a.md", "---\ntype: filed\nkind: gadget\nlangs: [cobol]\n---\n")
 	res = renamesFrom(t, root, was, resolved)
 	if len(res.Conflicts) != 2 || res.Conflicts[0].Code != "value_unmapped" || res.Conflicts[0].Field != "kind" || res.Conflicts[1].Field != "uses" {
+		t.Fatalf("got %+v", res.Conflicts)
+	}
+	// The old enum took a former value of its own too.
+	write(t, root, "filed/a.md", "---\ntype: filed\nkind: gizmo\n---\n")
+	res = renamesFrom(t, root, was, resolved)
+	if len(res.Conflicts) != 1 || res.Conflicts[0].Code != "value_unmapped" || !strings.Contains(res.Conflicts[0].Reason, "'gizmo'") {
 		t.Fatalf("got %+v", res.Conflicts)
 	}
 }
@@ -264,6 +271,10 @@ func TestCommentsInsideAList(t *testing.T) {
 		{"a value twice, no comment inside", "uses: # why\n- golang\n- go\n", "uses: # why\n- go\n", false},
 		{"a former name beside an empty one", "langs:\n- golang # old\nuses:\n", "uses:\n- go\n", true},
 		{"a former name beside an equal one", "langs:\n- go # old\nuses: [go]\n", "uses: [go]\n", true},
+		{"a comment beside an equal former name", "langs: [go] # moved in 2024\nuses: [go]\n", "uses: [go]\n", true},
+		{"a comment beside a former name that fills an empty one", "langs: [golang] # moved in 2024\nuses:\n", "uses:\n- go\n", true},
+		{"a comment beside a former name with no value", "langs: # ask first\nuses: [go]\n", "uses: [go]\n", true},
+		{"a comment on the current name's line", "langs: [go]\nuses: [go] # why\n", "uses: [go] # why\n", false},
 		{"an item under an anchor", "uses:\n- &g golang # old\n- rust\nother: *g\n", "uses:\n- &g go # old\n- rust\nother: golang\n", false},
 	}
 	for _, c := range cases {

@@ -1,0 +1,1 @@
+note: the enum of component.kind does not list the value of 1 entity. The compared schema already had the rename, so khub cannot tell whether that rename dropped the value. `khub validate` names the entities, and `khub schema migrate --against <ref>` compares with the schema before the rename

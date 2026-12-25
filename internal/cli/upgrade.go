@@ -96,6 +96,7 @@ func registerUpgrade(root *cobra.Command) {
 					Note("the preset was not read, so `schema_drift` lists nothing: " + result.PresetMissing)
 				}
 				noteUnmatched("upgrade", result.Unmatched)
+				noteUnjudged(result.Unjudged)
 				if result.NotCompared != "" {
 					Note("the schema before this upgrade could not be read, so what the upgrade removes from it was not compared: " + result.NotCompared)
 				}
@@ -307,6 +308,7 @@ func upgradePayload(
 	payload.Set("locations_kept", locations)
 	payload.Set("schema_changes", changeRecords(result.SchemaChanges))
 	payload.Set("losses", lossRecords(result.Losses))
+	payload.Set("dropped_values", droppedValueRecords(result.DroppedValues))
 	return payload
 }
 
@@ -369,6 +371,7 @@ func printSchemaChanges(result *workspace.UpgradeResult) {
 	for _, l := range result.Losses {
 		fmt.Printf("left unread in its files: %s\n", l)
 	}
+	printDroppedValues(result.DroppedValues)
 }
 
 // locationText is a location as the text report prints it, the way `khub

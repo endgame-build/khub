@@ -90,6 +90,7 @@ func schemaMigrate(ref string, stated bool, opt rename.Options, format string) e
 		Note("entities hold values the schema no longer allows. If one has a new name, " +
 			"declare it in renamed_values and run `khub schema migrate` again")
 	}
+	noteUnjudged(plan.Unjudged)
 	if plan.Executed && !plan.Idle() {
 		noteStaleIndex(root)
 	}
@@ -143,16 +144,7 @@ func migratePayload(plan *rename.Plan, ref, commit string) *omap.Map {
 	payload.Set("templates", referenceRecords("path", plan.Templates))
 	payload.Set("losses", lossRecords(plan.Losses))
 	payload.Set("undeclared_keys", undeclaredKeyRecords(plan.Undeclared))
-	dropped := make([]any, 0, len(plan.Dropped))
-	for _, d := range plan.Dropped {
-		rec := omap.New()
-		rec.Set("type", d.Type)
-		rec.Set("field", d.Field)
-		rec.Set("value", d.Value)
-		rec.Set("entities", d.Entities)
-		dropped = append(dropped, rec)
-	}
-	payload.Set("dropped_values", dropped)
+	payload.Set("dropped_values", droppedValueRecords(plan.Dropped))
 	payload.Set("unreadable", strList(plan.Unread))
 	payload.Set("dry_run", !plan.Executed)
 	return payload
@@ -193,11 +185,9 @@ func printPlan(plan *rename.Plan) {
 	for _, k := range plan.Undeclared {
 		fmt.Println(k.Line())
 	}
-	for _, d := range plan.Dropped {
-		fmt.Printf("dropped value %s.%s '%s': %s\n", d.Type, d.Field, d.Value, entityCount(d.Entities))
-	}
+	printDroppedValues(plan.Dropped)
 	switch {
-	case plan.Idle() && len(plan.Undeclared)+len(plan.Dropped)+len(plan.Queries)+len(plan.Templates)+len(plan.Unread) > 0:
+	case plan.Idle() && len(plan.Undeclared)+len(plan.Dropped)+plan.Unjudged.Entities+len(plan.Queries)+len(plan.Templates)+len(plan.Unread) > 0:
 		fmt.Println("no declared rename left to apply")
 	case plan.Idle():
 		fmt.Println("nothing to do")
@@ -205,6 +195,37 @@ func printPlan(plan *rename.Plan) {
 		fmt.Println("dry run — nothing written; pass --execute to migrate")
 	default:
 		fmt.Printf("Migrated %s\n", entityCount(len(plan.Migrated)))
+	}
+}
+
+// droppedValueRecords are the values an enum no longer lists, as JSON.
+func droppedValueRecords(values []migrate.DroppedValue) []any {
+	out := make([]any, 0, len(values))
+	for _, d := range values {
+		rec := omap.New()
+		rec.Set("type", d.Type)
+		rec.Set("field", d.Field)
+		rec.Set("value", d.Value)
+		rec.Set("entities", d.Entities)
+		out = append(out, rec)
+	}
+	return out
+}
+
+func printDroppedValues(values []migrate.DroppedValue) {
+	for _, d := range values {
+		fmt.Printf("dropped value %s.%s '%s': %s\n", d.Type, d.Field, d.Value, entityCount(d.Entities))
+	}
+}
+
+// noteUnjudged says how many entities hold a value that an earlier rename may
+// have dropped.
+func noteUnjudged(u migrate.Unjudged) {
+	if u.Entities > 0 {
+		Note(fmt.Sprintf("the enum of %s does not list the value of %s. The compared schema already had the rename, "+
+			"so khub cannot tell whether that rename dropped the value. `khub validate` names the entities, and "+
+			"`khub schema migrate --against <ref>` compares with the schema before the rename",
+			strings.Join(u.Fields, ", "), entityCount(u.Entities)))
 	}
 }
 

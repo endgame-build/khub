@@ -62,13 +62,22 @@ func TestSetItems(t *testing.T) {
 
 // Only the comments a rewrite of the value would drop count, in the first
 // document alone.
-func TestCommentsBelow(t *testing.T) {
+func TestCommentsLost(t *testing.T) {
 	text := "a: # on the key's line\n- x\n# inside\n- y\nb: 1 # b\n# between\nc: { d: [x] }\n---\nb:\n- x\n# later\n- y\n"
 	paths := [][]string{{"a"}, {"b"}, {"c"}, {"c", "d"}, {"e"}}
-	if got, want := CommentsBelow(text, "yaml", paths), []bool{true, false, false, false, false}; !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+	for _, tt := range []struct {
+		key  bool
+		want []bool
+	}{{false, []bool{true, false, false, false, false}}, {true, []bool{true, true, false, false, false}}} {
+		var removals []Removal
+		for _, p := range paths {
+			removals = append(removals, Removal{p, tt.key})
+		}
+		if got := CommentsLost(text, "yaml", removals); !slices.Equal(got, tt.want) {
+			t.Errorf("key %v: got %v, want %v", tt.key, got, tt.want)
+		}
 	}
-	if got := CommentsBelow("---\na:\n- x # c\n---\nBody\n", "md", paths[:1]); !got[0] {
+	if got := CommentsLost("---\na:\n- x # c\n---\nBody\n", "md", []Removal{{Path: paths[0]}}); !got[0] {
 		t.Error("the comment in the frontmatter was missed")
 	}
 }

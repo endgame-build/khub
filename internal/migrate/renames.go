@@ -100,11 +100,11 @@ func (p *plan) takeFormer(prefix []string, rtype *schema.ResolvedType, name stri
 		case !taken:
 			p.rename(prefix, old, name)
 		case !evolve.Holds(v, nil) || sameValue(a, v, cur):
-			p.lists = append(p.lists, listEdit{path: at(prefix, old)})
+			p.lists = append(p.lists, listEdit{path: at(prefix, old), gone: true})
 			p.meta.Delete(old)
 			p.change(OpDeleteKey, old, v, nil)
 		case !evolve.Holds(cur, nil):
-			p.lists = append(p.lists, listEdit{path: at(prefix, old), into: name})
+			p.lists = append(p.lists, listEdit{path: at(prefix, old), gone: true, into: name})
 			p.meta.Set(name, v)
 			p.meta.Delete(old)
 			p.change(OpRenameKey, old, old, name)
@@ -126,7 +126,7 @@ func (pl planner) allowed(typeName string, a *schema.ResolvedAttribute) func(val
 		return func(string) bool { return true }
 	}
 	enum := oldEnum(pl.was, typeName, a)
-	return func(value string) bool { return enum != nil && slices.Contains(enum.Enum, value) }
+	return func(value string) bool { return took(enum, value) }
 }
 
 // typeIn is the type name of was, nil when was is not known or has none.
@@ -229,10 +229,12 @@ func (p *plan) mapValues(prefix []string, rtype *schema.ResolvedType, rel string
 }
 
 // listEdit is what a rewrite does to one value, addressed in the text as it
-// stands. With no items the value is written again whole, or its key goes, and
-// the comments inside it go too. into is the empty key its value moves under.
+// stands. With no items the value is written again whole, and the comments
+// inside it go. gone says that its key goes too, with the comment beside it, and
+// into is the empty key its value moves under.
 type listEdit struct {
 	path  []string
+	gone  bool
 	into  string
 	items []canon.ItemEdit
 }
@@ -255,8 +257,8 @@ func (p *plan) written(prefix []string, name string) []string {
 }
 
 // editLists applies the list items the plans change to text, and reports for
-// each plan whether comments inside a list are lost, because the splice has to
-// write that list again.
+// each plan whether comments are lost, because the splice has to write a list
+// again or takes a key away.
 func editLists(text, format string, plans []*plan) (string, []bool) {
 	lost := make([]bool, len(plans))
 	if format != "md" && format != "yaml" {
@@ -270,7 +272,7 @@ func editLists(text, format string, plans []*plan) (string, []bool) {
 		}
 	}
 	// Half by half, so one item that cannot be edited costs its own list only.
-	whole := [][]string{}
+	whole := []canon.Removal{}
 	from := []int{}
 	var apply func(lo, hi int)
 	apply = func(lo, hi int) {
@@ -291,13 +293,13 @@ func editLists(text, format string, plans []*plan) (string, []bool) {
 		}
 		for i := lo; i < hi; i++ {
 			if lists[i].items == nil {
-				whole, from = append(whole, lists[i].path), append(from, owner[i])
+				whole, from = append(whole, canon.Removal{Path: lists[i].path, Key: lists[i].gone}), append(from, owner[i])
 			}
 		}
 	}
 	apply(0, len(lists))
 	if len(whole) > 0 {
-		for i, held := range canon.CommentsBelow(text, format, whole) {
+		for i, held := range canon.CommentsLost(text, format, whole) {
 			lost[from[i]] = lost[from[i]] || held
 		}
 	}
@@ -404,11 +406,20 @@ type DroppedValue struct {
 	Entities           int
 }
 
-// Dropped lists the values the entities of idx hold that was allowed and
-// resolved no longer does, in the schema's order and then in the entities'. The
-// renames have to be applied already.
-func Dropped(was, resolved *schema.ResolvedSchema, idx *index.Index) []DroppedValue {
-	out := []DroppedValue{}
+// Unjudged counts the entities whose value khub cannot judge: the enum does not
+// list it, and was had renamed the field or its values before, so the value may
+// have gone away with that rename. Fields are the ones that hold them.
+type Unjudged struct {
+	Entities int
+	Fields   []string
+}
+
+// Unlisted lists the values the entities of idx hold that was allowed and
+// resolved no longer does, in the schema's order and then in the entities', and
+// counts the ones it cannot judge. The renames have to be applied already.
+func Unlisted(was, resolved *schema.ResolvedSchema, idx *index.Index) ([]DroppedValue, Unjudged) {
+	dropped, unjudged := []DroppedValue{}, Unjudged{}
+	counted := map[index.Node]bool{}
 	for _, typeName := range resolved.Types.Keys() {
 		rtype, _ := resolved.Types.Get(typeName)
 		old := typeIn(was, typeName)
@@ -417,11 +428,11 @@ func Dropped(was, resolved *schema.ResolvedSchema, idx *index.Index) []DroppedVa
 		}
 		for _, name := range rtype.Attributes.Keys() {
 			a, _ := rtype.Attributes.Get(name)
-			had := slices.ContainsFunc(at(a.RenamedFrom, name), old.Attributes.Has)
-			if a.EnumHolder() == nil || !had {
+			if a.EnumHolder() == nil {
 				continue
 			}
-			before, now, first := oldEnum(was, typeName, a), a.EnumHolder().Enum, len(out)
+			had := earlierField(old, a)
+			first := len(dropped)
 			for _, n := range idx.Order {
 				if n.Type != typeName {
 					continue
@@ -429,21 +440,58 @@ func Dropped(was, resolved *schema.ResolvedSchema, idx *index.Index) []DroppedVa
 				seen := map[string]bool{}
 				for _, item := range values.Items(idx.Meta[n].Value(name)) {
 					value := values.Str(item)
-					if !values.Present(item) || seen[value] || slices.Contains(now, value) || before != nil && !slices.Contains(before.Enum, value) {
+					if !values.Present(item) || seen[value] || slices.Contains(a.EnumHolder().Enum, value) {
 						continue
 					}
 					seen[value] = true
-					i := slices.IndexFunc(out[first:], func(d DroppedValue) bool { return d.Value == value })
-					if i < 0 {
-						i = len(out) - first
-						out = append(out, DroppedValue{typeName, name, value, 0})
+					if !had.anyValue && !took(oldEnum(was, typeName, a), value) {
+						if had.renamed && (len(a.RenamedFrom) > 0 || len(a.ValueRenames()) > 0) {
+							counted[n] = true
+							if field := typeName + "." + name; !slices.Contains(unjudged.Fields, field) {
+								unjudged.Fields = append(unjudged.Fields, field)
+							}
+						}
+						continue
 					}
-					out[first+i].Entities++
+					i := slices.IndexFunc(dropped[first:], func(d DroppedValue) bool { return d.Value == value })
+					if i < 0 {
+						i = len(dropped) - first
+						dropped = append(dropped, DroppedValue{typeName, name, value, 0})
+					}
+					dropped[first+i].Entities++
 				}
 			}
 		}
 	}
+	unjudged.Entities = len(counted)
+	return dropped, unjudged
+}
+
+// earlier is what an old type says of a field under its name and its former
+// ones: whether one of them took any value, as free text and a relation do, and
+// whether one declared a rename of its own.
+type earlier struct{ anyValue, renamed bool }
+
+func earlierField(old *schema.ResolvedType, a *schema.ResolvedAttribute) earlier {
+	var out earlier
+	for _, name := range at(a.RenamedFrom, a.Name) {
+		if oa, isAttr := old.Attributes.Get(name); isAttr {
+			out.anyValue = out.anyValue || oa.EnumHolder() == nil
+			out.renamed = out.renamed || len(oa.RenamedFrom) > 0 || len(oa.ValueRenames()) > 0
+		} else if old.Relations.Has(name) {
+			out.anyValue = true
+		}
+	}
 	return out
+}
+
+// took reports whether enum listed value or renamed it. A nil enum listed none.
+func took(enum *schema.ResolvedAttribute, value string) bool {
+	if enum == nil {
+		return false
+	}
+	_, former := enum.CurrentValue(value)
+	return former || slices.Contains(enum.Enum, value)
 }
 
 // HoldsValue reports whether meta holds one of olds in the field name, or

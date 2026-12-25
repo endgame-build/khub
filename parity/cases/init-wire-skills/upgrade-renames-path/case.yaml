@@ -2,6 +2,7 @@
 # in the path the workspace keeps, moves no file, and says so. `add` then works
 # under the new name and `check` still sees a file in the wrong folder. A former
 # value that places a file stops the run, and by hand the template comes first.
+# Two placeholders that become one field refuse the upgrade.
 steps:
 - sh: |
     mkdir -p src/kb
@@ -50,3 +51,15 @@ steps:
 - argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
 - sh: "perl -pi -e 's|\\{team\\}|{owner}|' ws/.khub/storage.yaml"
 - argv: ["-C", "ws", "schema", "types", "--format", "json"]
+- sh: |
+    mkdir -p src/two && cp src/kb/policy.yaml src/two/
+    printf "storage:\n  component: { layout: file, path: 'components/{owner}/{lead}/{slug}.md' }\n" > src/two/storage.yaml
+    printf 'version: "1.0.0"\nontology:\n  entities:\n    component:\n      attributes:\n        owner: { type: text }\n        lead: { type: text }\n' > src/two/ontology.yaml
+- argv: ["init", "two", "ws2", "--preset-source", "src", "--no-wire", "--format", "json"]
+- sh: |
+    mkdir -p ws2/components/ana/bo
+    printf -- '---\ntype: component\ntitle: Web\nowner: ana\nlead: bo\n---\n' > ws2/components/ana/bo/web.md
+    printf "storage:\n  component: { layout: file, path: 'components/{team}/{slug}.md' }\n" > src/two/storage.yaml
+    printf 'version: "2.0.0"\nontology:\n  entities:\n    component:\n      attributes:\n        team: { type: text, renamed_from: [owner, lead] }\n' > src/two/ontology.yaml
+- argv: ["-C", "ws2", "upgrade", "--no-wire", "--dry-run", "--format", "json"]
+- argv: ["-C", "ws2", "upgrade", "--no-wire", "--format", "json"]

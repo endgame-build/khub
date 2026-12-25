@@ -245,6 +245,34 @@ func TestUpgradeRenamesThePlaceholderOfAKeptPath(t *testing.T) {
 	}
 }
 
+// The values an enum no longer lists are the upgrade's to name, whether the
+// field had an enum before or took anything.
+func TestUpgradeListsTheValuesItDrops(t *testing.T) {
+	root, src := renameWorkspace(t)
+	next := strings.NewReplacer("tone: { enum: [quiet, loud] }", "tone: { enum: [loud] }", "kept: { type: text }", "kept: { enum: [no] }", "1.0.0", "2.0.0").
+		Replace(readFile(t, filepath.Join(src, "note", "ontology.yaml")))
+	releasePreset(t, src, next, lossStorage)
+	want := []migrate.DroppedValue{{Type: "note", Field: "kept", Value: "yes it is", Entities: 1}, {Type: "note", Field: "tone", Value: "quiet", Entities: 1}}
+	for _, opt := range []UpgradeOptions{{DryRun: true}, {}} {
+		if got := mustUpgrade(t, root, opt).DroppedValues; !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v", got)
+		}
+	}
+	if again := mustUpgrade(t, root, UpgradeOptions{}); len(again.DroppedValues) != 0 {
+		t.Errorf("a second upgrade lists %+v", again.DroppedValues)
+	}
+}
+
+func TestUpgradeCountsTheValuesOfAnEarlierRename(t *testing.T) {
+	root, src := renameWorkspace(t)
+	releaseRenames(t, src)
+	mustUpgrade(t, root, UpgradeOptions{})
+	writeFile(t, filepath.Join(root, "notes", "b.md"), "---\ntype: note\ntone: shrill\n---\n")
+	if got := mustUpgrade(t, root, UpgradeOptions{}).Unjudged; got.Entities != 1 || !reflect.DeepEqual(got.Fields, []string{"note.tone"}) {
+		t.Errorf("got %+v", got)
+	}
+}
+
 // Two placeholders that became one field would need two directories of one
 // name, so the entities under two different ones would vanish.
 func TestUpgradeStopsOnTwoPlaceholdersThatBecameOne(t *testing.T) {

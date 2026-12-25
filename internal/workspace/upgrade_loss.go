@@ -21,8 +21,8 @@ import (
 )
 
 // compareSchemas holds the schema the workspace had against next, the one the
-// upgrade gives it. It fills RemovedTypes, SchemaChanges and Losses, and
-// refuses while a loss is not accepted by name. The candidate's entities are
+// upgrade gives it. It fills RemovedTypes, SchemaChanges, Losses
+// and DroppedValues, and refuses while a loss is not accepted by name. The candidate's entities are
 // counted, already migrated.
 //
 // old is nil when the schema did not resolve, for oldErr. What its ontology and
@@ -34,6 +34,7 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	result.RemovedTypes = []string{}
 	result.SchemaChanges = []introspect.Change{}
 	result.Losses = []errs.Loss{}
+	result.DroppedValues = []migrate.DroppedValue{}
 	partial := old == nil
 	var statuses map[string][]string
 	if partial {
@@ -106,6 +107,7 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	}
 	losses = append(losses, accepted...)
 	result.Losses = append(result.Losses, losses...)
+	result.DroppedValues, result.Unjudged = migrate.Unlisted(old, next, index.Filter(is, index.StrayNodes(is)))
 	result.Unmatched = UnmatchedLosses(opt.AcceptLoss, losses)
 	return nil
 }

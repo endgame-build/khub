@@ -1,0 +1,6 @@
+Initialized kb workspace at ws
+index.md created
+
+Agent skill not installed. To install:
+  cd ws && npx skills add endgame-build/khub
+In Claude Code: /plugin marketplace add endgame-build/khub, then /plugin install khub@khub

@@ -178,7 +178,7 @@ What counts:
 - A base field a type redeclares is no loss when the redeclaration goes, because the base block still declares the field. Neither is a field that becomes a relation, or the reverse.
 - An `x-` key counts only when the old schema declares it.
 
-An upgrade that removes elements no entity holds goes through and names what it removed. `removed_types` lists the types. `schema_changes` lists the rest as `{op, path, from, to}`, the rows of [`khub schema diff`](#workspace), with `op` one of `removed`, `renamed` and `changed`. Additions are left out. `losses` lists the accepted losses. The three are empty under `--no-schema`. Text prints `removed from your schema, renamed or changed in it:` with one indented line per change, then `left unread in its files: <kind> <name> (<n> entities)`, with the unreadable paths behind the count.
+An upgrade that removes elements no entity holds goes through and names what it removed. `removed_types` lists the types. `schema_changes` lists the rest as `{op, path, from, to}`, the rows of [`khub schema diff`](#workspace), with `op` one of `removed`, `renamed` and `changed`. Additions are left out. `losses` lists the accepted losses. `dropped_values` lists the values entities hold that an enum no longer lists, as [`khub schema migrate`](#renaming-fields-relations-and-values) does, and none of them stops the upgrade. The four are empty under `--no-schema`. Text prints `removed from your schema, renamed or changed in it:` with one indented line per change, then `left unread in its files: <kind> <name> (<n> entities)`, with the unreadable paths behind the count, and `dropped value <type>.<field> '<value>': <n> entities`.
 
 When the workspace's schema does not resolve, its ontology and storage are compared without the policy, and only removals are listed. An invalid policy, a `policy.yaml` that does not parse and a type's own `status` from an older khub are judged that way.
 
@@ -310,6 +310,8 @@ What it changes:
   - The new name is a query option such as `tag`, or the query filters on the new name too.
 - **The lens conditions (`when`) of body templates.**
 
+Merging two names or values into one also changes the answers of the saved queries and template conditions that use the current name already, because more entities hold it.
+
 `index.md` names relations and stays as it is, because a hand edit in it would be lost. A `note:` says when it lags, and `khub reindex` regenerates it.
 
 What each entity ends up with:
@@ -320,7 +322,7 @@ What each entity ends up with:
 | both names with the same value, or a former name with no value | the former key goes |
 | both names, the current one empty | the current name takes the value |
 | both names with different values | the run stops (`rename_conflict`) and names the entity and both values |
-| in a field with a declared rename of its name or its values, a value that the compared schema allowed, the enum no longer lists and no rename maps | the run stops (`value_unmapped`) and names the value and the allowed ones |
+| in a field with a declared rename of its name or its values, a value that the compared schema allowed, also as a former value, the enum no longer lists and no rename maps | the run stops (`value_unmapped`) and names the value and the allowed ones |
 | in such a field, a value that was invalid before the change too | it stays as it is, and `khub validate` reports it |
 | a former value in a field that places the entity's file (a [path template](schema.md#nested-storage-path-templates)) | the run stops (`rename_conflict`), because the file would have to move |
 
@@ -328,7 +330,7 @@ One such entity or collection row stops the whole run with nothing written. `khu
 
 #### What a rewrite changes besides
 
-- A list that would hold one value twice, because it held the former value and the current one, is written again without the second. A former key that goes, because the current name holds the same value or takes it, goes with its lines. A comment inside such a list or value is lost, and so is every comment of a file whose YAML khub cannot edit in place, such as one with an explicit `? key`. The entity then has `reemitted: true`, and the plan's line ends in `comments not kept`.
+- A list that would hold one value twice, because it held the former value and the current one, is written again without the second. A former key that goes, because the current name holds the same value or takes it, goes with its lines. A comment inside such a list, or on the lines of such a key, is lost, and so is every comment of a file whose YAML khub cannot edit in place, such as one with an explicit `? key`. The entity then has `reemitted: true`, and the plan's line ends in `comments not kept`.
 - Line endings become LF in a file that is rewritten, as in every khub write.
 - A JSON or JSONL file that is rewritten is written whole in khub's layout, so its spacing changes and a number may be spelled another way (`1.50` becomes `1.5`).
 
@@ -336,7 +338,9 @@ One such entity or collection row stops the whole run with nothing written. `khu
 
 A change that is committed already shows no difference against `HEAD`. So the command also lists the keys entities hold and no type declares, the rows `check` gives under [`undeclared_keys`](#reading-check-output), and a `note:` names `--against`. It never prints `nothing to do` while there are any. Without git, or without a commit, a `note:` says that dropped names were not checked, and the declared renames still apply. An explicit `--against` that cannot be read refuses as it does for [`schema diff`](#schema-changes-since-a-commit).
 
-An enum value that got a new name with nothing declared stops nothing, because no name is lost. The plan lists each value entities hold that the compared schema allowed and the enum no longer does, with the number of entities, and a `note:` says to declare it in `renamed_values`. In a field that has a declared rename, such a value stops the run (`value_unmapped`).
+An enum value that got a new name with nothing declared stops nothing, because no name is lost. The plan lists each value entities hold that the compared schema allowed and the enum no longer does, with the number of entities, and a `note:` says to declare it in `renamed_values`. Free text or a relation that became the enum field allowed every value, so each one the enum does not list is there. In a field that had an enum and has a declared rename, such a value stops the run (`value_unmapped`). `khub upgrade` gives the same list and the same stop.
+
+A compared schema that has the rename already cannot say whether a value went away with it. The run then goes on, and a `note:` gives the number of entities whose value the enum of such a field does not list. `khub validate` names them, and `--against <ref>` compares with the schema before the rename.
 
 **Entities the path no longer reaches.** A type's `path` can change in the same edit as its fields. When the compared schema placed an entity in a file and the schema now does not read it there, the run refuses (`location_conflict`, exit 2) and names each entity and its file. Move the files, correct the path, or leave the entities unread with `--accept-loss <type>`. What `.khub/ignore` excludes is not counted.
 
@@ -356,7 +360,7 @@ An enum value that got a new name with nothing declared stops nothing, because n
 | `migrated` | the entities, in the shape `khub upgrade` gives |
 | `reviews_lapsed` | the ids whose review counted before and does not after |
 | `saved_queries`, `templates` | `{name, type, rewritten, changes}` and `{path, type, rewritten, changes}`. `rewritten: false` is one to edit by hand |
-| `losses` | the accepted losses |
+| `losses` | the accepted losses. A type that stays in the schema counts the entities its path no longer reaches |
 | `undeclared_keys` | the rows of `check` |
 | `dropped_values` | `{type, field, value, entities}` for each value the compared schema allowed, the enum no longer lists and no rename maps |
 | `unreadable` | the entity files khub cannot read, which stay as they are |

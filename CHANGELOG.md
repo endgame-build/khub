@@ -44,7 +44,8 @@ without the keys works with every version as before.
   is written whole, and a rewritten file gets LF line endings. The filters of a
   saved query that states its type, and the type's body template, follow the new
   names. A query with `count` or `via`, or whose answer a merge of two names would
-  change, is listed instead. The preview lists each entity, the reviews that
+  change, is listed instead. A changed path that no longer reaches an entity's
+  file stops the run and names both (`location_conflict`). The preview lists each entity, the reviews that
   lapse, the undeclared keys entities hold and the values an enum lost with no
   `renamed_values`. It refuses, with nothing written, when the schema lost an
   element with no rename declared (`undeclared_rename`, or `--accept-loss
@@ -59,7 +60,14 @@ without the keys works with every version as before.
   `saved_queries` and `templates`. An entity that needs a person's choice stops
   the upgrade with `rename_conflict` or `value_unmapped`, and nothing is written.
   A path template the workspace keeps takes the new name of its field, and so do
-  an `id_prefix` and `locked_relations` the workspace added. No file moves.
+  an `id_prefix` and `locked_relations` the workspace added. No file moves. A
+  template that places files by two fields which became one stops the upgrade
+  (`location_conflict`).
+- **`khub upgrade` lists the values an enum no longer allows** while entities hold
+  them, as `dropped_values` at the end of the JSON and in the text.
+- **`khub upgrade` never leaves an entity behind in silence.** It compares the
+  entities khub reads before and after, and refuses with `location_conflict` when
+  one of a type that stays is gone.
 - **A former name that comes back is reported and refused.** After a rename, a
   branch cut before it can add an entity under the old name. `khub validate`
   fails on it and names `khub schema migrate --execute`. `add`, `edit`, `link`
