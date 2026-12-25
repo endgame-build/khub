@@ -1021,15 +1021,23 @@ func renameKeys(text string, toks token.Tokens, have *omap.Map, renames []Rename
 		if !ok {
 			return "", ErrNoSplice
 		}
-		tok := toks[ki]
-		lead := leadLen(tok.Origin)
-		core := strings.TrimRight(tok.Origin[lead:], spaceChars)
-		if core == "" || strings.ContainsAny(core, breakChars) {
+		if !setCore(toks[ki], rendered) {
 			return "", ErrNoSplice
 		}
-		tok.Origin = tok.Origin[:lead] + rendered + tok.Origin[lead+len(core):]
 	}
 	return reconcat(toks, text), nil
+}
+
+// setCore replaces a token's text and keeps the space around it. It reports
+// false for a token with no text, or with text on several lines.
+func setCore(tok *token.Token, text string) bool {
+	lead := leadLen(tok.Origin)
+	core := strings.TrimRight(tok.Origin[lead:], spaceChars)
+	if core == "" || strings.ContainsAny(core, breakChars) {
+		return false
+	}
+	tok.Origin = tok.Origin[:lead] + text + tok.Origin[lead+len(core):]
+	return true
 }
 
 // renderKey renders a mapping key the way emitEntry would. Reports false for a

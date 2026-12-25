@@ -74,6 +74,9 @@ type AttrDecl struct {
 	Pattern  *string
 	Fields   *Ordered[*AttrDecl] // nil = not declared
 	Items    *AttrDecl           // nil = not declared
+	// The declared renames (see renames.go).
+	RenamedFrom   []string
+	RenamedValues []ValueRename
 }
 
 // ToDecl is the `to:` union — a single type name (or the literal "any"), or a
@@ -94,6 +97,8 @@ type RelationDecl struct {
 	Inverse  *string
 	// `check` reports elementary and self cycles over every acyclic predicate.
 	Acyclic bool
+	// The declared former names (see renames.go).
+	RenamedFrom []string
 }
 
 // RetentionDecl is a type's end-of-life rule, authored in policy as
@@ -801,7 +806,9 @@ func buildAttrDecl(v any, loc []string, c *vocabCollector) *AttrDecl {
 	if iv, has := m.Get("items"); has {
 		ad.Items = buildAttrDecl(iv, at(loc, "items"), c)
 	}
-	addExtras(m, loc, c, "type", "required", "default", "enum", "pattern", "fields", "items")
+	ad.RenamedFrom = takeRenamedFrom(m, loc, c)
+	ad.RenamedValues = takeRenamedValues(m, loc, c)
+	addExtras(m, loc, c, "type", "required", "default", "enum", "pattern", "fields", "items", keyRenamedFrom, keyRenamedValues)
 	return ad
 }
 
@@ -821,7 +828,8 @@ func buildRelationDecl(v any, loc []string, c *vocabCollector) *RelationDecl {
 	rd.Required = takeBool(m, "required", loc, c)
 	rd.Inverse = takeStrOrNil(m, "inverse", loc, c)
 	rd.Acyclic = takeBool(m, "acyclic", loc, c)
-	addExtras(m, loc, c, "to", "many", "required", "inverse", "acyclic")
+	rd.RenamedFrom = takeRenamedFrom(m, loc, c)
+	addExtras(m, loc, c, "to", "many", "required", "inverse", "acyclic", keyRenamedFrom)
 	return rd
 }
 

@@ -19,6 +19,14 @@ overwrite a broken ontology, or one a newer khub wrote, and exit 0. It now stops
 with exit 2. Install the newer khub or repair the file.
 `--accept-loss schema:unreadable` replaces the schema as before.
 
+**A field, a relation or an enum value can be renamed without losing its data.**
+Declare the rename in the ontology and run `khub schema migrate`. khub 0.39.0
+and older refuse a schema that holds the new keys (`raw_linkml_smuggled`), so
+everyone who works on a workspace upgrades khub before the first rename is
+merged. A plain `khub upgrade` with khub 0.39.0 does not refuse: it replaces
+the edited ontology and leaves it in `.khub/ontology.yaml.bak`. A schema
+without the keys works with every version as before.
+
 **A CI run with `khub validate --strict` can turn red on data that passed
 before.** `--strict` now also rejects undeclared keys inside an object field.
 Run `khub check` to list them under `undeclared_keys`. Correct the key, declare
@@ -26,6 +34,51 @@ it in the ontology, or start its name with `x-`.
 
 ### Added
 
+- **Declared renames.** Under `annotations.khub`, a relationship takes
+  `renamed_from: [<old name>, …]` and a value type takes
+  `renamed_values: { <old>: <new> }`. An `attribute` declaration and khub's own
+  vocabulary take both. A rename that could be read two ways refuses to load
+  (`schema_error`), such as a former name the type still declares or one that
+  two fields claim. So does a schema whose path template or `default` still has
+  a former name or value. `khub schema`, `schema diff` and `schema diff --against`
+  show a rename as a rename. See [Renaming](docs/schema.md#renaming).
+- **`khub schema migrate` moves entities to the declared names.** It compares the
+  schema with a commit (`--against`, `HEAD` by default), previews by default and
+  writes with `--execute`. In Markdown and YAML only the renamed keys and values
+  change, and the plan names an entity that loses comments. A JSON or JSONL file
+  is written whole, and a rewritten file gets LF line endings. The filters of a
+  saved query that states its type, and the type's body template, follow the new
+  names. A query with `count` or `via`, or whose answer a merge of two names would
+  change, is listed instead. A changed path that no longer reaches an entity's
+  file stops the run and names both (`location_conflict`). The preview lists each entity, the reviews that
+  lapse, the undeclared keys entities hold and the values an enum lost with no
+  `renamed_values`. It refuses, with nothing written, when the schema lost an
+  element with no rename declared (`undeclared_rename`, or `--accept-loss
+  <name>`), an entity holds different values under the old and the new name
+  (`rename_conflict`), or it holds a value the old enum allowed, the new one does
+  not list and no `renamed_values` maps (`value_unmapped`). A second run changes
+  nothing. An interrupted run is rolled back, and one that was killed leaves a
+  journal that `khub doctor` names. See [Renaming fields, relations and
+  values](docs/cli.md#renaming-fields-relations-and-values).
+- **`khub upgrade` applies the renames a preset ships**, in the same transaction
+  as the schema. `migrated` lists the entities, and the JSON gains
+  `saved_queries` and `templates`. An entity that needs a person's choice stops
+  the upgrade with `rename_conflict` or `value_unmapped`, and nothing is written.
+  A path template the workspace keeps takes the new name of its field, and so do
+  an `id_prefix` and `locked_relations` the workspace added. No file moves. A
+  template that places files by two fields which became one stops the upgrade
+  (`location_conflict`).
+- **`khub upgrade` lists the values an enum no longer allows** while entities hold
+  them, as `dropped_values` at the end of the JSON and in the text.
+- **`khub upgrade` never leaves an entity behind in silence.** It compares the
+  entities khub reads before and after, and refuses with `location_conflict` when
+  one of a type that stays is gone.
+- **A former name that comes back is reported and refused.** After a rename, a
+  branch cut before it can add an entity under the old name. `khub validate`
+  fails on it and names `khub schema migrate --execute`. `add`, `edit`, `link`
+  and `unlink` refuse a former name (`field_renamed`) and suggest the current
+  one, and `remove` still refuses while an edge under a former relation name
+  points at the entity. `check` leaves such a name out of `undeclared_keys`.
 - **`khub upgrade` refuses to leave data unread** (`upgrade_data_loss`, exit 2,
   `--dry-run` included). It names each type, field and relation with the number
   of entities that hold it, in the message and as `losses` in the JSON envelope.
@@ -110,6 +163,12 @@ it in the ontology, or start its name with `x-`.
 - **`khub upgrade` refuses a `location_conflict` when only the policy does not
   resolve.** It used to drop the workspace's location and hide the entities
   there.
+- **`location_conflict` and `upgrade_data_loss` say to repair the policy first**
+  when `policy.yaml` does not resolve, and give its error. The commands they
+  suggest cannot run before that.
+- **`upgrade_loss_unknown` names an interrupted upgrade.** When an earlier run left
+  a journal, the message says so and how to restore the files, as `khub doctor`
+  does.
 - **An upgrade refusal names a symlink by its place in the workspace.** The
   message held the path of a temporary copy.
 - **`khub init` accepts a new git repository.** A directory that holds only
@@ -125,6 +184,9 @@ it in the ontology, or start its name with `x-`.
   that path. `init` now records it relative to the workspace root, and the
   `source` in its JSON is that path. A workspace made before keeps the path it
   has: if `khub doctor` reports `unknown_preset`, correct `source` by hand.
+- **The plugin's band refreshes after a migration or a snapshot in a subshell.**
+  The mod did not count `(khub layout migrate <type> --execute)` or
+  `(khub schema snapshot)` as a write.
 
 ## [0.39.0] — 2026-12-23
 

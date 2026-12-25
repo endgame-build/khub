@@ -116,6 +116,10 @@ func typeContract(root string, rtype *schema.ResolvedType, supplied, options map
 		f.Set("pattern", nullable(attr.Pattern))
 		f.Set("default", attr.Default)
 		f.Set("items", itemContract(attr.Items))
+		setRenamedFrom(f, attr.RenamedFrom)
+		if renamed := attr.ValueRenames(); len(renamed) > 0 {
+			f.Set("renamed_values", schema.RenamedValuesMap(renamed))
+		}
 		fields = append(fields, f)
 	}
 	t.Set("fields", fields)
@@ -133,11 +137,20 @@ func typeContract(root string, rtype *schema.ResolvedType, supplied, options map
 		// Policy path_refs: a value naming no entity may name a workspace
 		// file; an extractor that does not know this cannot cite a document.
 		r.Set("path_refs", rel.ByPath)
+		setRenamedFrom(r, rel.RenamedFrom)
 		relations = append(relations, r)
 	}
 	t.Set("relations", relations)
 	t.Set("body", bodyContract(root, rtype))
 	return t
+}
+
+// setRenamedFrom names what a source may still call the field or relation. It is
+// set only where the schema declares a rename.
+func setRenamedFrom(row *omap.Map, former []string) {
+	if len(former) > 0 {
+		row.Set("renamed_from", toAnyList(former))
+	}
 }
 
 // itemContract is what each item of a list must be, null when the schema does

@@ -665,6 +665,7 @@ Commands:
   base  Show the effective base block every type inherits.
   snapshot  Record the current resolved schema as the baseline in .khub/schema.applied.yaml.
   diff  List schema changes since the last `khub schema snapshot`, or since a commit.
+  migrate  Move entities to the names the schema declares with renamed_from and renamed_values.
   scaffold  Emit the extraction contract: every type as an extractor fills it, and the envelope to return.
   conform  Score an extraction envelope against the schema and the workspace; writes nothing.
 
@@ -754,6 +755,25 @@ List schema changes since the last `khub schema snapshot`, or since a commit.
 Options:
   --against <str>  Compare with the schema at this commit, branch or tag instead, and rate each change by the entities it affects.
   --format <str>  text (Rich table on a TTY) or json. [default: text]
+  --help  Show this message and exit.
+
+```
+
+## khub schema migrate
+
+```console
+$ khub schema migrate --help
+Usage: khub schema migrate [OPTIONS]
+
+Move entities to the names the schema declares with renamed_from and renamed_values.
+
+A dry run by default: the plan is printed and nothing is written. --execute writes everything or nothing under the workspace lock, journaled like ``khub upgrade``. It rewrites entities, the filters of saved queries that state their type, and the lens conditions of templates. Refuses when entities hold a name the schema dropped since the compared commit with no rename declared, hold two values for one field, or hold a value the schema stopped allowing in a field with a declared rename.
+
+Options:
+  --execute  Perform the migration (default: dry run).
+  --against <str>  Find dropped names by comparing with the schema at this commit, branch or tag (default: HEAD).
+  --accept-loss <str>  Leave a dropped name unread in its files: a type, or a field or relation as type.name; repeatable.
+  --format <str>  text (default) or json (emits the plan and what ran). [default: text]
   --help  Show this message and exit.
 
 ```

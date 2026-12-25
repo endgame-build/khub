@@ -32,7 +32,7 @@ func TestInboundEdgeDetector(t *testing.T) {
 	idx, err := index.Build(ws, resolved)
 	requireNoError(t, err)
 
-	inbound := inboundEdges(idx, resolved, index.Node{Type: "client", Slug: "initech"})
+	inbound := inboundEdges(idx, resolved, index.Node{Type: "client", Slug: "initech"}, false)
 	if len(inbound) != 3 {
 		t.Fatalf("inbound = %d, want 3 (%v)", len(inbound), inbound)
 	}

@@ -1,0 +1,1 @@
+{"pending": true, "changes": [{"op": "renamed", "path": "types.component.attributes.team", "from": "owner", "to": "team"}, {"op": "renamed", "path": "types.component.attributes.kind.enum", "from": "lib", "to": "library"}, {"op": "renamed", "path": "types.component.relations.platform", "from": "system", "to": "platform"}]}

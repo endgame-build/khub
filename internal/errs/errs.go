@@ -36,20 +36,31 @@ type Located struct {
 	Field      string
 	Expected   []string
 	Suggestion string
-	// Losses is set by UpgradeDataLoss alone.
-	Losses []Loss
+	// Losses is set by UpgradeDataLoss and UndeclaredRename alone, and
+	// Conflicts by RenameStopped.
+	Losses    []Loss
+	Conflicts []Conflict
+}
+
+// Conflict is one entity or file a migration cannot settle by itself. ID is
+// empty for a file whose entities could not be told apart, and Code for a
+// conflict that is reported without stopping the run.
+type Conflict struct {
+	Code, ID, Path, Field, Reason string
 }
 
 // Loss is one schema element an upgrade would drop while entities hold it.
 // Kind is type, field or relation; Name is empty for a type, and dotted for a
 // key inside an object field. Unreadable names what khub could not read in a
-// removed type's storage, by workspace-relative path.
+// removed type's storage, by workspace-relative path. Added, which
+// UndeclaredRename alone sets, holds the names of that kind the type gained.
 type Loss struct {
 	Kind       string
 	Type       string
 	Name       string
 	Entities   int
 	Unreadable []string
+	Added      []string
 }
 
 // ID is the name --accept-loss takes: `type`, or `type.name`.
@@ -390,13 +401,13 @@ func NoWorkspace() *Located {
 	return &Located{Code: "no_workspace", Message: "No .khub workspace found. Run khub init <preset>"}
 }
 
-// UpgradeUnreadable is `os_error`: upgrade copies the whole workspace into a
+// CopyUnreadable is `os_error`: command copies the whole workspace into a
 // candidate before changing anything, and one file could not be read.
-func UpgradeUnreadable(path string) *Located {
+func CopyUnreadable(command, path string) *Located {
 	return &Located{
 		Code: "os_error",
-		Message: fmt.Sprintf("Upgrade cannot read %s, and it copies the whole workspace before changing anything; "+
-			"nothing was written. Make the file readable (or move it out of the workspace) and run khub upgrade again", path),
+		Message: fmt.Sprintf("%s cannot read %s, and it copies the whole workspace before changing anything; "+
+			"nothing was written. Make the file readable (or move it out of the workspace) and run %s again", command, path, command),
 	}
 }
 
@@ -455,6 +466,71 @@ func UpgradeDataLoss(losses []Loss) *Located {
 	}
 }
 
+// UndeclaredRename is `undeclared_rename`: a migration that finds names the
+// schema dropped since a commit while entities hold them. losses is every one
+// of them, accepted or not, each with the names its type gained in Added.
+func UndeclaredRename(losses []Loss) *Located {
+	held := make([]string, len(losses))
+	flags := make([]string, len(losses))
+	names := make([]string, len(losses))
+	for i, l := range losses {
+		held[i], names[i] = l.String(), l.ID()
+		if len(l.Added) > 0 {
+			held[i] += ", where the type gained " + strings.Join(l.Added, ", ")
+		}
+		flags[i] = "--accept-loss " + shellWord(names[i])
+	}
+	return &Located{
+		Code: "undeclared_rename",
+		Message: fmt.Sprintf("The schema dropped names that entities still hold: %s. Nothing was written. "+
+			"If a name was renamed, list it under `renamed_from` on the field or relation that replaced it and rerun. "+
+			"Otherwise leave the data unread in its files with %s", strings.Join(held, "; "), strings.Join(flags, " ")),
+		Target:   names[0],
+		Expected: names,
+		Losses:   losses,
+	}
+}
+
+// maxConflictsShown bounds the conflicts a message spells. Conflicts holds
+// every one.
+const maxConflictsShown = 10
+
+// MigrationStopped is the refusal of `schema migrate` over data a declared
+// rename cannot settle. Its code is the first conflict's.
+func MigrationStopped(conflicts []Conflict) *Located {
+	return renameStopped("The migration", "Settle each one, then rerun. "+
+		"`khub edit <id> <field> <value>` keeps one value and drops the former name", conflicts)
+}
+
+// UpgradeStopped is MigrationStopped for `upgrade`. The workspace still has the
+// schema before the rename, so its `edit` does not know the new names.
+func UpgradeStopped(conflicts []Conflict) *Located {
+	return renameStopped("The upgrade", "In each file keep one of the two names, or write a value the new schema allows, then rerun", conflicts)
+}
+
+func renameStopped(verb, wayOut string, conflicts []Conflict) *Located {
+	shown := make([]string, 0, maxConflictsShown)
+	for _, c := range conflicts[:min(len(conflicts), maxConflictsShown)] {
+		at := c.ID
+		if at == "" {
+			at = c.Path
+		}
+		shown = append(shown, visible(at)+": "+c.Reason)
+	}
+	text := strings.Join(shown, "; ")
+	if more := len(conflicts) - len(shown); more > 0 {
+		text += fmt.Sprintf("; and %d more", more)
+	}
+	return &Located{
+		Code: conflicts[0].Code,
+		Message: fmt.Sprintf("%s stopped, because a declared rename cannot settle this data by itself: %s. "+
+			"Nothing was written. %s", verb, text, wayOut),
+		Target:    conflicts[0].ID,
+		Field:     conflicts[0].Field,
+		Conflicts: conflicts,
+	}
+}
+
 // UnreadableSchema is the --accept-loss value that lets an upgrade replace a
 // schema khub cannot read. It is compared with no type name, since a schema
 // that does not load names none.
@@ -462,13 +538,17 @@ const UnreadableSchema = "schema:unreadable"
 
 // UpgradeLossUnknown is `upgrade_loss_unknown`: an upgrade that would replace a
 // schema khub cannot read, so what it would leave unread is not known. reason
-// is why the schema does not load.
-func UpgradeLossUnknown(reason string) *Located {
+// is why the schema does not load, and interrupted describes an earlier run that
+// stopped part way, "" when there is none.
+func UpgradeLossUnknown(reason, interrupted string) *Located {
+	wayOut := "If a newer khub wrote the schema, install that khub. Otherwise repair the file, "
+	if interrupted != "" {
+		wayOut = interrupted + ", then rerun. If that run is not the cause, repair the file, "
+	}
 	return &Located{
 		Code: "upgrade_loss_unknown",
 		Message: "Upgrade would replace this workspace's schema, and khub cannot read that schema to tell which data " +
-			"would become unread: " + reason + ". The upgrade was not applied. " +
-			"If a newer khub wrote the schema, install that khub. Otherwise repair the file, " +
+			"would become unread: " + reason + ". The upgrade was not applied. " + wayOut +
 			"or replace the schema with the preset's anyway with --accept-loss " + UnreadableSchema,
 		Expected: []string{UnreadableSchema},
 	}
@@ -513,7 +593,70 @@ func SchemaAtRefUnreadable(ref, cause string) *Located {
 func LocationConflict(cause string) *Located {
 	return New("location_conflict", "Upgrade would lose sight of entities, because the new schema cannot hold them "+
 		"where this workspace stores them. "+cause+". The upgrade was not applied; move the type with "+
-		"`khub layout migrate`, or keep this workspace's schema with `khub upgrade --no-schema`")
+		"`khub layout migrate`, or by hand when its path is a template, or keep this workspace's schema with `khub upgrade --no-schema`")
+}
+
+// Unseen is an entity khub read before a schema change and does not after it,
+// though its type is still declared.
+type Unseen struct{ Type, ID, Path string }
+
+// UpgradeUnseen is `location_conflict` with the entities named, where the
+// schema resolves and does not find them.
+func UpgradeUnseen(unseen []Unseen) *Located {
+	return namingUnseen(LocationConflict("It does not place "+unseenList(unseen)), unseen)
+}
+
+// MigrationUnseen is UpgradeUnseen for `schema migrate`, where the schema that
+// moved the place is already in the workspace.
+func MigrationUnseen(unseen []Unseen) *Located {
+	flags := []string{}
+	for _, name := range unseenTypes(unseen) {
+		flags = append(flags, "--accept-loss "+shellWord(name))
+	}
+	return namingUnseen(New("location_conflict", fmt.Sprintf("khub no longer reads entities where their files are, because the path of "+
+		"their type changed since the compared schema: %s. Nothing was written. Move each file to where the schema places it, "+
+		"or correct the path in .khub/storage.yaml, and rerun. Otherwise leave them unread with %s",
+		unseenList(unseen), strings.Join(flags, " "))), unseen)
+}
+
+func namingUnseen(e *Located, unseen []Unseen) *Located {
+	e.Target, e.Expected = unseen[0].ID, unseenTypes(unseen)
+	return e
+}
+
+func unseenTypes(unseen []Unseen) []string {
+	var out []string
+	for _, u := range unseen {
+		if !slices.Contains(out, u.Type) {
+			out = append(out, u.Type)
+		}
+	}
+	return out
+}
+
+func unseenList(unseen []Unseen) string {
+	shown := []string{}
+	for _, u := range unseen[:min(len(unseen), maxConflictsShown)] {
+		shown = append(shown, fmt.Sprintf("%s (%s)", visible(u.ID), visible(u.Path)))
+	}
+	text := strings.Join(shown, ", ")
+	if more := len(unseen) - len(shown); more > 0 {
+		text += fmt.Sprintf(", and %d more", more)
+	}
+	return text
+}
+
+// SchemaFirst is refused with the reason its advice does not work yet: part of
+// the workspace's schema, "policy" or "schema", does not resolve, and the
+// commands it names need one that does.
+func SchemaFirst(refused *Located, part, reason string) *Located {
+	commands := "`khub upgrade --no-schema` runs"
+	if refused.Code == "location_conflict" {
+		commands = "`khub layout migrate` and `khub upgrade --no-schema` run"
+	}
+	e := *refused
+	e.Message += fmt.Sprintf(". Repair this workspace's %s first, because %s only once it resolves: %s", part, commands, reason)
+	return &e
 }
 
 // LocksUnreadable is `locks_unreadable`: the current schema does not parse
@@ -635,6 +778,28 @@ func StrictUnknownField(field string, declared []string) *Located {
 		Expected:   declared,
 		Suggestion: Nearest(field, declared),
 	}
+}
+
+// FieldRenamed is `field_renamed`: a write that names a field or relation by a
+// name the schema declares as former. Accepted as an undeclared key, it would
+// bring the old name back.
+func FieldRenamed(old, current, type_ string) *Located {
+	return &Located{
+		Code:       "field_renamed",
+		Message:    fmt.Sprintf("'%s' is now '%s' on type '%s'", old, current, type_),
+		Type:       type_,
+		Target:     old,
+		Field:      old,
+		Suggestion: current,
+	}
+}
+
+// ValueRenamed is EnumViolation for a value the schema declares as former.
+func ValueRenamed(value, current, field string, allowed []string) *Located {
+	e := EnumViolation(value, field, allowed)
+	e.Message += fmt.Sprintf("; it is now '%s'", current)
+	e.Suggestion = current
+	return e
 }
 
 // EnumViolation is `enum_violation`: a value outside the attribute's enum.

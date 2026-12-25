@@ -319,7 +319,7 @@ func entityEdges(
 	// named `<source type>.<predicate>`, the key `search` counts it under. The
 	// derived edge is qualified `type/slug` — the source type is not
 	// recoverable from a bare slug, unlike a stored forward edge.
-	for _, in := range inboundEdges(idx, resolved, node) {
+	for _, in := range inboundEdges(idx, resolved, node, false) {
 		other := index.Node{Type: in.SourceType, Slug: in.SourceSlug}
 		otype, _ := resolved.Types.Get(other.Type)
 		rel, _ := otype.Relations.Get(in.Predicate)
@@ -341,7 +341,9 @@ func entityEdges(
 // per (source, predicate): a hand-edited source naming node in several
 // spellings (`[cmp-search, component/cmp-search]`) is one edge, as the graph's
 // addEdge counts it, so `get --edges`, `remove` and `neighbors --in` agree.
-func inboundEdges(idx *index.Index, resolved *schema.ResolvedSchema, node index.Node) []Inbound {
+// With former, an edge stored under a former name of a relation counts too and
+// keeps that name. The graph does not hold it, but a removal would break it.
+func inboundEdges(idx *index.Index, resolved *schema.ResolvedSchema, node index.Node, former bool) []Inbound {
 	inbound := []Inbound{}
 	for _, other := range idx.Order {
 		if other == node { // a self-reference is not its own inverse
@@ -351,18 +353,24 @@ func inboundEdges(idx *index.Index, resolved *schema.ResolvedSchema, node index.
 		otype, _ := resolved.Types.Get(other.Type)
 		for _, predicate := range otype.Relations.Keys() {
 			rel, _ := otype.Relations.Get(predicate)
-			value, _ := emeta.Get(predicate)
-			if !truthy(value) {
-				continue
+			names := []string{predicate}
+			if former {
+				names = append(names, rel.RenamedFrom...)
 			}
-			for _, target := range asTargetList(value) {
-				if idx.ResolveTarget(rel, target)[node] {
-					inbound = append(inbound, Inbound{
-						SourceType: other.Type,
-						SourceSlug: other.Slug,
-						Predicate:  predicate,
-					})
-					break
+			for _, name := range names {
+				value, _ := emeta.Get(name)
+				if !truthy(value) {
+					continue
+				}
+				for _, target := range asTargetList(value) {
+					if idx.ResolveTarget(rel, target)[node] {
+						inbound = append(inbound, Inbound{
+							SourceType: other.Type,
+							SourceSlug: other.Slug,
+							Predicate:  name,
+						})
+						break
+					}
 				}
 			}
 		}

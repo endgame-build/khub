@@ -44,6 +44,7 @@ test('get --path takes no value: every path is positional', () => {
 
 test('layout migrate --execute takes no value; a field named execute does', () => {
   expect(simple('khub layout migrate repo --execute --format json').flags).toEqual({ execute: true, format: 'json' })
+  expect(simple('khub schema migrate --execute --format json').flags).toEqual({ execute: true, format: 'json' })
   expect(simple('khub add doc --execute now').flags).toEqual({ execute: 'now' })
 })
 
@@ -162,6 +163,21 @@ test('a subshell or an open quote is read off the text', () => {
   expect(classify('(echo khub)', UNIX).kind).toBe('none')
 })
 
+test('a khub call in a subshell keeps its second word and whether it executes', () => {
+  const writes = (command: string) => callsOf(classify(command, UNIX)).some(mutates)
+
+  expect(writes('(khub schema migrate --execute)')).toBe(true)
+  expect(writes('(cd ws && khub -C . schema migrate --against HEAD~1 --execute --format json)')).toBe(true)
+  expect(writes('(khub layout migrate repo --layout collection --execute)')).toBe(true)
+  expect(writes('(khub schema snapshot)')).toBe(true)
+
+  expect(writes('(khub schema migrate)')).toBe(false)
+  expect(writes('(khub schema migrate --execute=false)')).toBe(false)
+  expect(writes('(khub schema migrate; echo --execute)')).toBe(false)
+  expect(writes('(khub schema show migrate --execute)')).toBe(false)
+  expect(writes('(khub layout migrate repo --layout collection)')).toBe(false)
+})
+
 test('the tokenizer splits words, quotes and operators', () => {
   expect(tokenize("echo 'a b' c\\ d")).toEqual([{ text: 'echo' }, { text: 'a b' }, { text: 'c d' }])
   expect(tokenize('khub check 2>&1')).toEqual([{ text: 'khub' }, { text: 'check' }, { op: '>err' }])
@@ -201,6 +217,9 @@ test('a call that changes the workspace is told from a read', () => {
   expect(mutates(simple('khub layout migrate repo --layout collection --execute'))).toBe(true)
   expect(simple('khub layout migrate repo --execute --format json').sub).toBe('migrate')
   expect(simple('khub layout migrate repo --execute --format json').positional).toEqual(['repo'])
+  expect(mutates(simple('khub schema migrate --against HEAD~1'))).toBe(false)
+  expect(mutates(simple('khub schema migrate --execute'))).toBe(true)
+  expect(simple('khub schema migrate --execute').sub).toBe('migrate')
 })
 
 test('an edit names the fields it changed, and a body by name alone', () => {

@@ -7,8 +7,10 @@ import (
 	"github.com/endgame-build/khub/internal/graph"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/migrate"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/values"
 	"github.com/endgame-build/khub/internal/workspace"
 )
 
@@ -31,8 +33,10 @@ type RatedChange struct {
 
 // RateChanges compares the workspace's schema with old and rates each change by
 // the entities in the working tree. A finding that old already raises does not
-// count, so a row says what the change itself asks for. `docs/cli.md` ("Schema
-// changes since a commit") states the rule of each rating.
+// count, so a row says what the change itself asks for. Entities that still use
+// a former name are behind the rename alone: every other row is rated as if
+// `khub schema migrate` had run. `docs/cli.md` ("Schema changes since a
+// commit") states the rule of each rating.
 func RateChanges(root string, old *schema.ResolvedSchema) ([]RatedChange, error) {
 	cur, err := introspect.LoadSchema(root)
 	if err != nil {
@@ -42,13 +46,20 @@ func RateChanges(root string, old *schema.ResolvedSchema) ([]RatedChange, error)
 	if err != nil || len(changes) == 0 {
 		return nil, err
 	}
-	r, err := newRater(root, old, cur, changes)
+	held, err := readable(root, cur)
+	if err != nil {
+		return nil, err
+	}
+	r, err := newRater(root, evolve.Renamed(old, cur), cur, changes)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]RatedChange, 0, len(changes))
 	for _, c := range changes {
-		rating, n := r.rate(c)
+		rating, n, isRename := rateRename(held, cur, c)
+		if !isRename {
+			rating, n = r.rate(c)
+		}
 		row := RatedChange{Change: c, Rating: rating, Entities: n}
 		if leavesStorage(c) {
 			if row.Unreadable = r.unread[c.Path[1]]; len(row.Unreadable) > 0 {
@@ -58,6 +69,94 @@ func RateChanges(root string, old *schema.ResolvedSchema) ([]RatedChange, error)
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+// NeedsMigrate reports whether entities wait for `khub schema migrate` before
+// this row is settled.
+func (c RatedChange) NeedsMigrate() bool {
+	return c.Rating == RateNeeds && (c.Op == introspect.OpRenamed || renameFacet(c.Change) != "")
+}
+
+// renameFacet is the facet of a declared rename that c changes, or "".
+func renameFacet(c introspect.Change) string {
+	for _, key := range c.Path[min(4, len(c.Path)):] {
+		if key == "renamed_from" || key == "renamed_values" {
+			return key
+		}
+	}
+	return ""
+}
+
+// rateRename rates a row about a declared rename by the entities of held, the
+// tree as it is, that still use the former name or value. A former name that
+// is no longer declared loses what they hold under it.
+func rateRename(held *index.Index, cur *schema.ResolvedSchema, c introspect.Change) (rating string, entities int, ok bool) {
+	facet := renameFacet(c)
+	if facet == "" && c.Op != introspect.OpRenamed {
+		return "", 0, false
+	}
+	if len(c.Path) == 3 {
+		return RateSafe, 0, true // a path template that follows a name moves no file
+	}
+	typeName, element := c.Path[1], c.Path[3]
+	t, _ := cur.Types.Get(typeName)
+	uses := func(names, olds []string) int {
+		n := 0
+		for _, node := range held.Order {
+			if node.Type != typeName {
+				continue
+			}
+			meta := held.Meta[node]
+			if slices.ContainsFunc(names, func(name string) bool { _, has := meta.Get(name); return has }) || migrate.HoldsValue(t, element, meta, olds) {
+				n++
+			}
+		}
+		return n
+	}
+	var names, gone, olds []string
+	switch {
+	case facet == "renamed_values" && c.Path[len(c.Path)-1] == facet:
+		olds = mapKeys(c.To)
+	case facet == "renamed_values":
+		olds = c.Path[len(c.Path)-1:]
+	case facet == "renamed_from":
+		was, is := texts(c.From), texts(c.To)
+		names = without(is, was)
+		gone = slices.DeleteFunc(without(was, is), func(name string) bool {
+			_, renamed := t.RenamedTo(name)
+			return renamed || t.Declares(name)
+		})
+	case c.Path[len(c.Path)-1] == "enum":
+		olds = []string{values.Str(c.From)}
+	default:
+		names = []string{values.Str(c.From)}
+	}
+	if n := uses(gone, nil); n > 0 {
+		return RateLoses, n, true
+	}
+	if n := uses(names, olds); n > 0 {
+		return RateNeeds, n, true
+	}
+	return RateSafe, 0, true
+}
+
+func texts(list any) []string {
+	var out []string
+	for _, item := range values.Items(list) {
+		out = append(out, values.Str(item))
+	}
+	return out
+}
+
+func mapKeys(v any) []string {
+	if m, isMap := v.(*omap.Map); isMap {
+		return m.Keys()
+	}
+	return nil
+}
+
+func without(names, drop []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(drop, n) })
 }
 
 // The aspects of an entity a finding is about, beside its fields and
@@ -93,12 +192,15 @@ type rater struct {
 	after    findings
 }
 
+// newRater reads the entities at root as if the declared renames had been
+// applied to them.
 func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect.Change) (*rater, error) {
 	r := &rater{old: old, cur: cur, changes: changes, lost: map[string]int{}, unread: map[string][]string{}}
 	var err error
 	if r.is, err = readable(root, cur); err != nil {
 		return nil, err
 	}
+	migrate.ApplyRenames(r.is, old, cur)
 	// The old rules are read at the current places, so a type that moved with
 	// its files is judged on its content alone.
 	placed := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType](), Ignore: cur.Ignore}
@@ -116,6 +218,7 @@ func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect
 	if r.was, err = evolve.Scan(root, placed, cur); err != nil {
 		return nil, err
 	}
+	migrate.ApplyRenames(r.was, old, cur)
 	for _, name := range old.Types.Keys() {
 		if !cur.Types.Has(name) {
 			r.unread[name] = evolve.Unread(r.was, name, r.is.Malformed)
@@ -479,6 +582,10 @@ func (r *rater) rateField(c introspect.Change, loses func(int) (string, int), ne
 // schema does not read and c is behind.
 func (r *rater) losers(c introspect.Change) map[index.Node]bool {
 	typeName, name := c.Path[1], c.Path[3]
+	element := []string{name}
+	if ot, _ := r.old.Types.Get(typeName); c.Op == "removed" && len(c.Path) == 4 {
+		element = append(element, ot.FormerNames(name)...)
+	}
 	drops := func(o introspect.Change, e evolve.Element) bool {
 		ot, _ := r.old.Types.Get(typeName)
 		return slices.ContainsFunc(evolve.Dropped(oneType(ot), oneType(r.alone(o))), func(d evolve.Element) bool {
@@ -487,7 +594,7 @@ func (r *rater) losers(c introspect.Change) map[index.Node]bool {
 	}
 	out := map[index.Node]bool{}
 	for _, e := range evolve.Dropped(r.old, r.cur) {
-		if e.Type != typeName || len(e.Path) == 0 || e.Path[0] != name {
+		if e.Type != typeName || len(e.Path) == 0 || !slices.Contains(element, e.Path[0]) {
 			continue
 		}
 		bears := func(o introspect.Change) bool {

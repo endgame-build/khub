@@ -151,6 +151,11 @@ var readCalls = map[string][][]string{
 		{"schema", "diff"}, {"schema", "diff", "--format", "json"},
 		{"schema", "diff", "--against", "HEAD~1"}, {"schema", "diff", "--against", "HEAD~1", "--format", "json"},
 	},
+	// A dry run is schema migrate's default. The workspace declares no rename,
+	// so it lists the ten undeclared keys the stale components hold.
+	"schema migrate": {
+		{"schema", "migrate", "--against", "HEAD~1"}, {"schema", "migrate", "--against", "HEAD~1", "--format", "json"},
+	},
 	"schema scaffold": {
 		{"schema", "scaffold"}, {"schema", "scaffold", "--format", "json"},
 		{"schema", "scaffold", "--type", "component", "--type", "adr", "--format", "text"},

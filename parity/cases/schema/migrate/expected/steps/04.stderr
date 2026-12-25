@@ -1,0 +1,1 @@
+note: entities still use a former name: run `khub schema migrate` to preview the rewrite, then again with --execute

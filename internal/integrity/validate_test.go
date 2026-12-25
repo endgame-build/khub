@@ -194,6 +194,42 @@ sources:
 	}
 }
 
+// An entity can hold a former name and an undeclared key inside an object. The
+// first gets one error, with or without --strict, and never counts as
+// undeclared. The second is what --strict rejects and `check` lists.
+func TestValidateStrictTellsAFormerNameFromAnUndeclaredKey(t *testing.T) {
+	root := t.TempDir()
+	writeRaw(t, root, ".khub/ontology.yaml", `ontology:
+  entities:
+    note:
+      attributes:
+        team: { type: text, renamed_from: [owner] }
+        addr: { type: object, renamed_from: [place], fields: { city: { type: text } } }
+        site: { type: object, fields: { city: { type: text } } }
+`)
+	writeRaw(t, root, ".khub/storage.yaml", "storage:\n  note: { layout: file, path: notes }\n")
+	writeRaw(t, root, "notes/a.md", "---\ntype: note\n"+stamped+"owner: ana\nplace: { zip: 1 }\nsite: { city: Oslo, zip: 2 }\n---\n")
+	for strict, want := range map[bool][]string{false: {"owner", "place"}, true: {"owner", "place", "site.zip"}} {
+		var got []string
+		for _, e := range mustValidate(t, root, nil, strict).Errors {
+			got = append(got, e.Field)
+			if renamed := strings.Contains(e.Reason, "khub schema migrate --execute"); renamed == (e.Field == "site.zip") {
+				t.Errorf("strict %v: %v", strict, e)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("strict %v: got %q, want %q", strict, got, want)
+		}
+	}
+	report, err := Check(root, false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := report.UndeclaredKeys; len(k) != 1 || k[0].Key != "site.zip" {
+		t.Errorf("check lists %+v", k)
+	}
+}
+
 // Two undeclared keys count as two, whatever characters their names hold.
 func TestValidateStrictTellsPathsApart(t *testing.T) {
 	root := t.TempDir()

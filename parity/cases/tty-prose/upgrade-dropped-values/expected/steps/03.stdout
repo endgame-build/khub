@@ -1,0 +1,14 @@
+replaced .khub/ontology.yaml
+  your edits are in .khub/ontology.yaml.bak — khub replaced a file you had changed
+replaced .khub/policy.yaml
+replaced .khub/storage.yaml
+migrated component/web (components/web.md): dropped owner, plat → sort — comments not kept
+index.md updated
+removed from your schema, renamed or changed in it:
+  ~ types.component.attributes.team: renamed owner → team
+  ~ types.component.attributes.sort: renamed plat → sort
+  ~ types.component.attributes.kind.enum: ["service", "lib", "tool"] → ["service", "lib"]
+  ~ types.component.attributes.tier.enum: null → ["silver"]
+dropped value component.kind 'tool': 1 entity
+dropped value component.tier 'gold': 1 entity
+dropped value component.sort 'core': 1 entity

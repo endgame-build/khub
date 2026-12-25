@@ -92,12 +92,12 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 			return nil, err
 		}
 	}
-	candidate, before, dirs, cleanup, err := Candidate(root, old)
+	candidate, before, dirs, cleanup, err := Candidate(root, old, "khub upgrade")
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
-	defer func() { err = realPaths(err, candidate, root) }()
+	defer func() { err = schemaFirst(root, RealPaths(err, candidate, root), oldErr) }()
 	result, err = upgradeCandidate(candidate, opt, source)
 	if err != nil {
 		return nil, err
@@ -106,6 +106,11 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	result.DryRun = opt.DryRun
 	resolved, err := introspect.LoadSchema(candidate)
 	if err != nil {
+		return nil, err
+	}
+	// A template may still name a former field, so it is rewritten before it is
+	// checked against the schema.
+	if result.SavedQueries, result.Templates, err = migrate.References(candidate, old, resolved, WriteCandidate); err != nil {
 		return nil, err
 	}
 	for _, name := range resolved.Types.Keys() {
@@ -123,14 +128,15 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 			return nil, errs.LockedRemoved(blocked, all)
 		}
 	}
-	// Entity rewrites land in the candidate, so upgradeDiff stages them with
+	// Entity rewrites land in the candidate, so CandidateChanges stages them with
 	// the schema files: one journal, one rollback, one dry run. migrate takes
 	// no lock, and nothing may lock the candidate before the diff.
-	migrated, err := migrate.Run(candidate, func(_, path string, data []byte) error {
-		return os.WriteFile(path, data, 0o666) // a private temporary copy: no sync needed
-	})
+	migrated, err := migrate.Run(candidate, old, WriteCandidate)
 	if err != nil {
 		return nil, err
+	}
+	if stops := migrate.Blocking(migrated.Conflicts); len(stops) > 0 {
+		return nil, errs.UpgradeStopped(stops)
 	}
 	result.Migrated = migrated.Migrated
 	result.MigrationConflicts = migrated.Conflicts
@@ -139,7 +145,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	if err := compareSchemas(candidate, root, old, oldErr, resolved, opt, result); err != nil {
 		return nil, err
 	}
-	writes, newDirs, err := upgradeDiff(candidate, before, dirs)
+	writes, newDirs, err := CandidateChanges(candidate, before, dirs)
 	if err != nil {
 		return nil, err
 	}
@@ -174,9 +180,9 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	return result, nil
 }
 
-// realPaths is err with each path inside candidate named by its place in root.
+// RealPaths is err with each path inside candidate named by its place in root.
 // Any other error comes back as it is.
-func realPaths(err error, candidate, root string) error {
+func RealPaths(err error, candidate, root string) error {
 	if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), filepath.ToSlash(candidate)) {
 		return err
 	}
@@ -205,8 +211,9 @@ func realPaths(err error, candidate, root string) error {
 // non-regular files (see copyCandidate). It returns the copy's path, every
 // regular file it carried (workspace-relative, OS separators), every
 // directory, and the function that removes the copy. old is the schema the
-// live workspace resolves under, or nil when it does not resolve.
-func Candidate(root string, old *schema.ResolvedSchema) (dir string, files map[string]FileState, dirs map[string]bool, cleanup func(), err error) {
+// live workspace resolves under, or nil when it does not resolve, and command
+// the verb a refusal names.
+func Candidate(root string, old *schema.ResolvedSchema, command string) (dir string, files map[string]FileState, dirs map[string]bool, cleanup func(), err error) {
 	dir, err = os.MkdirTemp("", "khub-candidate-")
 	if err != nil {
 		return "", nil, nil, nil, err
@@ -216,7 +223,7 @@ func Candidate(root string, old *schema.ResolvedSchema) (dir string, files map[s
 	// for an exact candidate scan; an unreadable regular file elsewhere still
 	// aborts. Narrow the copy to schema paths, or use a read overlay,
 	// if corpus size makes the temporary disk footprint material.
-	files, dirs, err = copyCandidate(root, dir, old)
+	files, dirs, err = copyCandidate(root, dir, old, command)
 	if err != nil {
 		cleanup()
 		return "", nil, nil, nil, err
@@ -224,14 +231,18 @@ func Candidate(root string, old *schema.ResolvedSchema) (dir string, files map[s
 	return dir, files, dirs, cleanup, nil
 }
 
-func copyCandidate(root, dest string, old *schema.ResolvedSchema) (map[string]FileState, map[string]bool, error) {
+// WriteCandidate writes a file of a candidate. The copy is private and
+// temporary, so the write needs no sync.
+func WriteCandidate(_, path string, data []byte) error { return os.WriteFile(path, data, 0o666) }
+
+func copyCandidate(root, dest string, old *schema.ResolvedSchema, command string) (map[string]FileState, map[string]bool, error) {
 	files := map[string]FileState{}
 	dirs := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// A directory the walk cannot list refuses like a file it cannot read.
 			if rel, rerr := filepath.Rel(root, path); rerr == nil && errors.Is(err, fs.ErrPermission) {
-				return errs.UpgradeUnreadable(filepath.ToSlash(rel))
+				return errs.CopyUnreadable(command, filepath.ToSlash(rel))
 			}
 			return err
 		}
@@ -272,7 +283,7 @@ func copyCandidate(root, dest string, old *schema.ResolvedSchema) (map[string]Fi
 			// The candidate must hold every file, or it would validate a
 			// workspace that is not the real one. Refuse before anything is
 			// written, naming the file.
-			return errs.UpgradeUnreadable(filepath.ToSlash(rel))
+			return errs.CopyUnreadable(command, filepath.ToSlash(rel))
 		}
 		if err != nil {
 			return err
@@ -326,7 +337,10 @@ func ReadFileState(root, name string) (*FileState, error) {
 	return &FileState{data, info.Mode().Perm()}, nil
 }
 
-func upgradeDiff(root string, before map[string]FileState, dirs map[string]bool) ([]FileChange, []string, error) {
+// CandidateChanges lists what a verb changed in a candidate: the files that
+// differ from files, and the directories dirs lacks. They are what
+// PublishChanges takes, in path order with config.yaml last.
+func CandidateChanges(root string, before map[string]FileState, dirs map[string]bool) ([]FileChange, []string, error) {
 	writes := []FileChange{}
 	newDirs := []string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

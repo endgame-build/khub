@@ -86,7 +86,7 @@ func registerUpgrade(root *cobra.Command) {
 				result, err := workspace.Upgrade(ws, opt)
 				var refused *errs.Located
 				if errors.As(err, &refused) && refused.Code == "upgrade_data_loss" {
-					noteUnmatched(workspace.UnmatchedLosses(acceptLoss, refused.Losses))
+					noteUnmatched("upgrade", workspace.UnmatchedLosses(acceptLoss, refused.Losses))
 				}
 				if err != nil {
 					return err
@@ -95,7 +95,8 @@ func registerUpgrade(root *cobra.Command) {
 				if result.PresetMissing != "" {
 					Note("the preset was not read, so `schema_drift` lists nothing: " + result.PresetMissing)
 				}
-				noteUnmatched(result.Unmatched)
+				noteUnmatched("upgrade", result.Unmatched)
+				noteUnjudged(result.Unjudged)
 				if result.NotCompared != "" {
 					Note("the schema before this upgrade could not be read, so what the upgrade removes from it was not compared: " + result.NotCompared)
 				}
@@ -114,6 +115,7 @@ func registerUpgrade(root *cobra.Command) {
 					}
 					idle := len(result.Config) == 0 && len(result.Carried) == 0 && len(result.Dropped) == 0 && len(result.SingletonsCreated) == 0 &&
 						len(result.Migrated) == 0 && len(result.MigrationConflicts) == 0 &&
+						len(result.SavedQueries) == 0 && len(result.Templates) == 0 &&
 						wireChanges == 0 &&
 						indexStep.Err == "" && *indexStep.Result == "unchanged"
 					if idle {
@@ -156,6 +158,8 @@ func registerUpgrade(root *cobra.Command) {
 						for _, c := range result.MigrationConflicts {
 							fmt.Println(conflictLine(c))
 						}
+						printReferences("saved query", result.SavedQueries)
+						printReferences("template", result.Templates)
 						if wireStep.Result != nil {
 							for _, outcome := range wireStep.Result.Outcomes {
 								// An untouched file is not news, and `idle` already
@@ -283,23 +287,10 @@ func upgradePayload(
 	indexed.set(payload, "index", func(action *string) any { return *action }, true)
 	payload.Set("dry_run", result.DryRun)
 	payload.Set("removed_types", strList(result.RemovedTypes))
-	migrated := make([]any, 0, len(result.Migrated))
-	for _, e := range result.Migrated {
-		record := changeRecord(e)
-		record.Set("reemitted", e.Reemitted)
-		migrated = append(migrated, record)
-	}
-	payload.Set("migrated", migrated)
-	conflicts := make([]any, 0, len(result.MigrationConflicts))
-	for _, c := range result.MigrationConflicts {
-		record := omap.New()
-		record.Set("id", nullable(c.ID))
-		record.Set("path", c.Path)
-		record.Set("field", nullable(c.Field))
-		record.Set("reason", c.Reason)
-		conflicts = append(conflicts, record)
-	}
-	payload.Set("migration_conflicts", conflicts)
+	payload.Set("migrated", migratedRecords(result.Migrated))
+	payload.Set("migration_conflicts", conflictRecords(result.MigrationConflicts))
+	payload.Set("saved_queries", referenceRecords("name", result.SavedQueries))
+	payload.Set("templates", referenceRecords("path", result.Templates))
 	reread := make([]any, 0, len(result.Reread))
 	for _, e := range result.Reread {
 		reread = append(reread, changeRecord(e))
@@ -317,13 +308,39 @@ func upgradePayload(
 	payload.Set("locations_kept", locations)
 	payload.Set("schema_changes", changeRecords(result.SchemaChanges))
 	payload.Set("losses", lossRecords(result.Losses))
+	payload.Set("dropped_values", droppedValueRecords(result.DroppedValues))
 	return payload
 }
 
+// migratedRecords are the entities a migration rewrites, as JSON.
+func migratedRecords(migrated []migrate.Entity) []any {
+	out := make([]any, 0, len(migrated))
+	for _, e := range migrated {
+		record := changeRecord(e)
+		record.Set("reemitted", e.Reemitted)
+		out = append(out, record)
+	}
+	return out
+}
+
+// conflictRecords are the entities and files a migration left as written.
+func conflictRecords(conflicts []migrate.Conflict) []any {
+	out := make([]any, 0, len(conflicts))
+	for _, c := range conflicts {
+		record := omap.New()
+		record.Set("id", nullable(c.ID))
+		record.Set("path", c.Path)
+		record.Set("field", nullable(c.Field))
+		record.Set("reason", c.Reason)
+		out = append(out, record)
+	}
+	return out
+}
+
 // noteUnmatched says which --accept-loss names matched no loss.
-func noteUnmatched(names []string) {
+func noteUnmatched(verb string, names []string) {
 	if len(names) > 0 {
-		Note("--accept-loss matches nothing this upgrade would lose: " + strings.Join(names, ", "))
+		Note("--accept-loss matches nothing this " + verb + " would lose: " + strings.Join(names, ", "))
 	}
 }
 
@@ -346,7 +363,7 @@ func lossRecords(losses []errs.Loss) []any {
 // schema or changed in it, then what it left unread.
 func printSchemaChanges(result *workspace.UpgradeResult) {
 	if len(result.SchemaChanges) > 0 {
-		fmt.Println("removed from your schema, or changed in it:")
+		fmt.Println("removed from your schema, renamed or changed in it:")
 	}
 	for _, c := range result.SchemaChanges {
 		fmt.Println("  " + schemaChangeLine(c))
@@ -354,6 +371,7 @@ func printSchemaChanges(result *workspace.UpgradeResult) {
 	for _, l := range result.Losses {
 		fmt.Printf("left unread in its files: %s\n", l)
 	}
+	printDroppedValues(result.DroppedValues)
 }
 
 // locationText is a location as the text report prints it, the way `khub
@@ -381,20 +399,24 @@ func followCommand(l workspace.KeptLocation) string {
 
 // changeRecord is one entity's `id`, `path` and `changes`.
 func changeRecord(e migrate.Entity) *omap.Map {
-	changes := make([]any, 0, len(e.Changes))
-	for _, c := range e.Changes {
+	record := omap.New()
+	record.Set("id", e.ID)
+	record.Set("path", e.Path)
+	record.Set("changes", fieldChanges(e.Changes))
+	return record
+}
+
+func fieldChanges(changes []migrate.Change) []any {
+	out := make([]any, 0, len(changes))
+	for _, c := range changes {
 		change := omap.New()
 		change.Set("op", string(c.Op))
 		change.Set("field", c.Field)
 		change.Set("from", c.From)
 		change.Set("to", c.To)
-		changes = append(changes, change)
+		out = append(out, change)
 	}
-	record := omap.New()
-	record.Set("id", e.ID)
-	record.Set("path", e.Path)
-	record.Set("changes", changes)
-	return record
+	return out
 }
 
 // conflictLine is one entity or file the migration left as written.
@@ -410,7 +432,7 @@ func conflictLine(c migrate.Conflict) string {
 func migrationLine(e migrate.Entity) string {
 	line := fmt.Sprintf("migrated %s (%s): %s", e.ID, e.Path, changeList(e.Changes))
 	if e.Reemitted {
-		line += " — rewritten whole, comments not kept"
+		line += " — comments not kept"
 	}
 	return line
 }

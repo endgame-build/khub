@@ -6,6 +6,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -95,6 +96,7 @@ func registerSchema(root *cobra.Command) {
 	diffCmd.Flags().StringVar(&diffFormat, "format", "text", formatHelp)
 
 	schemaCmd.AddCommand(typesCmd, showCmd, edgesCmd, baseCmd, snapshotCmd, diffCmd)
+	registerSchemaMigrate(schemaCmd)
 	registerExtract(schemaCmd)
 	root.AddCommand(schemaCmd)
 }
@@ -172,6 +174,9 @@ func schemaDiffAgainst(ref, format string) error {
 	payload.Set("pending", len(changes) > 0)
 	payload.Set("changes", rows)
 	payload.Set("against", against)
+	if slices.ContainsFunc(changes, integrity.RatedChange.NeedsMigrate) {
+		Note("entities still use a former name: run `khub schema migrate` to preview the rewrite, then again with --execute")
+	}
 	return Emit(payload, format, func() {
 		if len(changes) == 0 {
 			fmt.Printf("No schema changes since %s (%s)\n", ref, commit[:7])
@@ -212,6 +217,8 @@ func schemaChangeLine(c introspect.Change) string {
 		return "+ " + path
 	case "removed":
 		return "- " + path
+	case introspect.OpRenamed:
+		return fmt.Sprintf("~ %s: renamed %s → %s", path, diffValue(c.From), diffValue(c.To))
 	}
 	return fmt.Sprintf("~ %s: %s → %s", path, diffValue(c.From), diffValue(c.To))
 }
@@ -389,6 +396,7 @@ func fieldRow(fv *omap.Map) []string {
 	if d, _ := fv.Get("default"); d != nil {
 		notes = append(notes, fmt.Sprintf("default %v", pyValue(d)))
 	}
+	notes = append(notes, renameNotes(fv)...)
 	return []string{fmt.Sprint(name), fmt.Sprint(typ), check, enumTxt, strings.Join(notes, "; ")}
 }
 
@@ -407,9 +415,27 @@ func relationRow(rv *omap.Map) []string {
 	if ac, _ := rv.Get("acyclic"); ac == true {
 		notes = append(notes, "acyclic")
 	}
+	notes = append(notes, renameNotes(rv)...)
 	req, _ := rv.Get("required")
 	return []string{fmt.Sprint(pred), "→ " + strings.Join(targets, ", "), checkMark(req),
 		fmt.Sprint(kind), strings.Join(notes, "; ")}
+}
+
+// renameNotes are the declared renames of a field or relation row.
+func renameNotes(row *omap.Map) []string {
+	var notes []string
+	if former, _ := row.Get("renamed_from"); former != nil {
+		notes = append(notes, "renamed from "+joinAny(former))
+	}
+	if v, _ := row.Get("renamed_values"); v != nil {
+		values := v.(*omap.Map)
+		pairs := make([]string, 0, values.Len())
+		for _, was := range values.Keys() {
+			pairs = append(pairs, fmt.Sprintf("%s → %v", was, values.Value(was)))
+		}
+		notes = append(notes, "renamed values "+strings.Join(pairs, ", "))
+	}
+	return notes
 }
 
 // checkMark is the `"✓" if x else ""` the schema tables print for a required

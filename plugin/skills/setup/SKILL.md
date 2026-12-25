@@ -111,11 +111,16 @@ workspace added by hand; nothing was written. `khub upgrade --no-schema` keeps
 the schema and is the safe answer. The `--accept-loss` flags it names leave
 that data unread in its files, so ask the owner before passing them. An
 `upgrade_loss_unknown` refusal means khub cannot read the current schema: install
-the newer khub if one wrote it, or repair the file the message names.
+the newer khub if one wrote it, or repair the file the message names. When it names
+a journal, an earlier upgrade was interrupted: follow the message and rerun.
 `--accept-loss schema:unreadable` replaces the schema with the preset's, so that
 is the owner's call too.
 A `location_conflict` refusal means the new schema cannot hold a type where it
-is stored: move that type, then upgrade.
+is stored: move that type, then upgrade. When it says the policy does not resolve,
+repair `.khub/policy.yaml` first. An upgrade also applies the renames a preset
+declares, and lists the entities in `migrated`. `rename_conflict` or
+`value_unmapped` means an entity needs a person's choice before that: edit the
+files it names, then upgrade.
 
 **opencode** asks before every shell command unless told otherwise. Allow khub
 outright — the catch-all goes FIRST, opencode takes the last match:

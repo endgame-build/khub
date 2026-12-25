@@ -35,6 +35,7 @@ import (
 // passes its result as a file. doctor writes a probe file on Windows.
 var notMcpTools = []string{
 	"init", "upgrade", "add", "edit", "link", "unlink", "remove", "verify", "import", "schema snapshot", "schema scaffold", "schema conform",
+	"schema migrate",
 	"layout migrate", "reindex", "export", "viz", "serve", "mcp", "doctor", "backfill", "wire", "completion",
 }
 

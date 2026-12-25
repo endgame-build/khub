@@ -1,0 +1,1 @@
+{"error": {"code": "schema_error", "message": "component.kind renames the value 'service', which its enum holds again; remove the rename once no entity and no branch uses the old value"}}

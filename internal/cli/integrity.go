@@ -415,16 +415,7 @@ func checkPayload(report *integrity.CheckReport) *omap.Map {
 	payload.Set("waived", waived)
 	// What the schema does not know: keys no type declares, then `type` values
 	// of files and rows. A row lists the first names; its count is exact.
-	undeclared := make([]any, 0, len(report.UndeclaredKeys))
-	for _, k := range report.UndeclaredKeys {
-		record := omap.New()
-		record.Set("type", k.Type)
-		record.Set("key", k.Key)
-		record.Set("entities", k.Entities)
-		record.Set("ids", strList(k.IDs))
-		undeclared = append(undeclared, record)
-	}
-	payload.Set("undeclared_keys", undeclared)
+	payload.Set("undeclared_keys", undeclaredKeyRecords(report.UndeclaredKeys))
 	unknown := make([]any, 0, len(report.UnknownTypes))
 	for _, u := range report.UnknownTypes {
 		record := omap.New()
@@ -694,4 +685,18 @@ func printSuperseded(report *integrity.CheckReport, note string) {
 		fmt.Printf("superseded verification %s: verified[%d] by %s saw rev %s, and the content has changed since%s\n",
 			s.ID(), s.Event, s.By, s.Rev, note)
 	}
+}
+
+// undeclaredKeyRecords are the undeclared keys entities hold, as JSON.
+func undeclaredKeyRecords(keys []integrity.UndeclaredKey) []any {
+	undeclared := make([]any, 0, len(keys))
+	for _, k := range keys {
+		record := omap.New()
+		record.Set("type", k.Type)
+		record.Set("key", k.Key)
+		record.Set("entities", k.Entities)
+		record.Set("ids", strList(k.IDs))
+		undeclared = append(undeclared, record)
+	}
+	return undeclared
 }

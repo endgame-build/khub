@@ -1,0 +1,9 @@
+field component.owner → team: 1 entity
+relation component.system → platform: 1 entity
+value component.kind lib → library: 1 entity
+migrated component/web (components/web.md): owner → team, kind lib → library, system → platform
+saved query mine: owner → team
+saved query anyone uses a former name and stays as written; edit it by hand: owner → team
+template .khub/templates/component.yaml: kind lib → library
+reviews that lapse with the new names (1): component/web
+Migrated 1 entity

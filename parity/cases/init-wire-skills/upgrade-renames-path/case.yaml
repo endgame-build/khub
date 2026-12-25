@@ -1,0 +1,65 @@
+# A preset renames a field that places files. `upgrade` renames the placeholder
+# in the path the workspace keeps, moves no file, and says so. `add` then works
+# under the new name and `check` still sees a file in the wrong folder. A former
+# value that places a file stops the run, and by hand the template comes first.
+# Two placeholders that become one field refuse the upgrade.
+steps:
+- sh: |
+    mkdir -p src/kb
+    printf 'policy: {}\n' > src/kb/policy.yaml
+    cat > src/kb/storage.yaml <<'Y'
+    storage:
+      component: { layout: file, path: 'components/{owner}/{slug}.md' }
+      part: { layout: file, path: 'parts/{kind}/{slug}.md' }
+    Y
+    cat > src/kb/ontology.yaml <<'Y'
+    version: "1.0.0"
+    ontology:
+      entities:
+        component:
+          attributes:
+            owner: { type: text }
+        part:
+          attributes:
+            kind: { enum: [service, lib] }
+    Y
+- argv: ["init", "kb", "ws", "--preset-source", "src", "--no-wire", "--format", "json"]
+- sh: |
+    mkdir -p ws/components/ana ws/parts/lib
+    printf -- '---\ntype: component\ncreated: 2026-01-05\ntitle: Web\nowner: ana\n---\n' > ws/components/ana/web.md
+    printf -- '---\ntype: part\ncreated: 2026-01-05\ntitle: Bolt\nkind: lib\n---\n' > ws/parts/lib/bolt.md
+    perl -pi -e 's|components/|kept/|' ws/.khub/storage.yaml && mv ws/components ws/kept
+    perl -pi -e 's|\{owner\}|{team}|; s|\{kind\}|{sort}|' src/kb/storage.yaml
+    cat > src/kb/ontology.yaml <<'Y'
+    version: "2.0.0"
+    ontology:
+      entities:
+        component:
+          attributes:
+            team: { type: text, renamed_from: [owner] }
+        part:
+          attributes:
+            sort: { enum: [service, library], renamed_from: [kind], renamed_values: { lib: library } }
+    Y
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- sh: "rm ws/parts/lib/bolt.md"
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- sh: "cat ws/.khub/storage.yaml; find ws/kept -name '*.md' | sort"
+- argv: ["-C", "ws", "add", "component", "--title", "Cli", "--team", "bo", "--format", "json"]
+- argv: ["-C", "ws", "edit", "component/web", "team", "bo", "--format", "json"]
+- argv: ["-C", "ws", "check", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- sh: "perl -pi -e 's|\\{team\\}|{owner}|' ws/.khub/storage.yaml"
+- argv: ["-C", "ws", "schema", "types", "--format", "json"]
+- sh: |
+    mkdir -p src/two && cp src/kb/policy.yaml src/two/
+    printf "storage:\n  component: { layout: file, path: 'components/{owner}/{lead}/{slug}.md' }\n" > src/two/storage.yaml
+    printf 'version: "1.0.0"\nontology:\n  entities:\n    component:\n      attributes:\n        owner: { type: text }\n        lead: { type: text }\n' > src/two/ontology.yaml
+- argv: ["init", "two", "ws2", "--preset-source", "src", "--no-wire", "--format", "json"]
+- sh: |
+    mkdir -p ws2/components/ana/bo
+    printf -- '---\ntype: component\ntitle: Web\nowner: ana\nlead: bo\n---\n' > ws2/components/ana/bo/web.md
+    printf "storage:\n  component: { layout: file, path: 'components/{team}/{slug}.md' }\n" > src/two/storage.yaml
+    printf 'version: "2.0.0"\nontology:\n  entities:\n    component:\n      attributes:\n        team: { type: text, renamed_from: [owner, lead] }\n' > src/two/ontology.yaml
+- argv: ["-C", "ws2", "upgrade", "--no-wire", "--dry-run", "--format", "json"]
+- argv: ["-C", "ws2", "upgrade", "--no-wire", "--format", "json"]

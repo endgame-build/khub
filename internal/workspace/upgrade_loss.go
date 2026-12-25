@@ -21,8 +21,8 @@ import (
 )
 
 // compareSchemas holds the schema the workspace had against next, the one the
-// upgrade gives it. It fills RemovedTypes, SchemaChanges and Losses, and
-// refuses while a loss is not accepted by name. The candidate's entities are
+// upgrade gives it. It fills RemovedTypes, SchemaChanges, Losses
+// and DroppedValues, and refuses while a loss is not accepted by name. The candidate's entities are
 // counted, already migrated.
 //
 // old is nil when the schema did not resolve, for oldErr. What its ontology and
@@ -34,6 +34,7 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	result.RemovedTypes = []string{}
 	result.SchemaChanges = []introspect.Change{}
 	result.Losses = []errs.Loss{}
+	result.DroppedValues = []migrate.DroppedValue{}
 	partial := old == nil
 	var statuses map[string][]string
 	if partial {
@@ -50,7 +51,11 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 		if own == nil {
 			reason, _, _ := strings.Cut(cause.Error(), "\n")
 			if !opt.NoSchema && !slices.Contains(opt.AcceptLoss, errs.UnreadableSchema) {
-				return errs.UpgradeLossUnknown(reason)
+				interrupted := ""
+				if left := Leftovers(root); len(left) > 0 {
+					interrupted = left[len(left)-1].Report()
+				}
+				return errs.UpgradeLossUnknown(reason, interrupted)
 			}
 			result.NotCompared = reason
 			return nil
@@ -69,8 +74,8 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	}
 	for _, c := range changes {
 		// A removed type is in RemovedTypes. Without the policy a changed value
-		// may be the policy's, so only a removal is certain.
-		if (c.Op == "removed" && len(c.Path) > 2) || (c.Op == "changed" && !partial) {
+		// may be the policy's, so only a removal and a declared rename are certain.
+		if (c.Op == "removed" && len(c.Path) > 2) || c.Op == introspect.OpRenamed || (c.Op == "changed" && !partial) {
 			result.SchemaChanges = append(result.SchemaChanges, c)
 		}
 	}
@@ -88,9 +93,44 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	if slices.ContainsFunc(losses, func(l errs.Loss) bool { return !slices.Contains(opt.AcceptLoss, l.ID()) }) {
 		return errs.UpgradeDataLoss(losses)
 	}
+	is, err := index.Build(candidate, next)
+	if err != nil {
+		return err
+	}
+	unseen, err := evolve.Unseen(candidate, old, is)
+	if err != nil {
+		return err
+	}
+	accepted, stops := AcceptUnseen(opt.AcceptLoss, unseen)
+	if len(stops) > 0 {
+		return errs.UpgradeUnseen(stops)
+	}
+	losses = append(losses, accepted...)
 	result.Losses = append(result.Losses, losses...)
+	result.DroppedValues, result.Unjudged = migrate.Unlisted(old, next, index.Filter(is, index.StrayNodes(is)))
 	result.Unmatched = UnmatchedLosses(opt.AcceptLoss, losses)
 	return nil
+}
+
+// schemaFirst is err with the repair its advice needs, when err names commands
+// that keep a schema which does not resolve. oldErr is why it does not. A type's
+// own `status` is no reason, because those commands rename it.
+func schemaFirst(root string, err, oldErr error) error {
+	var refused *errs.Located
+	if oldErr == nil || errs.IsStatusRedeclared(oldErr) || !errors.As(err, &refused) ||
+		refused.Code != "location_conflict" && refused.Code != "upgrade_data_loss" {
+		return err
+	}
+	own, _, readErr := declaredSchema(root, false, oldErr)
+	if readErr != nil {
+		return err
+	}
+	part := "schema"
+	if own != nil {
+		part = "policy"
+	}
+	reason, _, _ := strings.Cut(oldErr.Error(), "\n")
+	return errs.SchemaFirst(refused, part, reason)
 }
 
 // UnmatchedLosses lists the accepted names that name none of losses, each once.
@@ -102,6 +142,25 @@ func UnmatchedLosses(accepted []string, losses []errs.Loss) []string {
 		}
 	}
 	return out
+}
+
+// AcceptUnseen splits the entities a new schema no longer reads by the types
+// given up in accepted: one loss for each such type, and the entities of every
+// other.
+func AcceptUnseen(accepted []string, unseen []errs.Unseen) (losses []errs.Loss, stops []errs.Unseen) {
+	for _, u := range unseen {
+		if !slices.Contains(accepted, u.Type) {
+			stops = append(stops, u)
+			continue
+		}
+		i := slices.IndexFunc(losses, func(l errs.Loss) bool { return l.Type == u.Type })
+		if i < 0 {
+			i = len(losses)
+			losses = append(losses, errs.Loss{Kind: evolve.KindType, Type: u.Type})
+		}
+		losses[i].Entities++
+	}
+	return losses, stops
 }
 
 // statusLosses counts the values of a type's own `status` that the entity

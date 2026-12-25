@@ -200,6 +200,9 @@ func (w *ossieWriter) attribute(tn, an string, ad *AttrDecl) *omap.Map {
 		decl.Set("type", kind)
 		khub.Set(khubAttribute, moveFirst(decl, "type"))
 	}
+	if _, whole := khub.Get(khubAttribute); !whole {
+		setRenames(khub, ad.RenamedFrom, nil)
+	}
 	rel.Set("verbalizes", []any{sentence(tn, "has "+words(an), concept)})
 	if ad.Default != nil {
 		khub.Set(khubDefault, ad.Default)
@@ -215,8 +218,11 @@ func (w *ossieWriter) scalar(an string, ad *AttrDecl) (string, bool) {
 	return builtin, builtin != "" && ad.Fields == nil && ad.Items == nil
 }
 
-// needsValueType reports an enum or a pattern, which a named value type carries.
-func needsValueType(ad *AttrDecl) bool { return len(ad.Enum) > 0 || ad.Pattern != nil }
+// needsValueType reports an enum, its former values or a pattern, which a named
+// value type carries.
+func needsValueType(ad *AttrDecl) bool {
+	return len(ad.Enum) > 0 || ad.Pattern != nil || len(ad.RenamedValues) > 0
+}
 
 // baseHasShape reports a base attribute that declares fields or items. An
 // override of one is written as the list or object it is.
@@ -277,6 +283,7 @@ func (w *ossieWriter) relation(tn, rn string, rd *RelationDecl) *omap.Map {
 	if rd.Acyclic {
 		khub.Set(khubAcyclic, true)
 	}
+	setRenames(khub, rd.RenamedFrom, nil)
 	annotate(rel, khub)
 	return rel
 }
@@ -318,18 +325,27 @@ func (w *ossieWriter) valueType(tn, an, builtin string, ad *AttrDecl) string {
 	if ad.Pattern != nil {
 		requires = append(requires, "REGEXP_LIKE("+ossie.Ident(name, false)+", "+ossie.Str(*ad.Pattern)+")")
 	}
-	c.Set("requires", requires)
+	if len(requires) > 0 {
+		c.Set("requires", requires)
+	}
+	khub := omap.New()
+	setRenames(khub, nil, ad.RenamedValues)
+	annotate(c, khub)
 	w.values = append(w.values, c)
 	return name
 }
 
-// valueDef is the identity of a value type, made of its built-in, its enum
-// and its pattern. Each part is quoted, so no two definitions share a key.
+// valueDef is the identity of a value type, made of its built-in, its enum,
+// the former values of that enum and its pattern. Each part is quoted, so no
+// two definitions share a key.
 func valueDef(builtin string, ad *AttrDecl) string {
 	var b strings.Builder
 	b.WriteString(builtin)
 	for _, member := range ad.Enum {
 		b.WriteString(" e" + strconv.Quote(member))
+	}
+	for _, r := range ad.RenamedValues {
+		b.WriteString(" r" + strconv.Quote(r.Old) + strconv.Quote(r.New))
 	}
 	if ad.Pattern != nil {
 		b.WriteString(" p" + strconv.Quote(*ad.Pattern))
@@ -399,6 +415,7 @@ func attrDeclMap(ad *AttrDecl, top bool) *omap.Map {
 	if ad.Items != nil {
 		m.Set("items", attrDeclMap(ad.Items, false))
 	}
+	setRenames(m, ad.RenamedFrom, ad.RenamedValues)
 	return m
 }
 

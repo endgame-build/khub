@@ -461,6 +461,7 @@ func attrView(a *schema.ResolvedAttribute) *omap.Map {
 		items.Delete("name")
 		f.Set("items", items)
 	}
+	setRenames(f, a.RenamedFrom, a.RenamedValues)
 	return f
 }
 
@@ -474,6 +475,7 @@ func relationView(rel *schema.ResolvedRelation) *omap.Map {
 	r.Set("inverse", strPtr(rel.Inverse))
 	r.Set("acyclic", rel.Acyclic)
 	r.Set("derived", false)
+	setRenames(r, rel.RenamedFrom, nil)
 	return r
 }
 

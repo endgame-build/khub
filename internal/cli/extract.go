@@ -130,6 +130,7 @@ func scaffoldMarkdown(view *omap.Map) string {
 				if d := get(fv, "default"); d != nil {
 					allowed = append(allowed, fmt.Sprintf("default %s", pyValue(d)))
 				}
+				allowed = append(allowed, renameNotes(fv)...)
 				fmt.Fprintf(&b, "| %v | %v | %s | %s |\n", get(fv, "name"), kind,
 					checkMark(get(fv, "required")), cell(strings.Join(allowed, "; ")))
 			}
@@ -144,6 +145,7 @@ func scaffoldMarkdown(view *omap.Map) string {
 				if p, _ := get(rv, "path_refs").(bool); p {
 					to += ", or a workspace file path"
 				}
+				to = strings.Join(append([]string{to}, renameNotes(rv)...), "; ")
 				fmt.Fprintf(&b, "| %v | %s | %s | %s |\n", get(rv, "name"), cell(to),
 					checkMark(get(rv, "many")), checkMark(get(rv, "required")))
 			}

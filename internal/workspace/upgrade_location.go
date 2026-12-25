@@ -43,17 +43,23 @@ var locationKeys = []string{"layout", "format", "path"}
 // settleLocations returns the shipped storage document with every type the
 // workspace already stores left where it is, at any preset version: the
 // entities are there, and a schema that names another place would lose them.
-// A type new to the workspace takes the shipped location.
+// A type new to the workspace takes the shipped location. A kept path template
+// follows the renames names declares (withCurrentNames), and no file moves.
 //
 // A location the new schema cannot hold refuses the upgrade, because the
 // entities would vanish from every read. The policy places nothing, so one that
 // does not resolve changes no answer. A workspace whose ontology or storage
 // does not resolve holds no location to rely on, so there it is dropped with
 // the reason.
-func settleLocations(target, khubDir string, merged *flattened, declared map[string]bool) (*omap.Map, []Carried, []Dropped, error) {
+func settleLocations(target, khubDir string, merged *flattened, names *schema.ResolvedSchema, declared map[string]bool) (*omap.Map, []Carried, []Dropped, error) {
 	own, err := workspaceLocations(target, khubDir)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	for _, t := range own.Keys() {
+		if loc, _ := mapIn(own, t); declared[t] {
+			own.Set(t, withCurrentNames(loc, names, t))
+		}
 	}
 	doc, kept := placeTypes(merged.Storage, own, declared, nil)
 	if len(kept) == 0 {

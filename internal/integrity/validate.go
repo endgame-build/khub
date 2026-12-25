@@ -319,6 +319,9 @@ func fieldFindings(
 			}
 		} else if _, ok := rtype.Relations.Get(key); ok {
 			errors = append(errors, relationErrors(rtype, tname, slug, key, value, idx)...)
+		} else if current, renamed := rtype.RenamedTo(key); renamed {
+			errors = append(errors, FieldError{tname, slug, key, fmt.Sprintf(
+				"'%s' is now '%s' — run `khub schema migrate --execute` to rename it", key, current)})
 		} else if retired {
 			errors = append(errors, FieldError{tname, slug, key,
 				"'draft' is retired; status carries the publish state — run `khub upgrade` to migrate it"})
@@ -640,8 +643,11 @@ func attrErrorsAt(attr *schema.ResolvedAttribute, path string, value any) []stri
 	}
 	if attr.Enum != nil {
 		if !containsStr(attr.Enum, pyStr(value)) {
-			return []string{fmt.Sprintf("'%s' is not a valid %s (%s)",
-				pyStr(value), path, strings.Join(attr.Enum, ", "))}
+			reason := fmt.Sprintf("'%s' is not a valid %s (%s)", pyStr(value), path, strings.Join(attr.Enum, ", "))
+			if current, renamed := attr.CurrentValue(pyStr(value)); renamed {
+				reason += fmt.Sprintf("; it is now '%s' — run `khub schema migrate --execute` to replace it", current)
+			}
+			return []string{reason}
 		}
 		return nil
 	}

@@ -1,0 +1,3 @@
+~ types.component.attributes.team: renamed owner → team
+~ types.component.attributes.kind.enum: renamed lib → library
+~ types.component.relations.platform: renamed system → platform

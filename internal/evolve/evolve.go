@@ -6,6 +6,7 @@ package evolve
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -39,7 +40,8 @@ type Element struct {
 // order. A dropped type stands for everything it declared. Both schemas are
 // resolved, so a field the base block still supplies is not dropped, and a
 // field that became a relation, or the reverse, is still declared. An object
-// field that starts to declare its keys drops every other key.
+// field that starts to declare its keys drops every other key. A former name
+// that old declares and next neither declares nor renames is dropped too.
 func Dropped(old, next *schema.ResolvedSchema) []Element {
 	var out []Element
 	for _, name := range old.Types.Keys() {
@@ -49,8 +51,16 @@ func Dropped(old, next *schema.ResolvedSchema) []Element {
 			out = append(out, Element{Kind: KindType, Type: name})
 			continue
 		}
+		former := func(kind string, was []string) {
+			for _, key := range was {
+				if _, renamed := nt.RenamedTo(key); !renamed && !nt.Declares(key) {
+					out = append(out, Element{Kind: kind, Type: name, Path: []string{key}})
+				}
+			}
+		}
 		for _, key := range ot.Attributes.Keys() {
 			oa, _ := ot.Attributes.Get(key)
+			former(KindField, oa.RenamedFrom)
 			na, isAttr := nt.Attributes.Get(key)
 			switch {
 			case isAttr:
@@ -60,6 +70,8 @@ func Dropped(old, next *schema.ResolvedSchema) []Element {
 			}
 		}
 		for _, key := range ot.Relations.Keys() {
+			or, _ := ot.Relations.Get(key)
+			former(KindRelation, or.RenamedFrom)
 			if !nt.Declares(key) {
 				out = append(out, Element{Kind: KindRelation, Type: name, Path: []string{key}})
 			}
@@ -188,6 +200,37 @@ func Scan(root string, old, next *schema.ResolvedSchema) (*index.Index, error) {
 	return index.Filter(idx, index.StrayNodes(idx)), nil
 }
 
+// Unseen lists the entities of the types next keeps that old reads in the
+// workspace at root and is, a scan of the same files under next, does not. A
+// stray is no entity of its type. What `.khub/ignore` excludes now is left out.
+func Unseen(root string, old *schema.ResolvedSchema, is *index.Index) ([]errs.Unseen, error) {
+	next := is.Resolved
+	kept := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType](), Ignore: next.Ignore}
+	for _, name := range old.Types.Keys() {
+		if next.Types.Has(name) {
+			t, _ := old.Types.Get(name)
+			kept.Types.Set(name, t)
+		}
+	}
+	was, err := index.BuildPast(root, kept, func(string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	strays := index.StrayNodes(was)
+	var out []errs.Unseen
+	for _, n := range was.Order {
+		if !strays[n] && (!is.Nodes[n] || is.Paths[n] != was.Paths[n]) {
+			t, _ := kept.Types.Get(n.Type)
+			path := was.Paths[n]
+			if path == "" {
+				path = t.StorageRelpath()
+			}
+			out = append(out, errs.Unseen{Type: n.Type, ID: n.ID(), Path: filepath.ToSlash(path)})
+		}
+	}
+	return out, nil
+}
+
 // Unread lists what khub cannot read in a removed type's storage. A path that
 // a type of the current schema scans too is in current, and `check` keeps
 // reporting it, so it is left out.
@@ -201,11 +244,13 @@ func Unread(idx *index.Index, typeName string, current []string) []string {
 	return out
 }
 
-// Losses counts the entities that hold what next drops from old. candidate is
+// Losses counts the entities that hold what next drops from old. What next
+// renames is not dropped, and the names in the answer are next's. candidate is
 // the workspace as next will read it, so a key a migration already converted is
 // not counted. A removed type is read at root, where a link is still what it is
 // in the workspace.
 func Losses(candidate, root string, old, next *schema.ResolvedSchema) ([]errs.Loss, error) {
+	old = Renamed(old, next)
 	dropped := Dropped(old, next)
 	if len(dropped) == 0 {
 		return nil, nil
@@ -279,9 +324,10 @@ func beyondLosses(idx *index.Index, e Element) []errs.Loss {
 
 // Undeclared lists the keys of meta its type does not declare, in the order
 // written, as paths. It looks inside an object field that declares its keys.
-// An `x-` key is an OKF extension (§4.1) and is never listed. `--strict` on
-// validate, add and edit rejects these keys, and check's `undeclared_keys`
-// lists them.
+// An `x-` key is an OKF extension (§4.1) and is never listed. Neither is a
+// former name the type declares, which validate reports with the current one.
+// `--strict` on validate, add and edit rejects the listed keys, and check's
+// `undeclared_keys` lists them.
 func Undeclared(t *schema.ResolvedType, meta *omap.Map) [][]string {
 	var out [][]string
 	for _, key := range meta.Keys() {
@@ -290,7 +336,7 @@ func Undeclared(t *schema.ResolvedType, meta *omap.Map) [][]string {
 		}
 		attr, isAttr := t.Attributes.Get(key)
 		if !isAttr {
-			if !t.Relations.Has(key) {
+			if _, renamed := t.RenamedTo(key); !renamed && !t.Relations.Has(key) {
 				out = append(out, []string{key})
 			}
 			continue

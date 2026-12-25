@@ -1,0 +1,11 @@
+replaced .khub/ontology.yaml
+  your edits are in .khub/ontology.yaml.bak — khub replaced a file you had changed
+replaced .khub/policy.yaml
+replaced .khub/storage.yaml
+migrated component/web (components/web.md): owner → team, kind lib → library, system → platform
+saved query mine: owner → team
+index.md updated
+removed from your schema, renamed or changed in it:
+  ~ types.component.attributes.team: renamed owner → team
+  ~ types.component.attributes.kind.enum: renamed lib → library
+  ~ types.component.relations.platform: renamed system → platform

@@ -159,6 +159,19 @@ ontology:
         f: { type: object, default: { k: v } }
         g: { type: date, default: 2026-01-01 }
 `},
+	{"renamed fields, relations and values", `
+ontology:
+  entities:
+    note:
+      attributes:
+        team:  { renamed_from: [owner, lead] }
+        kind:  { enum: [library, service], renamed_values: { lib: library } }
+        plain: { enum: [library, service] }
+        kinds: { type: list, renamed_from: [sorts], items: { enum: [library], renamed_values: { lib: library } } }
+        seen:  { type: object, renamed_from: [met], fields: { at: { type: date } } }
+      relations:
+        platform: { to: note, renamed_from: [system] }
+`},
 	{"names an expression must quote", `
 ontology:
   entities:

@@ -34,6 +34,7 @@ Never hardcode a type or a field: the first four rows read the live schema.
 | know one type's shape before a write | `khub schema show <type> --format json` | build `add`/`edit` from it |
 | know whether the schema moved under the data | `khub schema diff --format json` | `pending: true` → entities may predate it. `no_schema_snapshot` means no baseline exists; do not run `schema snapshot` (a write) to answer a read |
 | know what a schema change did since a commit | `khub schema diff --against <ref> --format json` (khub later than 0.39.0) | needs no snapshot. Each change has a `rating` and an `entities` count: `loses_data` is data no command reads now, `needs_data` is what `validate` or `check` newly reports |
+| rename a field, a relation or an enum value | declare `renamed_from` or `renamed_values`, then `khub schema migrate --format json` (khub later than 0.39.0) | see **Rename in the schema** |
 | pick up where work left off | `khub recent [--days N] --format json` | newest first, a week by default. It dates by `updated`, else the last commit, so an uncommitted hand edit without `updated` does not show |
 | read an entity whose id you hold | `khub get <id>... --edges --format json` | `get` an edge's target, or `neighbors` |
 | read the entity a file holds | `khub get --path <file>... --format json` (khub 0.32.0 and later) | the same record as `get <id>`; use it on paths from `grep`, as printed from the current directory, instead of guessing the slug. A collection file refuses and lists its ids |
@@ -159,7 +160,10 @@ lists in `inbound` the edges a `--force` would leave dangling. `import` brings a
   Exit 2 is a refusal: read `error.code` and correct the call. Nothing was written, with
   three exceptions: `write_durability_uncertain` means the write published, so do not run
   it again; `import_write_failed` names the files it could not undo; and
-  `upgrade_recovery_failed` leaves a journal to inspect.
+  `upgrade_recovery_failed` or `migrate_recovery_failed` leaves a journal to inspect.
+- **A former name refuses.** On `field_renamed`, write the same value under the name in
+  `suggestion`. `validate` reports an entity that still uses a former name or value, such as
+  one from an older branch, and `khub schema migrate --execute` moves it.
 
 Every content write stamps `generated: {by, at}`: an `add`, or a change to the body, a declared field, `status` or a relation. A bookkeeping-only edit (`tags`, `aliases`, `stale_after`, `author`, `created`) and an edit that changes nothing stamp nothing. Under Claude Code `by` is `agent/claude-code` unless `KHUB_ACTOR` or `--by` says otherwise; pass `--by human:<name>` only when that person wrote the content.
 
@@ -216,6 +220,28 @@ edge.
 A stray whose only fault is a missing `type:` is repaired by `khub backfill --infer-type`
 (preview with `--dry-run`): it stamps the type the file's layout holds and lists every stray
 it left, with the reason.
+
+## Rename in the schema
+
+Renaming an element in `.khub/ontology.yaml` alone hides what entities hold under the old
+name. Declare the rename on the new element, under `annotations.khub`:
+`renamed_from: [<old>]` on a field or relation, `renamed_values: { <old>: <new> }` on the
+value type of an enum. khub 0.39.0 and older refuse a schema that holds either key, so say
+that everyone on the workspace upgrades khub first.
+
+1. `khub schema migrate --format json` previews and writes nothing. Read `migrated`,
+   `reviews_lapsed`, `undeclared_keys` and `dropped_values`, the values an enum lost with no
+   `renamed_values`. A rename that is committed without a declaration shows only with
+   `--against <ref>`, where `<ref>` is a commit from before it.
+2. `undeclared_rename` means a name went away with no rename declared. Declare it when it is
+   the same thing under a new name. `--accept-loss <name>` leaves the data unread, so ask
+   the owner first.
+3. `rename_conflict` or `value_unmapped` names the entities that need a person's choice.
+   `khub edit` each one, then preview again. `location_conflict` names entities whose file
+   the changed `path` no longer reaches: move each file or correct the path.
+4. `khub schema migrate --execute` moves the entities, saved queries and templates. One with
+   `rewritten: false` stays as written, because the new name may give another answer: ask what
+   it should say. Run `khub reindex` when a `note:` says `index.md` lags.
 
 ## Reviewing a body
 

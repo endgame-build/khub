@@ -1,0 +1,4 @@
+component/core: tier: 'gold' is not a valid tier (silver)
+component/web: kind: 'tool' is not a valid kind (service, lib)
+component/web: sort: 'core' is not a valid sort (web)
+Validated 2 entities; 3 errors, 0 gaps

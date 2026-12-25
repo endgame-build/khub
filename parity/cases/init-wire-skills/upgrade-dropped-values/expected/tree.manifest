@@ -1,0 +1,12 @@
+feef52a85d33377f73ddf2981baf1a511c14aecce87770b2306e39b51688f62f - src/kb/ontology.yaml
+5c23dcec03d9af61e7b5d4a8b619cc31c294375815d279b246b003cc4e99b347 - src/kb/policy.yaml
+439b05cca7f27b6b497baf7d780432ae5bcaeeb7b69a684e5feec9489a5f4005 - src/kb/storage.yaml
+ec9b399104e5dd366e2ba41a1de03d49eae7a1c26ce2dd22d000dc6e0e36c637 - ws/.gitignore
+beaf44914ec2c341764a5bb76d5d8a255eac6f48b06b9c6c1298b791e514042f - ws/.khub/config.yaml
+3eafeefcc7ebdde039a35d60b818b9508d221f42233a5a21ebb5bc5409af2d6b - ws/.khub/ontology.yaml
+92c605e7c24267b620e4f9c94eb4287d1474584ddd71abcc1c4b8d0fb7ec5f5f - ws/.khub/ontology.yaml.bak
+2262110617b84937dc4c1fc0d20710d449074a4b33ac682e8c6abbc59a8a4da5 - ws/.khub/policy.yaml
+e166f9d6cd30dce13cce64ddc5e178579886e9eb0e2811b4c0bcb1580b833951 - ws/.khub/storage.yaml
+3d0b0fe7d6b94536ced1f9fb07e6f16b824ba8e261834f5b074f189fc4a378be - ws/components/core.md
+1237c3fed6aeb495df1aa12f039424bc1a87dab2c3d22c83b4d06ffb637a0a2b - ws/components/web.md
+92807d9f92a497971c3ec07dc8a5243613ed68274c85334a5bae6f5888e6dad2 - ws/index.md

@@ -1,0 +1,5 @@
+Schema changes since HEAD (34873d2)
+~ types.component.attributes.team: renamed owner → team  [needs data, 1 entity]
+~ types.component.attributes.kind.enum: renamed lib → library  [needs data, 1 entity]
+~ types.component.relations.platform: renamed system → platform  [needs data, 1 entity]
+~ types.component.attributes.kind.enum: ["service", "library", "tool"] → ["service", "library"]  [safe]

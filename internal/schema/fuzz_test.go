@@ -33,6 +33,13 @@ func fuzzSchema(data []byte) string {
 	attrNames := []string{"title", "created", "tags", "kind", "date", "x_y", "My Field", "draft", "Title", "updated", "author"}
 	relNames := []string{"rel", "related", "from", "parent"}
 
+	// olds numbers the old names, so no two elements claim one.
+	olds := 0
+	renamedFrom := func() string {
+		olds++
+		return fmt.Sprintf("renamed_from: [old%d]", olds)
+	}
+
 	var attr func(depth int) string
 	attr = func(depth int) string {
 		var parts []string
@@ -45,6 +52,12 @@ func fuzzSchema(data []byte) string {
 		}
 		if e := pick([]string{"", `["a", "b"]`, `["it's", ""]`, "", ""}); e != "" {
 			parts = append(parts, "enum: "+e)
+			if strings.Contains(e, `"a"`) && depth == 0 && next(3) == 1 {
+				parts = append(parts, "renamed_values: {was: a}")
+			}
+		}
+		if depth == 0 && next(4) == 1 {
+			parts = append(parts, renamedFrom())
 		}
 		if p := pick([]string{"", `\d+`, `a'b`, "", ""}); p != "" {
 			parts = append(parts, "pattern: "+q(p))
@@ -91,6 +104,9 @@ func fuzzSchema(data []byte) string {
 			}
 			if next(3) == 0 {
 				spec += ", inverse: inv"
+			}
+			if next(4) == 1 {
+				spec += ", " + renamedFrom()
 			}
 			fmt.Fprintf(&b, "        %s: {%s}\n", q(relNames[i]), spec)
 		}

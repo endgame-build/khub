@@ -392,13 +392,16 @@ func partition(rtype *schema.ResolvedType, fields *omap.Map, strict bool) (*part
 			return nil, errs.New("type_field_forbidden", fmt.Sprintf(
 				"The 'type' field is set by the command (%s); it cannot be overridden", rtype.Name))
 		}
-		// On a json/yaml type `body` is the prose channel (the reserved key the
-		// reader pops); written as a field it would be clobbered by the next
-		// render. md keeps `body` as an ordinary frontmatter field.
+		if current, renamed := rtype.RenamedTo(key); renamed {
+			return nil, errs.FieldRenamed(key, current, rtype.Name)
+		}
 		// `draft` was the publish flag before `status` carried it.
 		if key == "draft" && !rtype.Declares(key) {
 			return nil, errs.DraftRetired()
 		}
+		// On a json/yaml type `body` is the prose channel (the reserved key the
+		// reader pops); written as a field it would be clobbered by the next
+		// render. md keeps `body` as an ordinary frontmatter field.
 		if key == "body" && rtype.Storage.Fmt != "md" {
 			return nil, errs.New("body_field_reserved", fmt.Sprintf(
 				"'body' is reserved on a %s entity; pass --body/--body-file for prose",
@@ -465,6 +468,9 @@ func validateAttr(attr *schema.ResolvedAttribute, raw, storageFmt string) (any, 
 			if allowed == raw {
 				return raw, nil
 			}
+		}
+		if current, renamed := attr.CurrentValue(raw); renamed {
+			return nil, errs.ValueRenamed(raw, current, attr.Name, attr.Enum)
 		}
 		return nil, errs.EnumViolation(raw, attr.Name, attr.Enum)
 	}
@@ -690,6 +696,7 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 		for _, name := range part.attrs.Keys() {
 			v, _ := part.attrs.Get(name)
 			m.Set(name, v)
+			dropFormer(rtype, m, name)
 		}
 		// Writing `status` settles the publish state, so a retired `draft`
 		// flag left beside it goes in the same write: the entity is migrated,
@@ -717,6 +724,7 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 			} else {
 				m.Set(predicate, list[0])
 			}
+			dropFormer(rtype, m, predicate)
 		}
 		for _, key := range part.extras.Keys() {
 			v, _ := part.extras.Get(key)
@@ -788,6 +796,14 @@ func update(root, id string, out sink, opts UpdateOpts) (*UpdateResult, error) {
 	}, nil
 }
 
+// dropFormer removes the former names of the field or relation an edit wrote.
+// The edit settles the value, so an old one beside it would only conflict.
+func dropFormer(rtype *schema.ResolvedType, m *omap.Map, name string) {
+	for _, old := range rtype.FormerNames(name) {
+		m.Delete(old)
+	}
+}
+
 // --- link / unlink -----------------------------------------------------------
 
 // Link adds a schema-checked edge predicate → target on the source entity. A
@@ -819,6 +835,7 @@ func link(root, id, predicate, target, actor string, out sink, ifRevision *strin
 	target = canonicalTarget(target, matches)
 
 	apply := func(m *omap.Map) (bool, error) {
+		moved := moveFormer(rel, m)
 		existing, _ := m.Get(predicate)
 		if rel.Many {
 			// A scalar many-value reads as [value], never char-split.
@@ -827,7 +844,7 @@ func link(root, id, predicate, target, actor string, out sink, ifRevision *strin
 			if !truthy(existing) {
 				list = []any{}
 			}
-			changed := len(original) != len(list)
+			changed := moved || len(original) != len(list)
 			if !containsTarget(idx, rel, list, target) {
 				list = append(list, target)
 				changed = true
@@ -843,7 +860,7 @@ func link(root, id, predicate, target, actor string, out sink, ifRevision *strin
 			return false, errs.CardinalityViolation(predicate)
 		}
 		if hasCurrent && sameTarget(idx, rel, current, target) {
-			return false, nil
+			return moved, nil
 		}
 		changed := current != target
 		m.Set(predicate, target)
@@ -894,8 +911,8 @@ func unlink(root, id, predicate, target, actor string, out sink, ifRevision *str
 	matchesTarget := func(v string) bool {
 		return sameTarget(idx, rel, v, target) || sameTarget(idx, rel, v, literal)
 	}
-	apply := func(m *omap.Map) (bool, error) {
-		existing, has := m.Get(predicate)
+	removeFrom := func(m *omap.Map, key string) bool {
+		existing, has := m.Get(key)
 		if rel.Many {
 			list := asList(existing)
 			hit := false
@@ -908,20 +925,29 @@ func unlink(root, id, predicate, target, actor string, out sink, ifRevision *str
 				remaining = append(remaining, v)
 			}
 			if !hit {
-				return false, nil
+				return false
 			}
 			if len(remaining) > 0 {
-				m.Set(predicate, toAnyList(uniqueTargets(idx, rel, asTargetList(remaining))))
+				m.Set(key, toAnyList(uniqueTargets(idx, rel, asTargetList(remaining))))
 			} else {
-				m.Delete(predicate)
+				m.Delete(key)
 			}
-			return true, nil
+			return true
 		}
 		if has && existing != nil && matchesTarget(values.Str(existing)) {
-			m.Delete(predicate)
-			return true, nil
+			m.Delete(key)
+			return true
 		}
-		return false, nil
+		return false
+	}
+	apply := func(m *omap.Map) (bool, error) {
+		moveFormer(rel, m)
+		changed := removeFrom(m, predicate)
+		// An edge left under a former name would return with the next migration.
+		for _, old := range rel.RenamedFrom {
+			changed = removeFrom(m, old) || changed
+		}
+		return changed, nil
 	}
 	changed, revision, err := cur.applyEdgeMutation(root, idx, node, actor, out, apply)
 	if err != nil {
@@ -958,9 +984,29 @@ func edgeContext(root, id, predicate string, ifRevision *string) (
 	rtype, _ := resolved.Types.Get(node.Type)
 	rel, ok := rtype.Relations.Get(predicate)
 	if !ok {
+		if current, renamed := rtype.RenamedTo(predicate); renamed {
+			return nil, nil, index.Node{}, nil, errs.FieldRenamed(predicate, current, node.Type)
+		}
 		return nil, nil, index.Node{}, nil, errs.IllegalPredicate(predicate, node.Type, rtype.Relations.Keys())
 	}
 	return cur, index.Filter(idx, index.StrayNodes(idx)), node, rel, nil
+}
+
+// moveFormer moves the edges stored under a former name of rel to its current
+// one, so link and unlink act on the edges the entity has, and reports whether
+// there were any. Where both names hold edges the former one stays, for `schema
+// migrate` to judge.
+func moveFormer(rel *schema.ResolvedRelation, m *omap.Map) bool {
+	moved := false
+	for _, old := range rel.RenamedFrom {
+		v, _ := m.Get(old)
+		if cur, _ := m.Get(rel.Predicate); truthy(v) && !truthy(cur) {
+			m.Set(rel.Predicate, v)
+			m.Delete(old)
+			moved = true
+		}
+	}
+	return moved
 }
 
 // applyEdgeMutation runs one link/unlink mutation against per-item or collection
@@ -1034,7 +1080,7 @@ func delete(root, id string, force bool, out sink, ifRevision *string) (*DeleteR
 		return nil, err
 	}
 
-	inbound := inboundEdges(idx, resolved, node)
+	inbound := inboundEdges(idx, resolved, node, true)
 	if len(inbound) > 0 && !force {
 		return &DeleteResult{Type: node.Type, Slug: node.Slug, Removed: false, Inbound: inbound}, nil
 	}
