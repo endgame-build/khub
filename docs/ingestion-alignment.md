@@ -1,6 +1,7 @@
 # Ingestion alignment: resolving what a source refers to
 
-**Status: design. Nothing on this page ships yet.** khub has no ingestion verb.
+**Status: design. Nothing on this page ships yet.** `khub import --okf` reads a
+bundle in without the ladders described here.
 This note is the companion of [ingestion-conflicts.md](ingestion-conflicts.md),
 which sets the policy an importer follows: never silently overwrite a
 published value, never merge two entities on its own, and match an incoming

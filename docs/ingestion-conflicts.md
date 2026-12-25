@@ -1,9 +1,13 @@
 # Ingestion conflicts: the policy
 
-**Status: design. Nothing on this page ships yet.** khub has no ingestion verb.
-This note fixes the conflict policy before one is built, so the first importer
-(facet's artifacts, an OKF bundle) is written against a contract instead of
-inventing one.
+**Status: design, apart from the first import of an OKF bundle.** [`khub
+import --okf`](cli.md#projection-and-output) ships. It creates each concept as
+a draft and never replaces or changes an entity: a concept whose id is taken
+is skipped, so a second import of a bundle brings in no change to a concept
+that landed before. Updating an entity from an earlier import is tracked in
+#216. Matching a record to an entity, comparing field values, strategies and
+the conflict report do not ship yet. This note fixes the policy they are built
+against.
 
 Ingestion here means reading records from an outside source (a facet scan, an
 OKF v0.2 bundle, a later connector) and writing them into a workspace as

@@ -300,6 +300,9 @@ func (c *conformer) conformEntity(i int, ent Extracted, rtype *schema.ResolvedTy
 		} else if owners := c.added.AliasOwners(slug); len(owners) > 0 {
 			fail("id", fmt.Sprintf("%s (envelope entry #%d)",
 				errs.AliasTaken(slug, owners[0].ID(), errs.Extracted).Message, c.entry[owners[0]]))
+		} else if name, holder, held := c.added.NameHolder(ent.Type, meta); held {
+			fail("id", fmt.Sprintf("%s (envelope entry #%d)",
+				errs.NameTaken(name, holder.ID(), errs.Extracted).Message, c.entry[holder]))
 		} else if j, taken := c.file[path]; taken && path != "" {
 			fail("id", fmt.Sprintf("envelope entry #%d takes %s, the file %s would be written to; "+
 				"name one of them differently", j, path, node.ID()))

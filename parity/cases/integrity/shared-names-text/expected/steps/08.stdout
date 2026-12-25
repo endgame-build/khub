@@ -1,0 +1,7 @@
+dangling edge client/globex: related -> 'noor' does not resolve
+dangling edge client/globex-three: related -> 'noor' does not resolve
+dangling edge client/globex-two: related -> 'noor' does not resolve
+orphan client/globex
+orphan client/globex-three
+orphan client/globex-two
+shared name 'Globex Corporation': client/globex, client/globex-three, client/globex-two (informational)
