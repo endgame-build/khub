@@ -196,7 +196,8 @@ func registerUpgrade(root *cobra.Command) {
 		"migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; " +
 		"preflights the candidate schema and scaffolds before publishing, then re-wires the agent " +
 		"files and regenerates index.md. " +
-		"Refuses, with nothing written, when entities hold a type, field or relation the new schema drops. " +
+		"Refuses, with nothing written, when entities hold a type, field or relation the new schema drops, " +
+		"or when the current schema cannot be read to tell. " +
 		"Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes."
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview core and tail outcomes without changing the workspace.")
 	cmd.Flags().BoolVar(&noSchema, "no-schema", false,
@@ -206,7 +207,8 @@ func registerUpgrade(root *cobra.Command) {
 	cmd.Flags().StringArrayVar(&unlock, "unlock", nil,
 		"Let the upgrade remove a locked type, or a locked predicate as type.predicate; repeatable.")
 	cmd.Flags().StringArrayVar(&acceptLoss, "accept-loss", nil,
-		"Let the upgrade leave data unread in its files: a type, or a field or relation as type.name; repeatable.")
+		"Let the upgrade leave data unread in its files: a type, or a field or relation as type.name; "+
+			errs.UnreadableSchema+" replaces a schema khub cannot read; repeatable.")
 	cmd.Flags().StringVar(&format, "format", "text",
 		"text confirmation (default); json emits every step's outcome.")
 	root.AddCommand(cmd)

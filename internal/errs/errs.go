@@ -390,6 +390,25 @@ func UpgradeDataLoss(losses []Loss) *Located {
 	}
 }
 
+// UnreadableSchema is the --accept-loss value that lets an upgrade replace a
+// schema khub cannot read. It is compared with no type name, since a schema
+// that does not load names none.
+const UnreadableSchema = "schema:unreadable"
+
+// UpgradeLossUnknown is `upgrade_loss_unknown`: an upgrade that would replace a
+// schema khub cannot read, so what it would leave unread is not known. reason
+// is why the schema does not load.
+func UpgradeLossUnknown(reason string) *Located {
+	return &Located{
+		Code: "upgrade_loss_unknown",
+		Message: "Upgrade would replace this workspace's schema, and khub cannot read that schema to tell which data " +
+			"would become unread: " + reason + ". The upgrade was not applied. " +
+			"If a newer khub wrote the schema, install that khub. Otherwise repair the file, " +
+			"or replace the schema with the preset's anyway with --accept-loss " + UnreadableSchema,
+		Expected: []string{UnreadableSchema},
+	}
+}
+
 // NoGitRepository is `no_git_repository`: a comparison with a commit, in a
 // workspace no repository holds.
 func NoGitRepository() *Located {

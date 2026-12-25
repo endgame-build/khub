@@ -47,7 +47,8 @@ type UpgradeOptions struct {
 	Unlock []string
 	// AcceptLoss names what this run may leave unread, spelled as Unlock is: a
 	// type, or a field or relation as `type.name`. A name that loses nothing is
-	// inert.
+	// inert. errs.UnreadableSchema accepts that a schema khub cannot read is
+	// replaced.
 	AcceptLoss []string
 	// Tails runs after a real upgrade has published, still under the workspace
 	// lock, so the wire and index tails see exactly the tree the core
@@ -119,8 +120,9 @@ type UpgradeResult struct {
 	SchemaChanges []introspect.Change
 	// Losses lists what the upgrade leaves unread, each accepted by name.
 	Losses []errs.Loss
-	// NotCompared is why the schema before the upgrade could not be compared
-	// with the one after it, or "".
+	// NotCompared is why the schema before the upgrade, replaced as
+	// errs.UnreadableSchema accepts, could not be compared with the one after
+	// it, or "".
 	NotCompared string
 }
 

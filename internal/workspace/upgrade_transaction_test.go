@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/introspect"
 )
 
@@ -185,9 +186,10 @@ func TestUpgradeRepairsInvalidCurrentSchema(t *testing.T) {
 	if _, err := Upgrade(root, UpgradeOptions{NoSchema: true}); err == nil {
 		t.Fatal("invalid preserved schema accepted")
 	}
-	if _, err := Upgrade(root, UpgradeOptions{}); err != nil {
-		t.Fatal(err)
+	if _, err := Upgrade(root, UpgradeOptions{}); located(t, err).Code != "upgrade_loss_unknown" {
+		t.Fatalf("replaced an unreadable schema unasked: %v", err)
 	}
+	mustUpgrade(t, root, UpgradeOptions{AcceptLoss: []string{errs.UnreadableSchema}})
 	if got := readFile(t, filepath.Join(root, ".khub", "ontology.yaml.bak")); got != "ontology: [broken\n" {
 		t.Fatalf("original not backed up: %q", got)
 	}

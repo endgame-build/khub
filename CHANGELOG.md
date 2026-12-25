@@ -14,6 +14,11 @@ hand-added schema elements needs `khub upgrade --no-schema`, or
 since 0.27.0 has dropped an element its entities could still hold, so a
 workspace on a shipped preset with an unedited ontology upgrades as before.
 
+**A plain `khub upgrade` no longer replaces a schema it cannot read.** It used to
+overwrite a broken ontology, or one a newer khub wrote, and exit 0. It now stops
+with exit 2. Install the newer khub or repair the file.
+`--accept-loss schema:unreadable` replaces the schema as before.
+
 ### Added
 
 - **`khub upgrade` refuses to leave data unread** (`upgrade_data_loss`, exit 2,
@@ -24,6 +29,11 @@ workspace on a shipped preset with an unedited ontology upgrades as before.
   repeatable, accepts one loss by name. `--unlock` keeps its meaning and accepts
   no loss. See
   [Data an upgrade would leave unread](docs/cli.md#data-an-upgrade-would-leave-unread).
+- **`khub upgrade` refuses to replace a schema it cannot read**
+  (`upgrade_loss_unknown`, exit 2, `--dry-run` included), because it cannot tell
+  which data would become unread. The message gives the reason the schema does
+  not load. A schema where only the policy does not resolve is still compared
+  and upgraded.
 - **`khub upgrade` names what it removes from the schema**, also when no entity
   used it. The JSON gains `schema_changes` and `losses` at the end, and the text
   lists the changes instead of only the backup.

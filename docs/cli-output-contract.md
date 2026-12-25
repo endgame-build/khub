@@ -182,6 +182,7 @@ Which codes carry which keys:
 | `migrate_target`, for an unknown `--layout` or `--to-format` | | the values the flag takes, in the message's order | nearest value |
 | `locked_removed` | | every locked element the upgrade removes, `type` or `type.predicate`, in the current schema's declaration order: the `--unlock` values the run takes | |
 | `upgrade_data_loss` | | every type, field and relation the upgrade would leave unread, `type` or `type.name`, in the current schema's declaration order: the `--accept-loss` values the run takes | |
+| `upgrade_loss_unknown` | | `schema:unreadable`, the `--accept-loss` value that replaces a schema khub cannot read | |
 | `unknown_saved_query`, when `.khub/queries.yaml` holds any | | the saved query names, in file order | nearest name |
 | `invalid_saved_query`, for a value in one definition | the definition key | | |
 

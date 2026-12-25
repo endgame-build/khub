@@ -73,8 +73,9 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Replacement upgrades can repair invalid current schemas. --no-schema
-	// still validates the preserved schema when preparing the candidate below.
+	// An upgrade can replace a schema that does not resolve; compareSchemas
+	// asks first when it cannot tell what that hides. --no-schema still
+	// validates the preserved schema when preparing the candidate below.
 	old, oldErr := introspect.LoadSchemaAnyVocabulary(root)
 	// An ontology in an Ossie version this khub does not read was written by
 	// another khub. Replacing it would undo that binary's work, so the upgrade
@@ -134,7 +135,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	result.MigrationConflicts = migrated.Conflicts
 	result.Reread = migrated.Reread
 	// After the migration, so a key it converted holds nothing to lose.
-	if err := compareSchemas(candidate, root, old, oldErr, resolved, opt.AcceptLoss, result); err != nil {
+	if err := compareSchemas(candidate, root, old, oldErr, resolved, opt, result); err != nil {
 		return nil, err
 	}
 	writes, newDirs, err := upgradeDiff(candidate, before, dirs)

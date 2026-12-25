@@ -382,6 +382,7 @@ error_codes:
 - unknown_saved_query
 - unknown_type
 - upgrade_data_loss
+- upgrade_loss_unknown
 - value_shape
 format_specials:
 - json

@@ -108,15 +108,7 @@ func TestUpgradeRefusesToHideDroppedFieldsAndRelations(t *testing.T) {
 	if !reflect.DeepEqual(l.Expected, names) {
 		t.Errorf("expected = %v", l.Expected)
 	}
-	after := upgradeTree(t, root)
-	for _, tree := range []map[string]string{before, after} {
-		for name := range tree {
-			if strings.HasPrefix(filepath.ToSlash(name), ".khub/generated") {
-				delete(tree, name) // the lock file
-			}
-		}
-	}
-	if !reflect.DeepEqual(before, after) {
+	if after := upgradeTree(t, root); !reflect.DeepEqual(withoutGenerated(before), withoutGenerated(after)) {
 		t.Fatal("a refused upgrade changed the workspace")
 	}
 
@@ -234,11 +226,9 @@ func TestUpgradeComparesASchemaWithItsOwnStatus(t *testing.T) {
 	}
 }
 
-// A schema that does not resolve has nothing khub reads today, so the upgrade
-// repairs it and says it could not compare.
-func TestUpgradeSaysWhenItCouldNotCompare(t *testing.T) {
+// A policy that does not resolve hides no field, so the rest is compared.
+func TestUpgradeComparesWithoutAnInvalidPolicy(t *testing.T) {
 	root, src := lossWorkspace(t)
-	// A policy that does not resolve hides no field, so the rest is compared.
 	writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), "policy:\n  note: { retired_flag: true }\n")
 	releasePreset(t, src, strings.Replace(lossOntology, "        kept: { type: text }\n", "", 1), lossStorage)
 	// An ignored file is no entity here either.
@@ -247,11 +237,116 @@ func TestUpgradeSaysWhenItCouldNotCompare(t *testing.T) {
 	if got := refusedLoss(t, root, UpgradeOptions{}); !reflect.DeepEqual(got, []errs.Loss{{Kind: "field", Type: "note", Name: "kept", Entities: 1}}) {
 		t.Fatalf("losses = %+v", got)
 	}
-	writeFile(t, filepath.Join(root, ".khub", "ontology.yaml"), "ontology: [broken\n")
-	result := mustUpgrade(t, root, UpgradeOptions{})
-	if !strings.Contains(result.NotCompared, "ontology.yaml") {
+}
+
+// A schema khub cannot read may declare anything, so replacing it is refused
+// until the user accepts that. A dry run says the same.
+func TestUpgradeRefusesASchemaItCannotRead(t *testing.T) {
+	const unknownKey = "name: kept\n    annotations:\n      khub:\n        renamed_from: [old]"
+	edit := func(file, old, new string) func(*testing.T, string) {
+		return func(t *testing.T, khubDir string) {
+			path := filepath.Join(khubDir, file)
+			text := readFile(t, path)
+			if !strings.Contains(text, old) {
+				t.Fatalf("%s has no %q: %s", file, old, text)
+			}
+			writeFile(t, path, strings.Replace(text, old, new, 1))
+		}
+	}
+	write := func(file, text string) func(*testing.T, string) {
+		return func(t *testing.T, khubDir string) { writeFile(t, filepath.Join(khubDir, file), text) }
+	}
+	remove := func(file string) func(*testing.T, string) {
+		return func(t *testing.T, khubDir string) {
+			if err := os.Remove(filepath.Join(khubDir, file)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	const badPolicy = "policy:\n  note: { retired_flag: true }\n"
+	for _, c := range []struct {
+		name   string
+		broken []func(*testing.T, string)
+		reason string
+	}{
+		{"a key a newer khub wrote", []func(*testing.T, string){edit("ontology.yaml", "name: kept", unknownKey)}, "renamed_from"},
+		{"an ontology that does not parse", []func(*testing.T, string){write("ontology.yaml", "ontology: [broken\n")}, "ontology.yaml"},
+		{"an ontology that declares nothing", []func(*testing.T, string){write("ontology.yaml", "")}, "storage.note"},
+		{"khub's own vocabulary with a key it never had", []func(*testing.T, string){write("ontology.yaml", "ontology:\n  entities:\n    note: { bogus: 1 }\n")}, "bogus"},
+		{"a missing ontology", []func(*testing.T, string){remove("ontology.yaml")}, "file not found"},
+		{"a storage that does not parse", []func(*testing.T, string){write("storage.yaml", "storage: [broken\n")}, "storage.yaml"},
+		{"a storage key khub does not know", []func(*testing.T, string){edit("storage.yaml", "path: notes", "path: notes\n    shard: 2")}, "shard"},
+		{"a missing storage beside an invalid policy", []func(*testing.T, string){remove("storage.yaml"), write("policy.yaml", badPolicy)}, "`storage`"},
+		{"a policy that may hold the storage", []func(*testing.T, string){write("policy.yaml", "policy: [broken\nstorage:\n")}, "policy.yaml"},
+		{"a policy that may hold the ontology", []func(*testing.T, string){write("policy.yaml", "policy: [broken\nontology:\n")}, "policy.yaml"},
+		{"a block khub does not know", []func(*testing.T, string){write("policy.yaml", "future: 1\n")}, "future"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, _ := lossWorkspace(t)
+			for _, b := range c.broken {
+				b(t, filepath.Join(root, ".khub"))
+			}
+			before := withoutGenerated(upgradeTree(t, root))
+			for _, opt := range []UpgradeOptions{{DryRun: true}, {}, {AcceptLoss: []string{"note", "note.kept"}}, {Unlock: []string{errs.UnreadableSchema}}} {
+				_, err := Upgrade(root, opt)
+				l := located(t, err)
+				if l.Code != "upgrade_loss_unknown" || !reflect.DeepEqual(l.Expected, []string{errs.UnreadableSchema}) {
+					t.Fatalf("%+v: %s %v: %s", opt, l.Code, l.Expected, l.Message)
+				}
+				for _, part := range []string{c.reason, "newer khub", "--accept-loss " + errs.UnreadableSchema} {
+					if !strings.Contains(l.Message, part) {
+						t.Errorf("message lacks %q: %s", part, l.Message)
+					}
+				}
+				if strings.Contains(l.Message, "\n") {
+					t.Errorf("message has several lines: %q", l.Message)
+				}
+			}
+			if after := withoutGenerated(upgradeTree(t, root)); !reflect.DeepEqual(before, after) {
+				t.Fatal("a refused upgrade changed the workspace")
+			}
+			if _, err := Upgrade(root, UpgradeOptions{NoSchema: true, DryRun: true}); err == nil {
+				t.Fatal("--no-schema kept a schema that does not load")
+			} else if l := located(t, err); l.Code == "upgrade_loss_unknown" {
+				t.Fatalf("--no-schema replaces nothing: %s", l.Message)
+			}
+			if result := mustUpgrade(t, root, UpgradeOptions{AcceptLoss: []string{errs.UnreadableSchema}}); result.NotCompared == "" {
+				t.Fatal("the upgrade does not say that nothing was compared")
+			}
+		})
+	}
+}
+
+// Accepting an unreadable schema accepts no loss khub can name.
+func TestAcceptingAnUnreadableSchemaAcceptsNoNamedLoss(t *testing.T) {
+	root, src := lossWorkspace(t)
+	releasePreset(t, src, strings.Replace(lossOntology, "        kept: { type: text }\n", "", 1), lossStorage)
+	if got := refusedLoss(t, root, UpgradeOptions{AcceptLoss: []string{errs.UnreadableSchema}}); len(got) != 1 {
+		t.Fatalf("losses = %+v", got)
+	}
+}
+
+// A preset without a storage file leaves every type in its default place, so a
+// workspace without one holds nothing back.
+func TestUpgradeComparesAPresetWithoutStorage(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "presets")
+	const ontology = "version: '1.0.0'\nontology:\n  entities:\n    note: { attributes: { kept: { type: text } } }\n"
+	writeFile(t, filepath.Join(src, "note", "ontology.yaml"), ontology)
+	root := filepath.Join(t.TempDir(), "ws")
+	mustInit(t, "note", root, InitOptions{PresetSource: src})
+	writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), "policy:\n  note: { retired_flag: true }\n")
+	if result := mustUpgrade(t, root, UpgradeOptions{DryRun: true}); result.NotCompared != "" {
 		t.Fatalf("not compared = %q", result.NotCompared)
 	}
+}
+
+func withoutGenerated(tree map[string]string) map[string]string {
+	for name := range tree {
+		if strings.HasPrefix(filepath.ToSlash(name), ".khub/generated") {
+			delete(tree, name) // the lock file
+		}
+	}
+	return tree
 }
 
 // policy.yaml may hold the storage block too. An invalid policy beside it does
@@ -268,8 +363,8 @@ func TestUpgradeFindsStorageBesideAnInvalidPolicy(t *testing.T) {
 	}
 	// Text that does not parse may hold the storage block, so nothing is guessed.
 	writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), "policy: [broken\n"+policy)
-	if result := mustUpgrade(t, root, UpgradeOptions{DryRun: true}); result.NotCompared == "" {
-		t.Fatal("compared without knowing where the entities are")
+	if _, err := Upgrade(root, UpgradeOptions{DryRun: true}); located(t, err).Code != "upgrade_loss_unknown" {
+		t.Fatalf("compared without knowing where the entities are: %v", err)
 	}
 	writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), "policy: [broken\n")
 	writeFile(t, filepath.Join(root, ".khub", "storage.yaml"), lossStorage)

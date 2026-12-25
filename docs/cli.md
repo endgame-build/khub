@@ -129,7 +129,7 @@ A type stores its entities as `md` (the default: YAML frontmatter + prose body),
 
 Each kept key that differs from the shipped one is in `carried`. `locations_kept` names each type the preset stores elsewhere, in `--dry-run` and in the real run, on every upgrade until the two agree: `{type, kept: {layout, format, path}, shipped: {layout, format, path}, command}`. `command` is the `khub layout migrate` call that moves the type to the shipped location. It is `null` where that verb cannot, for a singleton and for a shipped path template: move the files and edit `storage.<type>` by hand. Text prints `<type> stays at <path> (<layout>/<format>); the preset ships <path> (<layout>/<format>)` and the command. Under `--no-schema` the list is empty, because nothing shipped is compared.
 
-A location the new schema cannot hold refuses the upgrade with nothing written (`location_conflict`, exit 2), since the type's entities would vanish from every read. It happens when a new type ships in a directory another type already uses. The message carries the resolver's reason. Move the type with `khub layout migrate`, or keep the workspace's schema with `khub upgrade --no-schema`. A workspace whose own schema does not resolve holds no location to rely on, so there the location is reported in `dropped` with the reason and the shipped one lands.
+A location the new schema cannot hold refuses the upgrade with nothing written (`location_conflict`, exit 2), since the type's entities would vanish from every read. It happens when a new type ships in a directory another type already uses. The message carries the resolver's reason. Move the type with `khub layout migrate`, or keep the workspace's schema with `khub upgrade --no-schema`. A workspace whose own schema does not resolve holds no location to rely on, so there the location is reported in `dropped` with the reason and the shipped one lands. When the storage itself is what does not resolve, the upgrade [asks first](#data-an-upgrade-would-leave-unread).
 
 ### Data an upgrade would leave unread
 
@@ -153,7 +153,17 @@ What counts:
 
 An upgrade that removes elements no entity holds goes through and names what it removed. `removed_types` lists the types. `schema_changes` lists the rest as `{op, path, from, to}`, the rows of [`khub schema diff`](#workspace), with `op` one of `removed` and `changed`. Additions are left out. `losses` lists the accepted losses. The three are empty under `--no-schema`. Text prints `removed from your schema, or changed in it:` with one indented line per change, then `left unread in its files: <kind> <name> (<n> entities)`.
 
-When the workspace's schema does not resolve, its ontology and storage are compared without the policy, and only removals are listed. When those two do not resolve either, or `policy.yaml` does not parse and may hold the storage, no command read the entities, so the upgrade goes on and a `note:` on stderr says that nothing was compared.
+When the workspace's schema does not resolve, its ontology and storage are compared without the policy, and only removals are listed. An invalid policy, a `policy.yaml` that does not parse and a type's own `status` from an older khub are judged that way.
+
+When the ontology or the storage cannot be read either, khub cannot tell what would become unread. The upgrade then refuses (`upgrade_loss_unknown`, exit 2), with nothing written and `--dry-run` included. This covers:
+
+- a key or a block khub does not know, as a newer khub may write
+- an `ontology.yaml` or `storage.yaml` that does not parse or does not resolve
+- a missing `ontology.yaml`
+- no `storage` block beside a policy that does not resolve, when the preset ships one
+- a `policy.yaml` that does not parse and mentions `ontology` or `storage`, because it may hold that block
+
+The message gives the reason the schema does not load. Install the newer khub if one wrote the schema, or repair the file. `--accept-loss schema:unreadable` replaces the schema with the preset's instead. Each replaced file stays beside the new one as `<name>.bak`, and a `note:` on stderr says that nothing was compared. The value accepts none of the losses khub can name. An ontology in an Ossie version this khub does not read is refused as `schema_version_unsupported`, and no flag lifts that. `--no-schema` replaces nothing, so it refuses with the schema's own error.
 
 ### Collections
 

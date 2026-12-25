@@ -87,14 +87,14 @@ Usage: khub upgrade [OPTIONS]
 
 Refresh an existing workspace: the shipped schema and templates, new scaffolds, the wire block.
 
-Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; keeps each type where this workspace stores it and names the ones the preset stores elsewhere; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses, with nothing written, when entities hold a type, field or relation the new schema drops. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
+Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; keeps each type where this workspace stores it and names the ones the preset stores elsewhere; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses, with nothing written, when entities hold a type, field or relation the new schema drops, or when the current schema cannot be read to tell. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
 
 Options:
   --dry-run  Preview core and tail outcomes without changing the workspace.
   --no-schema  Keep this workspace's own schema and templates, converting only the ontology's language; report what the shipped ontology has that they do not.
   --no-wire  Skip re-wiring CLAUDE.md and AGENTS.md.
   --unlock <str>  Let the upgrade remove a locked type, or a locked predicate as type.predicate; repeatable.
-  --accept-loss <str>  Let the upgrade leave data unread in its files: a type, or a field or relation as type.name; repeatable.
+  --accept-loss <str>  Let the upgrade leave data unread in its files: a type, or a field or relation as type.name; schema:unreadable replaces a schema khub cannot read; repeatable.
   --format <str>  text confirmation (default); json emits every step's outcome. [default: text]
   --help  Show this message and exit.
 
