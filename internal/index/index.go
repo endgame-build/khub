@@ -145,7 +145,9 @@ func (idx *Index) Revision(n Node) (string, error) {
 }
 
 // RowRevision is the revision of one collection row: of the text `get --format
-// raw` prints for it, so a change to another row of the file leaves it alone.
+// raw` prints for it, so a change to another row of the file leaves it alone. A
+// row's own comments and spacing are not in it: a write may re-emit the whole
+// file, and that must not make another row's revision stale.
 func RowRevision(slug string, row *omap.Map, format string) (string, error) {
 	text, err := canon.RenderRow(slug, row, format)
 	if err != nil {
