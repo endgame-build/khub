@@ -14,7 +14,8 @@ func TestUnreadablePathsQuotesControlCharacters(t *testing.T) {
 }
 
 // A lost name comes from an entity's own keys. The message quotes it for the
-// terminal and for a shell, and the structured names stay as they are.
+// terminal and for a shell, where the flag still names the loss, and the
+// structured names stay as they are.
 func TestUpgradeDataLossQuotesNames(t *testing.T) {
 	e := UpgradeDataLoss([]Loss{
 		{Kind: "field", Type: "note", Name: "addr.zip", Entities: 1},
@@ -23,7 +24,7 @@ func TestUpgradeDataLossQuotesNames(t *testing.T) {
 	})
 	for _, want := range []string{
 		"field note.addr.zip (1 entity)", "--accept-loss note.addr.zip ",
-		`field "note.addr.old\x1b[2J" (1 entity)`, `--accept-loss '"note.addr.old\x1b[2J"' `,
+		`field "note.addr.old\x1b[2J" (1 entity)`, `--accept-loss $'note.addr.old\x1b[2J' `,
 		"field note.addr.it's; ls (1 entity)", `--accept-loss 'note.addr.it'\''s; ls'`,
 	} {
 		if !strings.Contains(e.Message, want) {
@@ -32,5 +33,11 @@ func TestUpgradeDataLossQuotesNames(t *testing.T) {
 	}
 	if strings.Contains(e.Message, "\x1b") || e.Expected[1] != "note.addr.old\x1b[2J" {
 		t.Errorf("message %q, expected %q", e.Message, e.Expected)
+	}
+}
+
+func TestShellWordEscapesEveryByteOfAControl(t *testing.T) {
+	if got, want := shellWord("a'\\\u009b1"), `$'a\'\\\xc2\x9b1'`; got != want {
+		t.Fatalf("got %s, want %s", got, want)
 	}
 }

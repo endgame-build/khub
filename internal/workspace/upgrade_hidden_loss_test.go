@@ -145,6 +145,18 @@ func TestUpgradeRefusesALocationConflictBesideAnInvalidPolicy(t *testing.T) {
 	}
 }
 
+// Without a storage block a type is stored in the directory of its name.
+func TestUpgradeRefusesALocationConflictInADefaultPlace(t *testing.T) {
+	root := presetWorkspace(t, "note: {}", "", "note: {}, memo: {}", "note: {layout: file, path: notes}, memo: {layout: file, path: note}")
+	writeFile(t, filepath.Join(root, "note", "a.md"), "---\ntype: note\n---\n")
+	writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), "policy: {note: {orphan: maybe}}\n")
+	for _, opt := range []UpgradeOptions{{}, {AcceptLoss: []string{errs.UnreadableSchema}}} {
+		if _, err := Upgrade(root, opt); located(t, err).Code != "location_conflict" {
+			t.Fatalf("%+v: %v", opt, err)
+		}
+	}
+}
+
 // An object field that took any key and now declares some leaves the others
 // unread, as dropping a declared key does.
 func TestUpgradeCountsTheKeysAnObjectStopsTaking(t *testing.T) {

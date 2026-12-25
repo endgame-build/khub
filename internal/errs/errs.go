@@ -85,10 +85,27 @@ func visible(s string) string {
 var shellPlain = regexp.MustCompile(`^[A-Za-z0-9_./:-]+$`)
 
 // shellWord is s as one word of a command to paste. An entity's own key can be
-// in it, so nothing there may reach the shell as syntax.
+// in it, so nothing there may reach the shell as syntax. One with a control
+// character takes the $'…' form, where an escape stands for each of its bytes.
 func shellWord(s string) string {
-	if s = visible(s); shellPlain.MatchString(s) {
+	if shellPlain.MatchString(s) {
 		return s
+	}
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		var b strings.Builder
+		for _, r := range s {
+			switch {
+			case unicode.IsControl(r):
+				for _, c := range []byte(string(r)) {
+					fmt.Fprintf(&b, `\x%02x`, c)
+				}
+			case r == '\'' || r == '\\':
+				b.WriteString(`\` + string(r))
+			default:
+				b.WriteRune(r)
+			}
+		}
+		return "$'" + b.String() + "'"
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

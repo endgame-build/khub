@@ -68,7 +68,7 @@ func settleLocations(target, khubDir string, merged *flattened, declared map[str
 		return doc, kept, nil, nil
 	}
 	if _, oldErr := introspect.LoadSchemaAnyVocabulary(osPath(target)); oldErr != nil {
-		declared, _, err := declaredSchema(osPath(target), true, oldErr)
+		declared, _, err := declaredSchema(osPath(target), false, oldErr)
 		if err != nil {
 			return nil, nil, nil, err
 		}
