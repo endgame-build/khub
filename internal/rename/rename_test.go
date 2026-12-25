@@ -275,6 +275,48 @@ func TestDroppedValuesAreListed(t *testing.T) {
 	}
 }
 
+// An entity the compared schema places and the schema now does not would drop
+// out of khub, so the run names it and its file.
+func TestAnEntityTheSchemaNoLongerPlacesStops(t *testing.T) {
+	root, _ := workspace(t)
+	place := func(path string) {
+		put(t, root, ".khub/storage.yaml", strings.Replace(storage, "path: components ", "path: "+path+" ", 1))
+	}
+	two := strings.Replace(before, "  - { name: kind,", "  - { name: lead, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ['{component} has lead {String}'] }\n  - { name: kind,", 1)
+	put(t, root, ".khub/ontology.yaml", two)
+	place("'components/{owner}/{lead}/{slug}.md'")
+	put(t, root, "components/ana/bo/x.md", "---\ntype: component\nowner: ana\nlead: bo\n---\n")
+	put(t, root, "components/ana/ana/y.md", "---\ntype: component\nowner: ana\nlead: ana\n---\n")
+	put(t, root, "components/ana/bo/stray.md", "---\ntype: memo\n---\n")
+	old, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, ".khub/ontology.yaml", ontology(`  requires: ["ComponentKind IN ('service', 'lib')"]`,
+		"name: team, annotations: { khub: { renamed_from: [owner, lead] } }", "name: kind", "name: system"))
+	place("'components/{team}/{team}/{slug}.md'")
+	for _, execute := range []bool{false, true} {
+		l := refusal(t, root, rename.Options{Old: old, Execute: execute}, "location_conflict")
+		if !strings.Contains(l.Message, "component/x (components/ana/bo/x.md)") || strings.Contains(l.Message, "stray") || strings.Contains(l.Message, "component/y") {
+			t.Error(l.Message)
+		}
+	}
+	if got := read(t, root, "components/ana/ana/y.md"); !strings.Contains(got, "owner: ana") {
+		t.Errorf("a refused run wrote %q", got)
+	}
+	p := run(t, root, rename.Options{Old: old, AcceptLoss: []string{"component"}})
+	if want := []errs.Loss{{Kind: "type", Type: "component", Entities: 1}}; !reflect.DeepEqual(p.Losses, want) || len(p.Unmatched) != 0 || len(p.Migrated) != 1 {
+		t.Errorf("losses %+v, unmatched %v, migrated %+v", p.Losses, p.Unmatched, p.Migrated)
+	}
+	if err := os.Remove(filepath.Join(root, "components/ana/bo/x.md")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, "components/ana/ana/x.md", "---\ntype: component\nowner: ana\n---\n")
+	if p := run(t, root, rename.Options{Old: old, Execute: true}); len(p.Migrated) != 2 {
+		t.Errorf("migrated %+v", p.Migrated)
+	}
+}
+
 func TestUnreadableFilesAreNamed(t *testing.T) {
 	root, old := workspace(t)
 	put(t, root, ".khub/ontology.yaml", after)

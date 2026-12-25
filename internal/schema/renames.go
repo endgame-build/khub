@@ -193,11 +193,24 @@ func checkRenames(typeName string, decl *TypeDecl, base *BaseBlock, attributes *
 func checkCurrentNames(t *ResolvedType, storedIn string) error {
 	for _, tp := range t.Storage.Templates {
 		for _, name := range tp.Fields() {
-			if to, former := t.RenamedTo(name); former {
-				return errs.New("schema_error", fmt.Sprintf(
-					"%s.path in .khub/%s names the placeholder {%s}, a former name of '%s'; write {%s}",
-					t.Name, path.Base(storedIn), name, to, to))
+			to, former := t.RenamedTo(name)
+			if !former {
+				continue
 			}
+			var same []string
+			for _, other := range tp.Fields() {
+				if cur, _ := t.RenamedTo(other); other == to || cur == to {
+					same = append(same, "{"+other+"}")
+				}
+			}
+			if len(same) > 1 {
+				return errs.New("schema_error", fmt.Sprintf(
+					"%s.path in .khub/%s names the placeholders %s, which are one field now, '%s'; keep one placeholder and move the files to match",
+					t.Name, path.Base(storedIn), strings.Join(same, " and "), to))
+			}
+			return errs.New("schema_error", fmt.Sprintf(
+				"%s.path in .khub/%s names the placeholder {%s}, a former name of '%s'; write {%s}",
+				t.Name, path.Base(storedIn), name, to, to))
 		}
 	}
 	for _, name := range t.Attributes.Keys() {

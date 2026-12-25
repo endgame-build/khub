@@ -151,15 +151,26 @@ func (t *ResolvedType) CurrentPath(raw string) string {
 }
 
 // RenamePlaceholders is a storage path with the placeholders renamed answers a
-// new name for. {slug} is the entity's own and stays.
+// new name for. {slug} is the entity's own and stays. A path where two
+// placeholders would become one stays as written, because it would no longer
+// describe a file under two different directories.
 func RenamePlaceholders(raw string, renamed func(string) (string, bool)) string {
-	return anyPlaceholderRE.ReplaceAllStringFunc(raw, func(p string) string {
+	from, merged := map[string]string{}, false
+	out := anyPlaceholderRE.ReplaceAllStringFunc(raw, func(p string) string {
 		name := p[1 : len(p)-1]
-		if to, former := renamed(name); former && name != SlugField {
-			return "{" + to + "}"
+		to := name
+		if cur, former := renamed(name); former && name != SlugField {
+			to = cur
 		}
-		return p
+		was, seen := from[to]
+		merged = merged || seen && was != name
+		from[to] = name
+		return "{" + to + "}"
 	})
+	if merged {
+		return raw
+	}
+	return out
 }
 
 func containsName(names []string, name string) bool {

@@ -92,6 +92,19 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	if slices.ContainsFunc(losses, func(l errs.Loss) bool { return !slices.Contains(opt.AcceptLoss, l.ID()) }) {
 		return errs.UpgradeDataLoss(losses)
 	}
+	is, err := index.Build(candidate, next)
+	if err != nil {
+		return err
+	}
+	unseen, err := evolve.Unseen(candidate, old, is)
+	if err != nil {
+		return err
+	}
+	accepted, stops := AcceptUnseen(opt.AcceptLoss, unseen)
+	if len(stops) > 0 {
+		return errs.UpgradeUnseen(stops)
+	}
+	losses = append(losses, accepted...)
 	result.Losses = append(result.Losses, losses...)
 	result.Unmatched = UnmatchedLosses(opt.AcceptLoss, losses)
 	return nil
@@ -127,6 +140,25 @@ func UnmatchedLosses(accepted []string, losses []errs.Loss) []string {
 		}
 	}
 	return out
+}
+
+// AcceptUnseen splits the entities a new schema no longer reads by the types
+// given up in accepted: one loss for each such type, and the entities of every
+// other.
+func AcceptUnseen(accepted []string, unseen []errs.Unseen) (losses []errs.Loss, stops []errs.Unseen) {
+	for _, u := range unseen {
+		if !slices.Contains(accepted, u.Type) {
+			stops = append(stops, u)
+			continue
+		}
+		i := slices.IndexFunc(losses, func(l errs.Loss) bool { return l.Type == u.Type })
+		if i < 0 {
+			i = len(losses)
+			losses = append(losses, errs.Loss{Kind: evolve.KindType, Type: u.Type})
+		}
+		losses[i].Entities++
+	}
+	return losses, stops
 }
 
 // statusLosses counts the values of a type's own `status` that the entity

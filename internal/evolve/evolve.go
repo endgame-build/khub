@@ -5,6 +5,7 @@
 package evolve
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -196,6 +197,37 @@ func Scan(root string, old, next *schema.ResolvedSchema) (*index.Index, error) {
 		return nil, err
 	}
 	return index.Filter(idx, index.StrayNodes(idx)), nil
+}
+
+// Unseen lists the entities of the types next keeps that old reads in the
+// workspace at root and is, a scan of the same files under next, does not. A
+// stray is no entity of its type. What `.khub/ignore` excludes now is left out.
+func Unseen(root string, old *schema.ResolvedSchema, is *index.Index) ([]errs.Unseen, error) {
+	next := is.Resolved
+	kept := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType](), Ignore: next.Ignore}
+	for _, name := range old.Types.Keys() {
+		if next.Types.Has(name) {
+			t, _ := old.Types.Get(name)
+			kept.Types.Set(name, t)
+		}
+	}
+	was, err := index.BuildPast(root, kept, func(string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	strays := index.StrayNodes(was)
+	var out []errs.Unseen
+	for _, n := range was.Order {
+		if !strays[n] && (!is.Nodes[n] || is.Paths[n] != was.Paths[n]) {
+			t, _ := kept.Types.Get(n.Type)
+			path := was.Paths[n]
+			if path == "" {
+				path = t.StorageRelpath()
+			}
+			out = append(out, errs.Unseen{Type: n.Type, ID: n.ID(), Path: filepath.ToSlash(path)})
+		}
+	}
+	return out, nil
 }
 
 // Unread lists what khub cannot read in a removed type's storage. A path that

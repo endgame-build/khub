@@ -125,6 +125,9 @@ func plan(root string, opt Options) (p *Plan, err error) {
 		return nil, errs.New("migrate_invalid", fmt.Sprintf(
 			"Refusing to migrate: the copy khub rewrote reads back as %d entities where the workspace has %d", len(is.Order), len(was.Order)))
 	}
+	if err := p.placed(candidate, is, opt); err != nil {
+		return nil, err
+	}
 	valid = index.Filter(is, index.StrayNodes(is))
 	p.Undeclared = integrity.UndeclaredKeys(resolved, valid)
 	p.Dropped = migrate.Dropped(opt.Old, resolved, valid)
@@ -159,7 +162,25 @@ func (p *Plan) compare(candidate, root string, resolved *schema.ResolvedSchema, 
 		return errs.UndeclaredRename(losses)
 	}
 	p.Losses = append(p.Losses, losses...)
-	p.Unmatched = workspace.UnmatchedLosses(opt.AcceptLoss, losses)
+	return nil
+}
+
+// placed refuses while an entity opt.Old read is not in is, the scan after the
+// renames, and its type is not given up.
+func (p *Plan) placed(candidate string, is *index.Index, opt Options) error {
+	if opt.Old == nil {
+		return nil
+	}
+	unseen, err := evolve.Unseen(candidate, opt.Old, is)
+	if err != nil {
+		return err
+	}
+	accepted, stops := workspace.AcceptUnseen(opt.AcceptLoss, unseen)
+	if len(stops) > 0 {
+		return errs.MigrationUnseen(stops)
+	}
+	p.Losses = append(p.Losses, accepted...)
+	p.Unmatched = workspace.UnmatchedLosses(opt.AcceptLoss, p.Losses)
 	return nil
 }
 

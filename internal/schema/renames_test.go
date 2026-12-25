@@ -167,6 +167,8 @@ func TestStorageAndDefaultsNameCurrentNames(t *testing.T) {
 	storage := func(path string) string { return "storage:\n  note: { layout: file, path: " + path + " }\n" }
 	for _, tc := range []struct{ name, khub, path, want string }{
 		{"a field", "{}", "'notes/{lead}/{slug}.md'", "note.path in .khub/s1.yaml names the placeholder {lead}, a former name of 'team'; write {team}"},
+		{"two former names of one field", "{}", "'notes/{lead}/{owner}/{slug}.md'", "note.path in .khub/s1.yaml names the placeholders {lead} and {owner}, which are one field now, 'team'; keep one placeholder and move the files to match"},
+		{"a former name beside the current one", "{}", "'notes/{team}/{lead}/{slug}.md'", "names the placeholders {team} and {lead}, which are one field now, 'team'"},
 		{"a relation in a list of paths", "{}", "['notes/{slug}.md', 'notes/{parent}/{slug}.md']", "names the placeholder {parent}, a former name of 'part_of'; write {part_of}"},
 		{"a default", "{ default: c }", "notes", "note.kind has the default 'c', a former value; write 'b'"},
 	} {

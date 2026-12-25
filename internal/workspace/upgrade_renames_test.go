@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/migrate"
+	"github.com/endgame-build/khub/internal/schema"
 )
 
 const renamePolicy = "policy:\n  note: { locked_relations: [cites] }\n"
@@ -240,6 +242,75 @@ func TestUpgradeRenamesThePlaceholderOfAKeptPath(t *testing.T) {
 				t.Errorf("a second upgrade reports %+v", again.SchemaChanges)
 			}
 		})
+	}
+}
+
+// Two placeholders that became one field would need two directories of one
+// name, so the entities under two different ones would vanish.
+func TestUpgradeStopsOnTwoPlaceholdersThatBecameOne(t *testing.T) {
+	for name, shipped := range map[string]string{"the preset names it twice": "'notes/{mark}/{mark}/{slug}.md'", "the preset names it once": "'notes/{mark}/{slug}.md'"} {
+		t.Run(name, func(t *testing.T) {
+			root, src := renameWorkspace(t)
+			storage := func(notes string) string { return strings.Replace(lossStorage, "path: notes ", "path: "+notes+" ", 1) }
+			writeFile(t, filepath.Join(root, ".khub", "storage.yaml"), storage("'notes/{label}/{kept}/{slug}.md'"))
+			for _, stem := range []string{"a", "b"} {
+				if err := os.Remove(filepath.Join(root, "notes", stem+".md")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeFile(t, filepath.Join(root, "notes", "red", "blue", "a.md"), "---\ntype: note\nlabel: red\nkept: blue\n---\n")
+			merged := strings.Replace(renamedRelease, "        kept: { type: text }\n", "", 1)
+			releasePreset(t, src, strings.Replace(merged, "renamed_from: [label]", "renamed_from: [label, kept]", 1), storage(shipped))
+			writeFile(t, filepath.Join(src, "note", "policy.yaml"), "policy: {}\n")
+			before := upgradeTree(t, root)
+			for _, opt := range []UpgradeOptions{{DryRun: true}, {}} {
+				_, err := Upgrade(root, opt)
+				l := located(t, err)
+				if l.Code != "location_conflict" || !strings.Contains(l.Message, "{label} and {kept}, which are one field now, 'mark'") {
+					t.Errorf("%s: %s", l.Code, l.Message)
+				}
+			}
+			if !reflect.DeepEqual(upgradeTree(t, root), before) {
+				t.Error("a refused upgrade wrote")
+			}
+		})
+	}
+}
+
+// Whatever changed the place, an upgrade never leaves an entity behind that
+// khub read before it.
+func TestUpgradeComparesTheEntitiesItReads(t *testing.T) {
+	root, _ := renameWorkspace(t)
+	writeFile(t, filepath.Join(root, "notes", "stray.md"), "---\ntype: memo\n---\n")
+	old, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := func(edit func(string) string) *schema.ResolvedSchema {
+		path := filepath.Join(root, ".khub", "storage.yaml")
+		was := readFile(t, path)
+		writeFile(t, path, edit(was))
+		defer writeFile(t, path, was)
+		next, err := introspect.LoadSchema(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	next := moved(func(s string) string {
+		return strings.NewReplacer("path: notes\n", "path: 'notes/{label}/{slug}.md'\n", "vendors.yaml", "sellers.yaml").Replace(s)
+	})
+	l := located(t, compareSchemas(root, root, old, nil, next, UpgradeOptions{}, &UpgradeResult{}))
+	if l.Code != "location_conflict" || !reflect.DeepEqual(l.Expected, []string{"note", "vendor"}) ||
+		!strings.Contains(l.Message, "note/a (notes/a.md), note/b (notes/b.md), vendor/neon (vendors.yaml), vendor/acme (vendors.yaml)") {
+		t.Errorf("%s %v: %s", l.Code, l.Expected, l.Message)
+	}
+	result := &UpgradeResult{}
+	if err := compareSchemas(root, root, old, nil, next, UpgradeOptions{AcceptLoss: []string{"note", "vendor"}}, result); err != nil {
+		t.Fatal(err)
+	}
+	if want := []errs.Loss{{Kind: "type", Type: "note", Entities: 2}, {Kind: "type", Type: "vendor", Entities: 2}}; !reflect.DeepEqual(result.Losses, want) || len(result.Unmatched) != 0 {
+		t.Errorf("losses %+v, unmatched %v", result.Losses, result.Unmatched)
 	}
 }
 

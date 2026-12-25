@@ -593,7 +593,57 @@ func SchemaAtRefUnreadable(ref, cause string) *Located {
 func LocationConflict(cause string) *Located {
 	return New("location_conflict", "Upgrade would lose sight of entities, because the new schema cannot hold them "+
 		"where this workspace stores them. "+cause+". The upgrade was not applied; move the type with "+
-		"`khub layout migrate`, or keep this workspace's schema with `khub upgrade --no-schema`")
+		"`khub layout migrate`, or by hand when its path is a template, or keep this workspace's schema with `khub upgrade --no-schema`")
+}
+
+// Unseen is an entity khub read before a schema change and does not after it,
+// though its type is still declared.
+type Unseen struct{ Type, ID, Path string }
+
+// UpgradeUnseen is `location_conflict` with the entities named, where the
+// schema resolves and does not find them.
+func UpgradeUnseen(unseen []Unseen) *Located {
+	return namingUnseen(LocationConflict("It does not place "+unseenList(unseen)), unseen)
+}
+
+// MigrationUnseen is UpgradeUnseen for `schema migrate`, where the schema that
+// moved the place is already in the workspace.
+func MigrationUnseen(unseen []Unseen) *Located {
+	flags := []string{}
+	for _, name := range unseenTypes(unseen) {
+		flags = append(flags, "--accept-loss "+shellWord(name))
+	}
+	return namingUnseen(New("location_conflict", fmt.Sprintf("khub no longer reads entities where their files are, because the path of "+
+		"their type changed since the compared schema: %s. Nothing was written. Move each file to where the schema places it, "+
+		"or correct the path in .khub/storage.yaml, and rerun. Otherwise leave them unread with %s",
+		unseenList(unseen), strings.Join(flags, " "))), unseen)
+}
+
+func namingUnseen(e *Located, unseen []Unseen) *Located {
+	e.Target, e.Expected = unseen[0].ID, unseenTypes(unseen)
+	return e
+}
+
+func unseenTypes(unseen []Unseen) []string {
+	var out []string
+	for _, u := range unseen {
+		if !slices.Contains(out, u.Type) {
+			out = append(out, u.Type)
+		}
+	}
+	return out
+}
+
+func unseenList(unseen []Unseen) string {
+	shown := []string{}
+	for _, u := range unseen[:min(len(unseen), maxConflictsShown)] {
+		shown = append(shown, fmt.Sprintf("%s (%s)", visible(u.ID), visible(u.Path)))
+	}
+	text := strings.Join(shown, ", ")
+	if more := len(unseen) - len(shown); more > 0 {
+		text += fmt.Sprintf(", and %d more", more)
+	}
+	return text
 }
 
 // SchemaFirst is refused with the reason its advice does not work yet: part of

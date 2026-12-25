@@ -186,6 +186,7 @@ Which codes carry which keys:
 | `locked_removed` | | every locked element the upgrade removes, `type` or `type.predicate`, in the current schema's declaration order: the `--unlock` values the run takes | |
 | `upgrade_data_loss` | | every type, field and relation the upgrade would leave unread, `type` or `type.name`, in the current schema's declaration order: the `--accept-loss` values the run takes | |
 | `undeclared_rename` | | every name the schema dropped while entities hold it, `type` or `type.name`: the `--accept-loss` values the run takes | |
+| `location_conflict` | | when entities are named: their types, the `--accept-loss` values the run takes | |
 | `rename_conflict`, `value_unmapped` | the field of the first conflict | | |
 | `upgrade_loss_unknown` | | `schema:unreadable`, the `--accept-loss` value that replaces a schema khub cannot read | |
 | `unknown_saved_query`, when `.khub/queries.yaml` holds any | | the saved query names, in file order | nearest name |
