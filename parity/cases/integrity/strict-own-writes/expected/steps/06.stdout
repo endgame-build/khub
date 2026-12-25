@@ -1,0 +1,1 @@
+{"count": 3, "errors": [], "gaps": [{"id": "requirement/req-invoice-totals", "type": "requirement", "slug": "req-invoice-totals", "field": "sources", "reason": "sources[0].id 'a' is cited by no footnote [^a] in the body"}], "body": null, "lenses": []}

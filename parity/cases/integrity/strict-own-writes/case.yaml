@@ -1,0 +1,19 @@
+# `validate --strict` passes what khub writes itself: `generated`, a `verified`
+# event, a lens verdict and an edit. It passes every key OKF defines inside
+# `sources` and `usage_window`, and an `x-` key at any depth. The shipped sample
+# gets no undeclared key, only the missing person that plain `validate` reports.
+steps:
+- argv: ["init", "build-hub", "hub", "--no-wire"]
+- argv: ["-C", "hub", "add", "requirement", "--title", "Invoice totals", "--kind", "non-functional", "--strict"]
+- sh: |
+    perl -pi -e 'print "sources:\n  - { resource: \"https://a.test\", id: a, title: A, author: \"human:ana\", usage_count: 3, last_modified: 2026-01-01, usage_window: { from: 2026-01-01, to: 2026-01-10 }, x-grade: A }\nusage_window: { from: 2026-01-01, to: 2026-01-10 }\n" if /^created:/' hub/knowledge/requirements/req-invoice-totals.md
+    grep -q x-grade hub/knowledge/requirements/req-invoice-totals.md
+- argv: ["-C", "hub", "edit", "req-invoice-totals", "--description", "Totals add up", "--strict"]
+- argv: ["-C", "hub", "verify", "req-invoice-totals", "--by", "human:ana"]
+- argv: ["-C", "hub", "review", "--record", "-", "--by", "human:ana"]
+  stdin: '{"verdicts": [{"id": "req-invoice-totals", "lens": "single", "rev": "41c9c595289c", "q": "651318ff2db7", "verdict": "pass"}]}'
+- argv: ["-C", "hub", "validate", "--strict"]
+- argv: ["-C", "hub", "check", "--format", "json"]
+- argv: ["init", "firm-ops", "firm", "--sample", "--no-wire"]
+- argv: ["-C", "firm", "validate"]
+- argv: ["-C", "firm", "validate", "--strict"]

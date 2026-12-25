@@ -27,6 +27,7 @@ import (
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/clock"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/evolve"
 	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
@@ -440,7 +441,11 @@ func partition(rtype *schema.ResolvedType, fields *omap.Map, strict bool) (*part
 			continue
 		}
 		if strict {
-			return nil, errs.StrictUnknownField(key, rtype.FieldNames())
+			given := omap.New()
+			given.Set(key, raw)
+			if len(evolve.Undeclared(rtype, given)) > 0 {
+				return nil, errs.StrictUnknownField(key, rtype.FieldNames())
+			}
 		}
 		part.extras.Set(key, raw)
 	}

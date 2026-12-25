@@ -189,6 +189,19 @@ func TestStrictFilter(t *testing.T) {
 	}
 }
 
+// add and edit judge the fields they are given by the rule of validate
+// --strict, which allows an `x-` key.
+func TestStrictAllowsAnExtensionKey(t *testing.T) {
+	ws := newWS(t, "firm-ops")
+	made, err := Create(ws, "client", CreateOpts{Fields: fields("name", "Acme", "x-team", "core"), Strict: true, UseTemplate: true})
+	requireNoError(t, err)
+	_, err = Update(ws, made.Slug, UpdateOpts{Fields: fields("x-team", "edge"), Strict: true})
+	requireNoError(t, err)
+	if got := metaValue(t, made.Path, "x-team"); got != "edge" {
+		t.Fatalf("x-team = %#v", got)
+	}
+}
+
 // A source that slugifies to empty is refused, never written to a hidden path.
 func TestEmptySlugIsRejected(t *testing.T) {
 	ws := newWS(t, "firm-ops")

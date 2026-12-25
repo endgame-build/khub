@@ -20,6 +20,7 @@ import (
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/evolve"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/migrate"
@@ -305,6 +306,10 @@ func fieldFindings(
 	rtype *schema.ResolvedType, tname, slug string, meta *omap.Map, idx *index.Index, strict bool,
 ) []FieldError {
 	var errors []FieldError
+	var rejected [][]string
+	if strict {
+		rejected = evolve.Undeclared(rtype, meta)
+	}
 	for _, key := range meta.Keys() {
 		value, _ := meta.Get(key)
 		if attr, ok := rtype.Attributes.Get(key); ok {
@@ -316,13 +321,16 @@ func fieldFindings(
 		} else if key == "draft" {
 			errors = append(errors, FieldError{tname, slug, key,
 				"'draft' is retired; status carries the publish state — run `khub upgrade` to migrate it"})
-		} else if strict && !strings.HasPrefix(key, "x-") {
-			errors = append(errors, FieldError{
-				tname, slug, key, "undeclared key rejected under --strict",
-			})
+			continue // one error names it, --strict included
 		}
-		// else: an undeclared key is an allowed extension — left unchecked. An
-		// `x-` key is an OKF extension key (§4.1), which --strict allows too.
+		// Without --strict an undeclared key is an allowed extension.
+		for _, path := range rejected {
+			if path[0] == key {
+				errors = append(errors, FieldError{
+					tname, slug, strings.Join(path, "."), "undeclared key rejected under --strict",
+				})
+			}
+		}
 	}
 	return errors
 }
@@ -649,7 +657,8 @@ func attrErrorsAt(attr *schema.ResolvedAttribute, path string, value any) []stri
 
 // objectErrors checks a mapping against the keys its object declares. A
 // declared key that is missing fails only when required; an undeclared key is
-// an allowed extension, as it is at the top level.
+// an allowed extension, as it is at the top level. fieldFindings rejects it
+// under --strict.
 func objectErrors(attr *schema.ResolvedAttribute, path string, value any) []string {
 	m, isMap := value.(*omap.Map)
 	if !isMap {

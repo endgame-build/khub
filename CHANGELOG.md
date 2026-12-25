@@ -19,6 +19,11 @@ overwrite a broken ontology, or one a newer khub wrote, and exit 0. It now stops
 with exit 2. Install the newer khub or repair the file.
 `--accept-loss schema:unreadable` replaces the schema as before.
 
+**A CI run with `khub validate --strict` can turn red on data that passed
+before.** `--strict` now also rejects undeclared keys inside an object field.
+Run `khub check` to list them under `undeclared_keys`. Correct the key, declare
+it in the ontology, or start its name with `x-`.
+
 ### Added
 
 - **`khub upgrade` refuses to leave data unread** (`upgrade_data_loss`, exit 2,
@@ -67,6 +72,12 @@ with exit 2. Install the newer khub or repair the file.
 
 ### Changed
 
+- **`khub validate --strict` rejects undeclared keys inside an object field.** It
+  read top-level keys only. It now also fails on a key inside an object field
+  that declares its keys, at any depth and inside lists, and names it by its
+  path (`sources.grade`). These are the keys `khub check` lists under
+  `undeclared_keys`. An object field that declares no keys stays open, and an
+  `x-` key passes at every depth. Without `--strict` nothing changes.
 - **`khub add` refuses a name that another entity already holds.** With the alias
   "Globex Corporation" on `client/globex`, `khub add client --name "Globex
   Corporation"` wrote a second client. It is now refused (`name_taken`, exit 2),
