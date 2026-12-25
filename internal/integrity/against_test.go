@@ -2,6 +2,8 @@ package integrity
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -117,6 +119,14 @@ func TestRateChanges(t *testing.T) {
 		{"a dropped key is lost to the change that drops it", map[string]string{
 			".khub/ontology.yaml": ontology("items: { type: object, fields: { do: { type: text }, by: { type: text } } }", "items: { type: object, default: { do: x }, fields: { do: { type: text } } }"),
 		}, map[string]string{"changed note.attributes.steps.items.fields": "loses_data 1", "changed note.attributes.steps.items.default": "safe 0"}},
+		{"an object that starts to declare its keys loses the others", map[string]string{
+			".khub/ontology.yaml": ontology("size: { type: text }", "size: { type: text }\n        home: { type: object, fields: { street: { type: text } } }", "label: { type: text }", "label: { type: object, fields: { hue: { type: text } } }"),
+			"notes/d.md":          "---\ntype: note\n" + stamped + "label: { tone: dark }\n---\n",
+		}, map[string]string{
+			"added note.attributes.home":         "safe 0",
+			"changed note.attributes.label.type": "needs_data 2", // the text values
+			"added note.attributes.label.fields": "loses_data 1",
+		}},
 		{"changes that drop a key only together share it", map[string]string{
 			".khub/ontology.yaml": ontology("steps: { type: list, items: { type: object, fields: { do: { type: text }, by: { type: text } } } }", "steps: { type: object, default: { do: x }, fields: { do: { type: text } } }"),
 		}, map[string]string{
@@ -173,6 +183,66 @@ func TestRateChanges(t *testing.T) {
 			}
 			if len(got) != len(c.want) {
 				t.Errorf("rows = %v", got)
+			}
+		})
+	}
+}
+
+// What khub cannot read in a removed type's storage, or at the place a type
+// moved from, is lost with the entities there.
+func TestRateChangesCountsWhatItCannotRead(t *testing.T) {
+	const ontology = "ontology:\n  entities:\n    memo: {}\n"
+	const storage = "storage:\n  memo: { layout: file, path: memos }\n"
+	workspace := func(t *testing.T) (string, *schema.ResolvedSchema) {
+		root := t.TempDir()
+		for name, text := range map[string]string{
+			".khub/ontology.yaml": ontology + "    note: {}\n    vendor: {}\n",
+			".khub/storage.yaml":  storage + "  note: { layout: file, path: notes }\n  vendor: { layout: collection, format: yaml, path: vendors.yaml }\n",
+			"README.md":           "x\n",
+			"notes/a.md":          "---\ntype: note\n" + stamped + "---\n",
+			"notes/b.md":          "---\ntitle: a: b\n---\n",
+			"memos/b.md":          "---\ntitle: a: b\n---\n",
+			"vendors.yaml":        "a:\n  " + stamped + "b: oops\n",
+		} {
+			writeRaw(t, root, name, text)
+		}
+		if err := os.Symlink(filepath.FromSlash("../README.md"), filepath.Join(root, "notes", "far.md")); err != nil {
+			t.Skip(err)
+		}
+		old, err := introspect.LoadSchemaAnyVocabulary(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return root, old
+	}
+	for _, c := range []struct {
+		name, ontology, storage string
+		want                    []string
+	}{
+		{"removed types", ontology, storage, []string{
+			"removed note loses_data 1 [notes/b.md notes/far.md]", "removed vendor loses_data 0 [vendors.yaml]",
+		}},
+		{"moved types", ontology + "    note: {}\n    vendor: {}\n", storage + "  note: { layout: file, path: new }\n  vendor: { layout: collection, format: yaml, path: new.yaml }\n", []string{
+			"changed note.path loses_data 1 [notes/b.md notes/far.md]", "changed vendor.path loses_data 0 [vendors.yaml]",
+		}},
+		{"a type that moves where it is read now", "ontology:\n  entities:\n    vendor: {}\n    memo: {}\n", "storage:\n  memo: { layout: file, path: 'memos/{slug}.md' }\n  vendor: { layout: collection, format: yaml, path: vendors.yaml }\n", []string{
+			"changed memo.path safe 0 []", "added memo.paths safe 0 []", "removed note loses_data 1 [notes/b.md notes/far.md]",
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, old := workspace(t)
+			writeRaw(t, root, ".khub/ontology.yaml", c.ontology)
+			writeRaw(t, root, ".khub/storage.yaml", c.storage)
+			changes, err := RateChanges(root, old)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, c := range changes {
+				got = append(got, fmt.Sprintf("%s %s %s %d %v", c.Op, strings.Join(c.Path[1:], "."), c.Rating, c.Entities, c.Unreadable))
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("got  %q\nwant %q", got, c.want)
 			}
 		})
 	}

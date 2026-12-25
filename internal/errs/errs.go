@@ -38,12 +38,14 @@ type Located struct {
 
 // Loss is one schema element an upgrade would drop while entities hold it.
 // Kind is type, field or relation; Name is empty for a type, and dotted for a
-// key inside an object field.
+// key inside an object field. Unreadable names what khub could not read in a
+// removed type's storage, by workspace-relative path.
 type Loss struct {
-	Kind     string
-	Type     string
-	Name     string
-	Entities int
+	Kind       string
+	Type       string
+	Name       string
+	Entities   int
+	Unreadable []string
 }
 
 // ID is the name --accept-loss takes: `type`, or `type.name`.
@@ -60,7 +62,24 @@ func (l Loss) String() string {
 	if l.Entities == 1 {
 		noun = "entity"
 	}
-	return fmt.Sprintf("%s %s (%d %s)", l.Kind, l.ID(), l.Entities, noun)
+	held := fmt.Sprintf("%d %s", l.Entities, noun)
+	if len(l.Unreadable) > 0 {
+		held += ", and " + UnreadablePaths(l.Unreadable)
+	}
+	return fmt.Sprintf("%s %s (%s)", l.Kind, l.ID(), held)
+}
+
+// UnreadablePaths counts paths and names ten of them at most.
+func UnreadablePaths(paths []string) string {
+	n, noun := len(paths), "paths"
+	if n == 1 {
+		noun = "path"
+	}
+	out := fmt.Sprintf("%d %s khub cannot read: %s", n, noun, strings.Join(paths[:min(n, 10)], ", "))
+	if n > 10 {
+		out += fmt.Sprintf(" and %d more", n-10)
+	}
+	return out
 }
 
 // Error returns the message alone, never the code or the location fields.

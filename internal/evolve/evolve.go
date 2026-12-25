@@ -24,16 +24,21 @@ const (
 
 // Element is one named part of a schema. Path is nil for a type, one name for
 // a field or a relation, and longer for a key inside an object field.
+//
+// With Declared set it stands for the keys of the object field at Path beyond
+// these. The field took any key before, and now takes these alone.
 type Element struct {
-	Kind string
-	Type string
-	Path []string
+	Kind     string
+	Type     string
+	Path     []string
+	Declared *schema.Ordered[*schema.ResolvedAttribute]
 }
 
 // Dropped lists what old declares and next does not, in old's declaration
 // order. A dropped type stands for everything it declared. Both schemas are
 // resolved, so a field the base block still supplies is not dropped, and a
-// field that became a relation, or the reverse, is still declared.
+// field that became a relation, or the reverse, is still declared. An object
+// field that starts to declare its keys drops every other key.
 func Dropped(old, next *schema.ResolvedSchema) []Element {
 	var out []Element
 	for _, name := range old.Types.Keys() {
@@ -50,24 +55,27 @@ func Dropped(old, next *schema.ResolvedSchema) []Element {
 			case isAttr:
 				out = append(out, droppedKeys(name, []string{key}, oa, na)...)
 			case !nt.Relations.Has(key):
-				out = append(out, Element{KindField, name, []string{key}})
+				out = append(out, Element{Kind: KindField, Type: name, Path: []string{key}})
 			}
 		}
 		for _, key := range ot.Relations.Keys() {
 			if !nt.Declares(key) {
-				out = append(out, Element{KindRelation, name, []string{key}})
+				out = append(out, Element{Kind: KindRelation, Type: name, Path: []string{key}})
 			}
 		}
 	}
 	return out
 }
 
-// droppedKeys compares the keys two versions of one object field declare. An
-// object that declares no keys takes any, so nothing is dropped against it.
+// droppedKeys compares the keys two versions of one field declare. An object
+// that declares no keys takes any, so nothing is dropped against it.
 func droppedKeys(typeName string, path []string, old, next *schema.ResolvedAttribute) []Element {
 	of, nf := ObjectFields(old), ObjectFields(next)
-	if of == nil || nf == nil {
+	switch {
+	case nf == nil:
 		return nil
+	case of == nil:
+		return []Element{{Kind: KindField, Type: typeName, Path: path, Declared: nf}}
 	}
 	var out []Element
 	for _, key := range of.Keys() {
@@ -76,7 +84,7 @@ func droppedKeys(typeName string, path []string, old, next *schema.ResolvedAttri
 		if na, has := nf.Get(key); has {
 			out = append(out, droppedKeys(typeName, at, oa, na)...)
 		} else {
-			out = append(out, Element{KindField, typeName, at})
+			out = append(out, Element{Kind: KindField, Type: typeName, Path: at})
 		}
 	}
 	return out
@@ -95,60 +103,172 @@ func ObjectFields(a *schema.ResolvedAttribute) *schema.Ordered[*schema.ResolvedA
 }
 
 // Holds reports whether v has a value at path. A list is searched item by
-// item, and a null or an empty value holds nothing.
+// item. A null, an empty value, and a list or an object of nothing else hold
+// nothing.
 func Holds(v any, path []string) bool {
-	if len(path) == 0 {
-		return values.Present(v)
-	}
+	return slices.ContainsFunc(at(v, path), holds)
+}
+
+func holds(v any) bool {
 	switch x := v.(type) {
 	case *omap.Map:
-		if x == nil {
-			return false
+		return slices.ContainsFunc(x.Keys(), func(key string) bool {
+			inner, _ := x.Get(key)
+			return holds(inner)
+		})
+	case []any:
+		return slices.ContainsFunc(x, holds)
+	}
+	return values.Present(v)
+}
+
+// at lists the values v has at path, one for each list item on the way.
+func at(v any, path []string) []any {
+	if len(path) == 0 {
+		return []any{v}
+	}
+	var out []any
+	switch x := v.(type) {
+	case *omap.Map:
+		if next, has := x.Get(path[0]); has {
+			out = at(next, path[1:])
 		}
-		next, has := x.Get(path[0])
-		return has && Holds(next, path[1:])
 	case []any:
 		for _, item := range x {
-			if Holds(item, path) {
-				return true
+			out = append(out, at(item, path)...)
+		}
+	}
+	return out
+}
+
+// beyond lists the keys that meta holds under e's field and e.Declared lacks,
+// as paths in the order written.
+func beyond(meta *omap.Map, e Element) [][]string {
+	var out [][]string
+	for _, v := range at(meta, e.Path) {
+		for _, p := range undeclaredIn(e.Declared, e.Path, v) {
+			if Holds(v, p[len(e.Path):]) && !slices.ContainsFunc(out, func(q []string) bool { return slices.Equal(p, q) }) {
+				out = append(out, p)
 			}
 		}
 	}
-	return false
+	return out
 }
 
 // Holders lists the entities of e's type that hold e, in scan order. idx is a
 // scan under a schema that declares the type, without its strays.
 func Holders(idx *index.Index, e Element) []index.Node {
+	holds := func(n index.Node) bool {
+		switch {
+		case e.Kind == KindType:
+			return true
+		case e.Declared != nil:
+			return len(beyond(idx.Meta[n], e)) > 0
+		}
+		return Holds(idx.Meta[n], e.Path)
+	}
 	var out []index.Node
 	for _, n := range idx.Order {
-		if n.Type == e.Type && (e.Kind == KindType || Holds(idx.Meta[n], e.Path)) {
+		if n.Type == e.Type && holds(n) {
 			out = append(out, n)
 		}
 	}
 	return out
 }
 
-// Losses counts the entities the workspace at root holds under each element
-// next drops from old. The files are read as they are now, so a key that a
-// migration already converted is not counted.
-func Losses(root string, old, next *schema.ResolvedSchema) ([]errs.Loss, error) {
+// Scan reads the workspace at root under old for what next leaves unread. A
+// type next lacks never stops it, and what khub cannot read there is in the
+// index's Unread. Strays are left out.
+func Scan(root string, old, next *schema.ResolvedSchema) (*index.Index, error) {
+	idx, err := index.BuildPast(root, old, func(typeName string) bool { return !next.Types.Has(typeName) })
+	if err != nil {
+		return nil, err
+	}
+	return index.Filter(idx, index.StrayNodes(idx)), nil
+}
+
+// Unread lists what khub cannot read in a removed type's storage. A path that
+// a type of the current schema scans too is in current, and `check` keeps
+// reporting it, so it is left out.
+func Unread(idx *index.Index, typeName string, current []string) []string {
+	var out []string
+	for _, rel := range idx.Unread[typeName] {
+		if !slices.Contains(current, rel) {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// Losses counts the entities that hold what next drops from old. candidate is
+// the workspace as next will read it, so a key a migration already converted is
+// not counted. A removed type is read at root, where a link is still what it is
+// in the workspace.
+func Losses(candidate, root string, old, next *schema.ResolvedSchema) ([]errs.Loss, error) {
 	dropped := Dropped(old, next)
 	if len(dropped) == 0 {
 		return nil, nil
 	}
-	idx, err := index.Build(root, old)
+	kept := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType](), Ignore: old.Ignore}
+	gone := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType](), Ignore: old.Ignore}
+	for _, name := range old.Types.Keys() {
+		t, _ := old.Types.Get(name)
+		if next.Types.Has(name) {
+			kept.Types.Set(name, t)
+		} else {
+			gone.Types.Set(name, t)
+		}
+	}
+	stays, err := Scan(candidate, kept, next)
 	if err != nil {
 		return nil, err
 	}
-	idx = index.Filter(idx, index.StrayNodes(idx))
+	left, err := Scan(root, gone, next)
+	if err != nil {
+		return nil, err
+	}
+	var current []string
+	if len(left.Unread) > 0 {
+		idx, err := index.Build(candidate, next)
+		if err != nil {
+			return nil, err
+		}
+		current = idx.Malformed
+	}
 	var out []errs.Loss
 	for _, e := range dropped {
-		if n := len(Holders(idx, e)); n > 0 {
-			out = append(out, errs.Loss{Kind: e.Kind, Type: e.Type, Name: strings.Join(e.Path, "."), Entities: n})
+		switch {
+		case e.Kind == KindType:
+			l := errs.Loss{Kind: e.Kind, Type: e.Type, Entities: len(Holders(left, e)), Unreadable: Unread(left, e.Type, current)}
+			if l.Entities > 0 || len(l.Unreadable) > 0 {
+				out = append(out, l)
+			}
+		case e.Declared != nil:
+			out = append(out, beyondLosses(stays, e)...)
+		default:
+			if n := len(Holders(stays, e)); n > 0 {
+				out = append(out, errs.Loss{Kind: e.Kind, Type: e.Type, Name: strings.Join(e.Path, "."), Entities: n})
+			}
 		}
 	}
 	return out, nil
+}
+
+// beyondLosses is one loss for each key that entities hold beyond the ones e
+// declares, in the order found.
+func beyondLosses(idx *index.Index, e Element) []errs.Loss {
+	var out []errs.Loss
+	for _, n := range Holders(idx, e) {
+		for _, p := range beyond(idx.Meta[n], e) {
+			name := strings.Join(p, ".")
+			i := slices.IndexFunc(out, func(l errs.Loss) bool { return l.Name == name })
+			if i < 0 {
+				i, out = len(out), append(out, errs.Loss{Kind: e.Kind, Type: e.Type, Name: name})
+			}
+			out[i].Entities++
+		}
+	}
+	return out
 }
 
 // Undeclared lists the keys of meta its type does not declare, in the order

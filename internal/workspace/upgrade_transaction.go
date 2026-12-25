@@ -61,7 +61,7 @@ func Upgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	return fsio.Locked(root, func() (*UpgradeResult, error) { return prepareUpgrade(root, opt) })
 }
 
-func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
+func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err error) {
 	prov, err := Provenance(root)
 	if err != nil {
 		return nil, err
@@ -97,7 +97,8 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 		return nil, err
 	}
 	defer cleanup()
-	result, err := upgradeCandidate(candidate, opt, source)
+	defer func() { err = realPaths(err, candidate, root) }()
+	result, err = upgradeCandidate(candidate, opt, source)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +172,31 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 		opt.Tails(root)
 	}
 	return result, nil
+}
+
+// realPaths is err with each path inside candidate named by its place in root.
+// Any other error comes back as it is.
+func realPaths(err error, candidate, root string) error {
+	if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), filepath.ToSlash(candidate)) {
+		return err
+	}
+	var refused *errs.Located
+	if errors.As(err, &refused) {
+		e := *refused
+		// khub's own prose spells a path with slashes, an OS error natively.
+		for _, from := range []string{candidate, filepath.ToSlash(candidate)} {
+			e.Message = strings.ReplaceAll(e.Message, from, filepath.ToSlash(root))
+			e.Target = strings.ReplaceAll(e.Target, from, filepath.ToSlash(root))
+		}
+		return &e
+	}
+	var path *fs.PathError
+	if errors.As(err, &path) {
+		if rest, inside := strings.CutPrefix(path.Path, candidate); inside {
+			return &fs.PathError{Op: path.Op, Path: root + rest, Err: path.Err}
+		}
+	}
+	return err
 }
 
 // Candidate copies the workspace at root into a temporary directory an

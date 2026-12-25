@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/gitlog"
 	"github.com/endgame-build/khub/internal/integrity"
 	"github.com/endgame-build/khub/internal/introspect"
@@ -161,6 +162,7 @@ func schemaDiffAgainst(ref, format string) error {
 		row := c.Record()
 		row.Set("rating", c.Rating)
 		row.Set("entities", c.Entities)
+		row.Set("unreadable", strList(c.Unreadable))
 		rows = append(rows, row)
 	}
 	against := omap.New()
@@ -184,6 +186,9 @@ func schemaDiffAgainst(ref, format string) error {
 				line += ", 1 entity"
 			default:
 				line += fmt.Sprintf(", %d entities", c.Entities)
+			}
+			if len(c.Unreadable) > 0 {
+				line += ", " + errs.UnreadablePaths(c.Unreadable)
 			}
 			fmt.Println(line + "]")
 		}

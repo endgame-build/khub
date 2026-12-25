@@ -1,0 +1,1 @@
+{"path": "next", "preset": "two", "version": "1.0.0", "name": "next", "source": "../presets", "entity_files_modified": 0, "seeded_over_corpus": false, "singletons_created": [], "preserved": [], "index": "created", "skill_hint": "cd next && npx skills add endgame-build/khub"}

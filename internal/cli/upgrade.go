@@ -8,6 +8,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -83,6 +84,10 @@ func registerUpgrade(root *cobra.Command) {
 					opt.Tails = func(root string) { runTails(root, true) }
 				}
 				result, err := workspace.Upgrade(ws, opt)
+				var refused *errs.Located
+				if errors.As(err, &refused) && refused.Code == "upgrade_data_loss" {
+					noteUnmatched(workspace.UnmatchedLosses(acceptLoss, refused.Losses))
+				}
 				if err != nil {
 					return err
 				}
@@ -90,6 +95,7 @@ func registerUpgrade(root *cobra.Command) {
 				if result.PresetMissing != "" {
 					Note("the preset was not read, so `schema_drift` lists nothing: " + result.PresetMissing)
 				}
+				noteUnmatched(result.Unmatched)
 				if result.NotCompared != "" {
 					Note("the schema before this upgrade could not be read, so what the upgrade removes from it was not compared: " + result.NotCompared)
 				}
@@ -314,6 +320,13 @@ func upgradePayload(
 	return payload
 }
 
+// noteUnmatched says which --accept-loss names matched no loss.
+func noteUnmatched(names []string) {
+	if len(names) > 0 {
+		Note("--accept-loss matches nothing this upgrade would lose: " + strings.Join(names, ", "))
+	}
+}
+
 // lossRecords are the schema elements an upgrade leaves unread, as JSON.
 func lossRecords(losses []errs.Loss) []any {
 	out := make([]any, 0, len(losses))
@@ -323,6 +336,7 @@ func lossRecords(losses []errs.Loss) []any {
 		record.Set("type", l.Type)
 		record.Set("name", nullable(l.Name))
 		record.Set("entities", l.Entities)
+		record.Set("unreadable", strList(l.Unreadable))
 		out = append(out, record)
 	}
 	return out

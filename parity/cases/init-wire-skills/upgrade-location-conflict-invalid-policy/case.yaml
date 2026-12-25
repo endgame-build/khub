@@ -1,0 +1,17 @@
+# The policy places no entity, so one that does not resolve hides no location
+# conflict. The upgrade refuses (`location_conflict`, exit 2) as it does with a
+# valid policy, and accepting an unreadable schema does not lift that.
+# Twin case: init-wire-skills/upgrade-location-conflict.
+steps:
+- sh: |
+    mkdir -p presets/desk
+    printf "version: '1.0.0'\nontology: {entities: {note: {}}}\n" > presets/desk/ontology.yaml
+    printf 'storage:\n  note: {layout: file, path: docs}\n' > presets/desk/storage.yaml
+- argv: ["init", "desk", "ws", "--no-wire", "--preset-source", "presets"]
+- sh: |
+    printf -- '---\ntype: note\ncreated: 2026-01-15\n---\n' > ws/docs/a.md
+    printf 'policy: {note: {orphan: maybe}}\n' > ws/.khub/policy.yaml
+    printf "version: '2.0.0'\nontology: {entities: {note: {}, memo: {}}}\n" > presets/desk/ontology.yaml
+    printf 'storage:\n  note: {layout: file, path: notes}\n  memo: {layout: file, path: docs}\n' > presets/desk/storage.yaml
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--accept-loss", "schema:unreadable", "--format", "json"]

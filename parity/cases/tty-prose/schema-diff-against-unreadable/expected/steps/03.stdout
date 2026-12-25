@@ -1,0 +1,4 @@
+Schema changes since HEAD (c920a1c)
++ types.note.attributes.addr.fields  [loses data, 1 entity]
+~ types.memo.path: memos → moved  [loses data, 1 path khub cannot read: memos/b.md]
+- types.vendor  [loses data, 1 path khub cannot read: vendors.yaml]

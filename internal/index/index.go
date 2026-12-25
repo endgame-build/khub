@@ -53,8 +53,9 @@ type Index struct {
 	Order       []Node
 	TypesBySlug map[string]map[string]bool
 	Meta        map[Node]*omap.Map
-	Body        map[Node]string // nil unless built by BuildWithBodies
-	Malformed   []string        // workspace-relative, sorted
+	Body        map[Node]string     // nil unless built by BuildWithBodies
+	Malformed   []string            // workspace-relative, sorted
+	Unread      map[string][]string // Malformed by type
 	// Root is the workspace the scan read; Paths each per-item or singleton
 	// node's workspace-relative file, slash-separated. Both serve path
 	// references (schema.ResolvedRelation.ByPath).
@@ -172,13 +173,20 @@ func (idx *Index) ResolveTarget(rel *schema.ResolvedRelation, target string) map
 
 // Build scans every declared type into an Index.
 func Build(root string, resolved *schema.ResolvedSchema) (*Index, error) {
-	return build(root, resolved, false)
+	return build(root, resolved, false, nil)
+}
+
+// BuildPast is Build for a schema the workspace is leaving. A type in leaving
+// never aborts the scan: what khub refuses to read there, such as a link, is
+// listed beside the files that do not parse.
+func BuildPast(root string, resolved *schema.ResolvedSchema, leaving func(typeName string) bool) (*Index, error) {
+	return build(root, resolved, false, leaving)
 }
 
 // BuildWithBodies is Build that also keeps each entity's body, for search.
 // Other reads leave bodies to the garbage collector.
 func BuildWithBodies(root string, resolved *schema.ResolvedSchema) (*Index, error) {
-	return build(root, resolved, true)
+	return build(root, resolved, true, nil)
 }
 
 // ScanOne scans one declared type exactly as Build does — the templated
@@ -189,9 +197,9 @@ func BuildWithBodies(root string, resolved *schema.ResolvedSchema) (*Index, erro
 func ScanOne(root string, resolved *schema.ResolvedSchema, rtype *schema.ResolvedType) error {
 	var err error
 	if rtype.Templated() {
-		_, _, _, err = scanTemplated(root, rtype, resolved.Ignore)
+		_, _, _, err = scanTemplated(root, rtype, resolved.Ignore, false)
 	} else {
-		_, _, err = scanType(root, rtype, map[string]*omap.Map{}, resolved.Ignore)
+		_, _, err = scanType(root, rtype, map[string]*omap.Map{}, resolved.Ignore, false)
 	}
 	return err
 }
@@ -201,7 +209,7 @@ type Duplicate struct {
 	Path, Type, Holder string // workspace-relative, slash-separated
 }
 
-func build(root string, resolved *schema.ResolvedSchema, bodies bool) (*Index, error) {
+func build(root string, resolved *schema.ResolvedSchema, bodies bool, leaving func(string) bool) (*Index, error) {
 	idx := &Index{
 		Resolved:    resolved,
 		Collections: map[string]*omap.Map{},
@@ -210,6 +218,7 @@ func build(root string, resolved *schema.ResolvedSchema, bodies bool) (*Index, e
 		Meta:        map[Node]*omap.Map{},
 		Root:        root,
 		Paths:       map[Node]string{},
+		Unread:      map[string][]string{},
 	}
 	if bodies {
 		idx.Body = map[Node]string{}
@@ -220,15 +229,22 @@ func build(root string, resolved *schema.ResolvedSchema, bodies bool) (*Index, e
 		var pairs []Pair
 		var bad []string
 		var err error
+		past := leaving != nil && leaving(tname)
 		if rtype.Templated() {
 			var dups []Duplicate
-			pairs, bad, dups, err = scanTemplated(root, rtype, resolved.Ignore)
+			pairs, bad, dups, err = scanTemplated(root, rtype, resolved.Ignore, past)
 			idx.Duplicates = append(idx.Duplicates, dups...)
 		} else {
-			pairs, bad, err = scanType(root, rtype, idx.Collections, resolved.Ignore)
+			pairs, bad, err = scanType(root, rtype, idx.Collections, resolved.Ignore, past)
 		}
 		if err != nil {
-			return nil, err
+			if !past {
+				return nil, err
+			}
+			// The storage itself cannot be read, so its place stands for all of it.
+			for _, sp := range rtype.StorageRoots() {
+				bad = append(bad, filepath.Join(root, filepath.FromSlash(sp)))
+			}
 		}
 		for _, p := range pairs {
 			node := Node{Type: tname, Slug: p.Slug}
@@ -247,12 +263,21 @@ func build(root string, resolved *schema.ResolvedSchema, bodies bool) (*Index, e
 			}
 		}
 		malformed = append(malformed, bad...)
+		if len(bad) > 0 {
+			idx.Unread[tname] = relPaths(root, bad)
+		}
 	}
+	idx.Malformed = relPaths(root, malformed)
+	return idx, nil
+}
+
+// relPaths are paths made workspace-relative, sorted, each once.
+func relPaths(root string, paths []string) []string {
 	// Templated types sharing a directory each meet an unparseable file there;
 	// it is one finding.
-	rel := make([]string, 0, len(malformed))
+	rel := make([]string, 0, len(paths))
 	seen := map[string]bool{}
-	for _, p := range malformed {
+	for _, p := range paths {
 		r, err := filepath.Rel(root, p)
 		if err != nil {
 			r = p
@@ -263,8 +288,7 @@ func build(root string, resolved *schema.ResolvedSchema, bodies bool) (*Index, e
 		}
 	}
 	sort.Strings(rel)
-	idx.Malformed = rel
-	return idx, nil
+	return rel
 }
 
 // Pair is one scanned entity: its slug, frontmatter and body.
@@ -279,12 +303,13 @@ type Pair struct {
 // malformed files. A single unparseable file becomes a malformed entry instead
 // of raising — validate/check/query/status/get never crash on one bad file.
 func ScanType(root string, rtype *schema.ResolvedType) ([]Pair, []string, error) {
-	return scanType(root, rtype, nil, nil)
+	return scanType(root, rtype, nil, nil, false)
 }
 
 // scanType skips what ignore excludes: a singleton or collection file reads
-// as absent, a per-item entry as not there.
-func scanType(root string, rtype *schema.ResolvedType, collections map[string]*omap.Map, ignore *schema.IgnoreList) ([]Pair, []string, error) {
+// as absent, a per-item entry as not there. past lists an entry khub refuses to
+// read as malformed instead of failing.
+func scanType(root string, rtype *schema.ResolvedType, collections map[string]*omap.Map, ignore *schema.IgnoreList, past bool) ([]Pair, []string, error) {
 	base := filepath.Join(root, rtype.StorageRelpath())
 	if ignore.Ignored(rtype.StorageRelpath(), rtype.Storage.Layout == schema.LayoutFile || rtype.Storage.Layout == schema.LayoutFolder) {
 		return nil, nil, nil
@@ -345,8 +370,10 @@ func scanType(root string, rtype *schema.ResolvedType, collections map[string]*o
 	})
 	var out []Pair
 	var malformed []string
-	for _, res := range results {
+	for i, res := range results {
 		switch {
+		case res.err != nil && past:
+			malformed = append(malformed, filepath.Join(base, entries[i].Name()))
 		case res.err != nil:
 			return nil, nil, res.err
 		case res.skip:
@@ -591,6 +618,7 @@ func filtered(idx *Index, drop map[Node]bool) *Index {
 		TypesBySlug: map[string]map[string]bool{},
 		Meta:        map[Node]*omap.Map{},
 		Malformed:   idx.Malformed,
+		Unread:      idx.Unread,
 		Root:        idx.Root,
 		Paths:       map[Node]string{},
 		Duplicates:  idx.Duplicates,

@@ -120,6 +120,9 @@ type UpgradeResult struct {
 	SchemaChanges []introspect.Change
 	// Losses lists what the upgrade leaves unread, each accepted by name.
 	Losses []errs.Loss
+	// Unmatched lists the AcceptLoss names that match no loss, when the schemas
+	// were compared.
+	Unmatched []string
 	// NotCompared is why the schema before the upgrade, replaced as
 	// errs.UnreadableSchema accepts, could not be compared with the one after
 	// it, or "".

@@ -20,11 +20,13 @@ const (
 )
 
 // RatedChange is one row of a schema diff with its rating and the number of
-// entities behind it.
+// entities behind it. Unreadable lists what khub cannot read where a removed or
+// moved type kept its entities, by workspace-relative path.
 type RatedChange struct {
 	introspect.Change
-	Rating   string
-	Entities int
+	Rating     string
+	Entities   int
+	Unreadable []string
 }
 
 // RateChanges compares the workspace's schema with old and rates each change by
@@ -47,7 +49,13 @@ func RateChanges(root string, old *schema.ResolvedSchema) ([]RatedChange, error)
 	out := make([]RatedChange, 0, len(changes))
 	for _, c := range changes {
 		rating, n := r.rate(c)
-		out = append(out, RatedChange{c, rating, n})
+		row := RatedChange{Change: c, Rating: rating, Entities: n}
+		if leavesStorage(c) {
+			if row.Unreadable = r.unread[c.Path[1]]; len(row.Unreadable) > 0 {
+				row.Rating = RateLoses
+			}
+		}
+		out = append(out, row)
 	}
 	return out, nil
 }
@@ -80,12 +88,13 @@ type rater struct {
 	was, is  *index.Index // the entities under the old rules and the current ones, at their current places
 	changes  []introspect.Change
 	lost     map[string]int
+	unread   map[string][]string // by removed or moved type
 	before   findings
 	after    findings
 }
 
 func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect.Change) (*rater, error) {
-	r := &rater{old: old, cur: cur, changes: changes, lost: map[string]int{}}
+	r := &rater{old: old, cur: cur, changes: changes, lost: map[string]int{}, unread: map[string][]string{}}
 	var err error
 	if r.is, err = readable(root, cur); err != nil {
 		return nil, err
@@ -104,12 +113,18 @@ func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect
 		}
 		placed.Types.Set(name, ot)
 	}
-	if r.was, err = readable(root, placed); err != nil {
+	if r.was, err = evolve.Scan(root, placed, cur); err != nil {
 		return nil, err
+	}
+	for _, name := range old.Types.Keys() {
+		if !cur.Types.Has(name) {
+			r.unread[name] = evolve.Unread(r.was, name, r.is.Malformed)
+		}
 	}
 	if moved {
 		there := &schema.ResolvedSchema{Types: old.Types, Ignore: cur.Ignore}
-		idx, err := readable(root, there)
+		nowhere := &schema.ResolvedSchema{Types: schema.NewOrdered[*schema.ResolvedType]()}
+		idx, err := evolve.Scan(root, there, nowhere)
 		if err != nil {
 			return nil, err
 		}
@@ -117,6 +132,9 @@ func newRater(root string, old, cur *schema.ResolvedSchema, changes []introspect
 			if cur.Types.Has(n.Type) && !r.is.Nodes[n] {
 				r.lost[n.Type]++
 			}
+		}
+		for _, name := range cur.Types.Keys() {
+			r.unread[name] = evolve.Unread(idx, name, r.is.Malformed)
 		}
 	}
 	// Bodies are read again from disk, so only for a change that judges them.
@@ -362,6 +380,14 @@ func withFacet(old, cur *schema.ResolvedAttribute, path []string) *schema.Resolv
 		}
 	}
 	return a
+}
+
+// leavesStorage reports whether c removes a type or a part of its location.
+func leavesStorage(c introspect.Change) bool {
+	if len(c.Path) == 2 {
+		return c.Op == "removed"
+	}
+	return slices.Contains([]string{"layout", "format", "path", "paths"}, c.Path[2])
 }
 
 // rate is the rating of one change and the entities behind it.

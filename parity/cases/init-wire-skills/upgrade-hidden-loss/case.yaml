@@ -1,0 +1,23 @@
+# Losses no dropped name shows. A removed type's file with a row that does not
+# parse counts as lost, and `unreadable` names it. An object field that starts
+# to declare its keys leaves the other keys unread, and an empty value holds
+# nothing. A value of a type's own `status` is lost when no field of the new
+# schema takes it. An --accept-loss name that matches no loss gets a note on
+# stderr, on the refusal and on a second run that has nothing left to lose.
+steps:
+- sh: |
+    mkdir -p presets/desk
+    printf "version: '1.0.0'\nontology:\n  entities:\n    note: {attributes: {addr: {type: object}, spare: {type: object}}}\n    vendor: {}\n" > presets/desk/ontology.yaml
+    printf 'storage:\n  note: {layout: file, path: notes}\n  vendor: {layout: collection, format: yaml, path: vendors.yaml}\n' > presets/desk/storage.yaml
+- argv: ["init", "desk", "ws", "--no-wire", "--preset-source", "presets"]
+- sh: |
+    printf 'ontology:\n  entities:\n    note: {attributes: {addr: {type: object}, spare: {type: object}, status: {enum: [todo, doing]}}}\n    vendor: {}\n' > ws/.khub/ontology.yaml
+    printf -- '---\ntype: note\ncreated: 2026-01-15\nstatus: doing\naddr: {street: Main, zip: N1}\nspare: {}\n---\n' > ws/notes/a.md
+    printf 'neon:\n  created: 2026-01-15\nbroken: oops\n' > ws/vendors.yaml
+    printf "version: '2.0.0'\nontology:\n  entities:\n    note: {attributes: {addr: {type: object, fields: {street: {type: text}}}}}\n" > presets/desk/ontology.yaml
+    printf 'storage:\n  note: {layout: file, path: notes}\n' > presets/desk/storage.yaml
+- argv: ["-C", "ws", "upgrade", "--dry-run", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--accept-loss", "vendor", "--accept-loss", "vendors", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--accept-loss", "vendor", "--accept-loss", "note.addr.zip", "--accept-loss", "note.status", "--format", "json"]
+- argv: ["-C", "ws", "upgrade", "--no-wire", "--accept-loss", "vendor", "--accept-loss", "note.addr.zip", "--accept-loss", "note.status", "--format", "json"]
+- argv: ["-C", "ws", "check", "--format", "json"]

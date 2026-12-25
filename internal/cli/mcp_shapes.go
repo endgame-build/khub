@@ -139,7 +139,8 @@ var mcpSpecs = map[string]mcpSpec{
 	"schema diff": {output: fixedShape(jsObject(
 		"pending", jsType("boolean"),
 		"changes", jsList(jsObject("op", jsType("string"), "path", jsType("string"),
-			"from", omap.New(), "to", omap.New(), "rating", jsType("string"), "entities", jsType("integer"))),
+			"from", omap.New(), "to", omap.New(), "rating", jsType("string"), "entities", jsType("integer"),
+			"unreadable", jsStrings())),
 		"against", jsObject("ref", jsType("string"), "commit", jsType("string")),
 	))},
 }

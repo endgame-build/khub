@@ -25,9 +25,12 @@ with exit 2. Install the newer khub or repair the file.
   `--dry-run` included). It names each type, field and relation with the number
   of entities that hold it, in the message and as `losses` in the JSON envelope.
   It does not matter whether the preset dropped the element or the workspace
-  added it by hand. `--accept-loss <type>` or `--accept-loss <type>.<name>`,
-  repeatable, accepts one loss by name. `--unlock` keeps its meaning and accepts
-  no loss. See
+  added it by hand. What khub cannot read in a removed type's storage counts
+  too, and `unreadable` names it. So does a key that an object field stops
+  taking because it now declares its keys, and a value of a type's own `status`
+  that the new schema has no place for. `--accept-loss <type>` or `--accept-loss <type>.<name>`,
+  repeatable, accepts one loss by name, and a name that matches none gets a
+  note on stderr. `--unlock` keeps its meaning and accepts no loss. See
   [Data an upgrade would leave unread](docs/cli.md#data-an-upgrade-would-leave-unread).
 - **`khub upgrade` refuses to replace a schema it cannot read**
   (`upgrade_loss_unknown`, exit 2, `--dry-run` included), because it cannot tell
@@ -39,12 +42,14 @@ with exit 2. Install the newer khub or repair the file.
   lists the changes instead of only the backup.
 - **`khub check` lists what the schema does not know**, in two informational
   buckets that never change the exit code. `undeclared_keys` holds keys no field
-  or relation declares, and `unknown_types` holds Markdown files and collection
-  rows whose `type` the schema does not declare. Keys that start with `x-` are
-  left out, and a row lists at most ten names beside its full count.
+  or relation declares, also inside an object field that declares its keys, and
+  `unknown_types` holds Markdown files and collection rows whose `type` the
+  schema does not declare. Keys that start with `x-` are left out, and a row
+  lists at most ten names beside its full count.
 - **`khub schema diff --against <ref>` compares the schema with the one at a
   commit**, without a snapshot. Each change is rated `safe`, `needs_data` or
-  `loses_data` and carries the number of entities behind it. See
+  `loses_data` and carries the number of entities behind it, and the paths khub
+  cannot read where a removed or moved type kept its entities. See
   [Schema changes since a commit](docs/cli.md#schema-changes-since-a-commit).
 
 ### Changed
@@ -54,6 +59,11 @@ with exit 2. Install the newer khub or repair the file.
 
 ### Fixed
 
+- **`khub upgrade` refuses a `location_conflict` when only the policy does not
+  resolve.** It used to drop the workspace's location and hide the entities
+  there.
+- **An upgrade refusal names a symlink by its place in the workspace.** The
+  message held the path of a temporary copy.
 - **`khub init` accepts a new git repository.** A directory that holds only
   `.git` counts as empty, so `git init` followed by `khub init firm-ops` no
   longer needs `--force`. `.git` may be a directory, or a file as in a worktree

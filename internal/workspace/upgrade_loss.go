@@ -12,9 +12,12 @@ import (
 	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/evolve"
 	"github.com/endgame-build/khub/internal/fsio"
+	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/migrate"
 	"github.com/endgame-build/khub/internal/presets"
 	"github.com/endgame-build/khub/internal/schema"
+	"github.com/endgame-build/khub/internal/values"
 )
 
 // compareSchemas holds the schema the workspace had against next, the one the
@@ -31,13 +34,20 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	result.RemovedTypes = []string{}
 	result.SchemaChanges = []introspect.Change{}
 	result.Losses = []errs.Loss{}
-	declarations := old == nil
-	if declarations {
-		var cause, err error
-		if old, cause, err = declaredSchema(root, candidate, oldErr); err != nil {
+	partial := old == nil
+	var statuses map[string][]string
+	if partial {
+		// Without its storage every type would be read in its default place. That
+		// is where the entities are only when the new schema places none either.
+		raw, err := fsio.ReadFile(candidate, filepath.Join(candidate, ".khub", presets.StorageFile))
+		if err != nil {
 			return err
 		}
-		if old == nil {
+		own, cause, err := declaredSchema(root, declaresStorage(presets.StorageFile, string(raw)), oldErr)
+		if err != nil {
+			return err
+		}
+		if own == nil {
 			reason, _, _ := strings.Cut(cause.Error(), "\n")
 			if !opt.NoSchema && !slices.Contains(opt.AcceptLoss, errs.UnreadableSchema) {
 				return errs.UpgradeLossUnknown(reason)
@@ -45,6 +55,7 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 			result.NotCompared = reason
 			return nil
 		}
+		old, statuses = own.schema, own.statuses
 		old.Ignore = next.Ignore
 	}
 	for _, name := range old.Types.Keys() {
@@ -59,19 +70,80 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	for _, c := range changes {
 		// A removed type is in RemovedTypes. Without the policy a changed value
 		// may be the policy's, so only a removal is certain.
-		if (c.Op == "removed" && len(c.Path) > 2) || (c.Op == "changed" && !declarations) {
+		if (c.Op == "removed" && len(c.Path) > 2) || (c.Op == "changed" && !partial) {
 			result.SchemaChanges = append(result.SchemaChanges, c)
 		}
 	}
-	losses, err := evolve.Losses(candidate, old, next)
+	losses, err := evolve.Losses(candidate, root, old, next)
 	if err != nil {
 		return err
+	}
+	if len(statuses) > 0 && !opt.NoSchema {
+		unplaced, err := statusLosses(candidate, statuses, next)
+		if err != nil {
+			return err
+		}
+		losses = append(losses, unplaced...)
 	}
 	if slices.ContainsFunc(losses, func(l errs.Loss) bool { return !slices.Contains(opt.AcceptLoss, l.ID()) }) {
 		return errs.UpgradeDataLoss(losses)
 	}
 	result.Losses = append(result.Losses, losses...)
+	result.Unmatched = UnmatchedLosses(opt.AcceptLoss, losses)
 	return nil
+}
+
+// UnmatchedLosses lists the accepted names that name none of losses, each once.
+func UnmatchedLosses(accepted []string, losses []errs.Loss) []string {
+	var out []string
+	for _, name := range accepted {
+		if !slices.Contains(out, name) && !slices.ContainsFunc(losses, func(l errs.Loss) bool { return l.ID() == name }) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// statusLosses counts the values of a type's own `status` that the entity
+// migration has no place for. statuses holds the enum of each such type, nil for
+// one that took any value. A value the type never accepted is no loss, and a
+// lifecycle value still means what it says.
+func statusLosses(candidate string, statuses map[string][]string, next *schema.ResolvedSchema) ([]errs.Loss, error) {
+	idx, err := index.Build(candidate, next)
+	if err != nil {
+		return nil, err
+	}
+	idx = index.Filter(idx, index.StrayNodes(idx))
+	counts := map[string]int{}
+	for _, n := range idx.Order {
+		enum, own := statuses[n.Type]
+		value, _ := idx.Meta[n].Get("status")
+		if !own || !values.Present(value) {
+			continue
+		}
+		if s, isStr := value.(string); isStr {
+			rt, _ := next.Types.Get(n.Type)
+			homes, to := migrate.LegacyStatus(rt, s)
+			if values.IsLifecycle(s) || len(homes) > 0 || to != "" || enum != nil && !slices.Contains(enum, s) {
+				continue
+			}
+		}
+		counts[n.Type]++
+	}
+	var out []errs.Loss
+	for _, name := range next.Types.Keys() {
+		if counts[name] > 0 {
+			out = append(out, errs.Loss{Kind: evolve.KindField, Type: name, Name: "status", Entities: counts[name]})
+		}
+	}
+	return out, nil
+}
+
+// declarations is what a schema that does not resolve still declares. statuses
+// holds the enum of each type that declares a `status` of its own.
+type declarations struct {
+	schema   *schema.ResolvedSchema
+	statuses map[string][]string
 }
 
 // declaredSchema resolves what a schema that does not resolve still declares:
@@ -79,9 +151,10 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 // or relation. Any layer file may hold any of the three blocks. A type's own
 // `status` (errs.IsStatusRedeclared) is renamed first, as upgrade renames it,
 // and the renamed field is left out, because no entity holds it yet and the
-// entity migration places its values. The schema is nil when nothing helps,
-// and unread says why; oldErr is why the whole schema did not resolve.
-func declaredSchema(root, candidate string, oldErr error) (resolved *schema.ResolvedSchema, unread, err error) {
+// entity migration places its values. placed says that a schema without a
+// storage block does not count. The answer is nil when nothing helps, and
+// unread says why; oldErr is why the whole schema did not resolve.
+func declaredSchema(root string, placed bool, oldErr error) (own *declarations, unread, err error) {
 	dir, err := os.MkdirTemp("", "khub-schema-")
 	if err != nil {
 		return nil, nil, err
@@ -90,7 +163,7 @@ func declaredSchema(root, candidate string, oldErr error) (resolved *schema.Reso
 	if err := os.Mkdir(filepath.Join(dir, ".khub"), 0o777); err != nil {
 		return nil, nil, err
 	}
-	placed := false
+	places := false
 	for _, name := range []string{presets.OntologyFile, presets.PolicyFile, presets.StorageFile} {
 		rel := filepath.Join(".khub", name)
 		raw, err := fsio.ReadFile(root, filepath.Join(root, rel))
@@ -107,7 +180,7 @@ func declaredSchema(root, candidate string, oldErr error) (resolved *schema.Reso
 		if text == "" {
 			continue
 		}
-		placed = placed || declaresStorage(rel, text)
+		places = places || declaresStorage(rel, text)
 		if err := os.WriteFile(filepath.Join(dir, rel), []byte(text), 0o666); err != nil {
 			return nil, nil, err
 		}
@@ -117,21 +190,14 @@ func declaredSchema(root, candidate string, oldErr error) (resolved *schema.Reso
 	if err != nil {
 		return nil, oldErr, nil
 	}
-	resolved, err = introspect.LoadSchemaAnyVocabulary(dir)
+	resolved, err := introspect.LoadSchemaAnyVocabulary(dir)
 	if err != nil {
 		return nil, oldErr, nil
 	}
-	// Without its storage every type would be read in its default place. That
-	// is where the entities are only when the preset places none either.
-	if !placed {
-		raw, err := fsio.ReadFile(candidate, filepath.Join(candidate, ".khub", presets.StorageFile))
-		if err != nil {
-			return nil, nil, err
-		}
-		if declaresStorage(presets.StorageFile, string(raw)) {
-			return nil, errors.New("no file in .khub/ holds the `storage` block that says where the entities are"), nil
-		}
+	if placed && !places {
+		return nil, errors.New("no file in .khub/ holds the `storage` block that says where the entities are"), nil
 	}
+	statuses := map[string][]string{}
 	for _, r := range renames {
 		if r.Name != ".khub/"+presets.OntologyFile {
 			continue
@@ -140,14 +206,17 @@ func declaredSchema(root, candidate string, oldErr error) (resolved *schema.Reso
 			t, _ := resolved.Types.Get(name)
 			kept := schema.NewOrdered[*schema.ResolvedAttribute]()
 			for _, k := range t.Attributes.Keys() {
-				if a, _ := t.Attributes.Get(k); k != StatusRename {
+				a, _ := t.Attributes.Get(k)
+				if k == StatusRename {
+					statuses[name] = a.Enum
+				} else {
 					kept.Set(k, a)
 				}
 			}
 			t.Attributes = kept
 		}
 	}
-	return resolved, nil, nil
+	return &declarations{resolved, statuses}, nil, nil
 }
 
 // declaresStorage reports whether a layer file places at least one type.
