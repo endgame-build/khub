@@ -61,7 +61,7 @@ func Upgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	return fsio.Locked(root, func() (*UpgradeResult, error) { return prepareUpgrade(root, opt) })
 }
 
-func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
+func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err error) {
 	prov, err := Provenance(root)
 	if err != nil {
 		return nil, err
@@ -73,8 +73,9 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Replacement upgrades can repair invalid current schemas. --no-schema
-	// still validates the preserved schema when preparing the candidate below.
+	// An upgrade can replace a schema that does not resolve; compareSchemas
+	// asks first when it cannot tell what that hides. --no-schema still
+	// validates the preserved schema when preparing the candidate below.
 	old, oldErr := introspect.LoadSchemaAnyVocabulary(root)
 	// An ontology in an Ossie version this khub does not read was written by
 	// another khub. Replacing it would undo that binary's work, so the upgrade
@@ -96,13 +97,13 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 		return nil, err
 	}
 	defer cleanup()
-	result, err := upgradeCandidate(candidate, opt, source)
+	defer func() { err = realPaths(err, candidate, root) }()
+	result, err = upgradeCandidate(candidate, opt, source)
 	if err != nil {
 		return nil, err
 	}
 	result.Path = pyPath(filepath.ToSlash(root))
 	result.DryRun = opt.DryRun
-	result.RemovedTypes = []string{}
 	resolved, err := introspect.LoadSchema(candidate)
 	if err != nil {
 		return nil, err
@@ -112,13 +113,6 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 		if stem := rt.TemplateName(); rt.ReadsTemplate() && stem != "" {
 			if _, err := template.LoadTemplate(candidate, stem, rt.FieldNames()); err != nil {
 				return nil, err
-			}
-		}
-	}
-	if old != nil {
-		for _, name := range old.Types.Keys() {
-			if _, ok := resolved.Types.Get(name); !ok {
-				result.RemovedTypes = append(result.RemovedTypes, name)
 			}
 		}
 	}
@@ -141,6 +135,10 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	result.Migrated = migrated.Migrated
 	result.MigrationConflicts = migrated.Conflicts
 	result.Reread = migrated.Reread
+	// After the migration, so a key it converted holds nothing to lose.
+	if err := compareSchemas(candidate, root, old, oldErr, resolved, opt, result); err != nil {
+		return nil, err
+	}
 	writes, newDirs, err := upgradeDiff(candidate, before, dirs)
 	if err != nil {
 		return nil, err
@@ -174,6 +172,31 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 		opt.Tails(root)
 	}
 	return result, nil
+}
+
+// realPaths is err with each path inside candidate named by its place in root.
+// Any other error comes back as it is.
+func realPaths(err error, candidate, root string) error {
+	if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), filepath.ToSlash(candidate)) {
+		return err
+	}
+	var refused *errs.Located
+	if errors.As(err, &refused) {
+		e := *refused
+		// khub's own prose spells a path with slashes, an OS error natively.
+		for _, from := range []string{candidate, filepath.ToSlash(candidate)} {
+			e.Message = strings.ReplaceAll(e.Message, from, filepath.ToSlash(root))
+			e.Target = strings.ReplaceAll(e.Target, from, filepath.ToSlash(root))
+		}
+		return &e
+	}
+	var path *fs.PathError
+	if errors.As(err, &path) {
+		if rest, inside := strings.CutPrefix(path.Path, candidate); inside {
+			return &fs.PathError{Op: path.Op, Path: root + rest, Err: path.Err}
+		}
+	}
+	return err
 }
 
 // Candidate copies the workspace at root into a temporary directory an

@@ -199,6 +199,12 @@ type CheckReport struct {
 	// consulted by Passed, `--strict` included: a name is no lookup key, so a
 	// shared one breaks nothing, and two meetings may carry one title.
 	SharedNames []SharedName
+
+	// Leftovers: keys no schema element declares, and files whose `type` the
+	// schema does not know (see leftovers.go). Informational — a key may be an
+	// extension, and a repository may hold Markdown of its own that has a type.
+	UndeclaredKeys []UndeclaredKey
+	UnknownTypes   []UnknownType
 	// Schema fields that share a name with a write verb's own flag, so that
 	// verb can never set them. The CLI fills it (it owns the flags); a schema
 	// defect, so it fails the gate.
@@ -439,7 +445,7 @@ func CheckWith(root string, opts CheckOptions, now time.Time) (*CheckReport, err
 		}
 	}
 
-	misplaced, err := misplacedFiles(root, resolved)
+	misplaced, outside, err := misplacedFiles(root, resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -485,6 +491,8 @@ func CheckWith(root string, opts CheckOptions, now time.Time) (*CheckReport, err
 		Superseded:              supersededVerifications(resolved, valid, entityNodes),
 		Retention:               retentionHits(resolved, valid, g, entityNodes, now),
 		SharedNames:             sharedNames(valid),
+		UndeclaredKeys:          undeclaredKeys(resolved, valid, entityNodes),
+		UnknownTypes:            unknownTypes(root, resolved, scanned, strays, outside),
 	}
 	if opts.Lenses {
 		report.LensGate = true
@@ -815,11 +823,15 @@ func templateFindings(root string, resolved *schema.ResolvedSchema) (strays, mis
 // else carries an unknown one — neither fires. It takes a file that positively
 // claims to be, say, a `component` while sitting where components are not kept,
 // which is what a moved path or a swapped schema leaves behind.
-func misplacedFiles(root string, resolved *schema.ResolvedSchema) ([]Misplaced, error) {
+//
+// unknown maps each Markdown file it read that names a type the schema does not
+// know to that type, for unknownTypes.
+func misplacedFiles(root string, resolved *schema.ResolvedSchema) (_ []Misplaced, unknown map[string]string, _ error) {
 	candidates, err := rglobMD(root, resolved)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	unknown = map[string]string{}
 	out := []Misplaced{}
 	for _, path := range candidates {
 		rel, err := filepath.Rel(root, path)
@@ -843,7 +855,7 @@ func misplacedFiles(root string, resolved *schema.ResolvedSchema) ([]Misplaced, 
 		}
 		text, err := canon.ReadTextIn(root, path)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		meta, _, err := canon.Parse(text, canon.FmtOf(path))
 		if err != nil {
@@ -856,6 +868,9 @@ func misplacedFiles(root string, resolved *schema.ResolvedSchema) ([]Misplaced, 
 		}
 		rtype, known := resolved.Types.Get(tname)
 		if !known {
+			if tname != "" && strings.HasSuffix(rel, ".md") {
+				unknown[rel] = tname
+			}
 			continue
 		}
 		// A templated type claims what its templates place and its `type`
@@ -869,7 +884,7 @@ func misplacedFiles(root string, resolved *schema.ResolvedSchema) ([]Misplaced, 
 		// collection and singleton layouts. A templated type names its templates.
 		out = append(out, Misplaced{Path: rel, Type: tname, Expected: rtype.StorageShape()})
 	}
-	return out, nil
+	return out, unknown, nil
 }
 
 // templatedMisplaced is what a templated type's scan holds but cannot place:

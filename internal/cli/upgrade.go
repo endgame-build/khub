@@ -8,6 +8,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/migrate"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/values"
@@ -25,7 +27,7 @@ import (
 
 func registerUpgrade(root *cobra.Command) {
 	var noSchema, noWire, dryRun bool
-	var unlock []string
+	var unlock, acceptLoss []string
 	var format string
 	cmd := newCmd("upgrade",
 		"Refresh an existing workspace: the shipped schema and templates, new scaffolds, the wire block.",
@@ -75,19 +77,27 @@ func registerUpgrade(root *cobra.Command) {
 						}
 					}
 				}
-				opt := workspace.UpgradeOptions{NoSchema: noSchema, DryRun: dryRun, Unlock: unlock}
+				opt := workspace.UpgradeOptions{NoSchema: noSchema, DryRun: dryRun, Unlock: unlock, AcceptLoss: acceptLoss}
 				if dryRun {
 					opt.Preview = func(candidate string) error { runTails(candidate, false); return nil }
 				} else {
 					opt.Tails = func(root string) { runTails(root, true) }
 				}
 				result, err := workspace.Upgrade(ws, opt)
+				var refused *errs.Located
+				if errors.As(err, &refused) && refused.Code == "upgrade_data_loss" {
+					noteUnmatched(workspace.UnmatchedLosses(acceptLoss, refused.Losses))
+				}
 				if err != nil {
 					return err
 				}
 
 				if result.PresetMissing != "" {
 					Note("the preset was not read, so `schema_drift` lists nothing: " + result.PresetMissing)
+				}
+				noteUnmatched(result.Unmatched)
+				if result.NotCompared != "" {
+					Note("the schema before this upgrade could not be read, so what the upgrade removes from it was not compared: " + result.NotCompared)
 				}
 				payload := upgradePayload(result, wireStep, indexStep)
 				return Emit(payload, format, func() {
@@ -175,6 +185,7 @@ func registerUpgrade(root *cobra.Command) {
 					if len(result.RemovedTypes) > 0 {
 						fmt.Println("removed types (entity files retained): " + strings.Join(result.RemovedTypes, ", "))
 					}
+					printSchemaChanges(result)
 					if len(result.SchemaDrift) > 0 {
 						fmt.Printf("\nthe shipped ontology declares types your .khub/ontology.yaml does not: %s\n",
 							strings.Join(result.SchemaDrift, ", "))
@@ -191,6 +202,8 @@ func registerUpgrade(root *cobra.Command) {
 		"migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; " +
 		"preflights the candidate schema and scaffolds before publishing, then re-wires the agent " +
 		"files and regenerates index.md. " +
+		"Refuses, with nothing written, when entities hold a type, field or relation the new schema drops, " +
+		"or when the current schema cannot be read to tell. " +
 		"Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes."
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview core and tail outcomes without changing the workspace.")
 	cmd.Flags().BoolVar(&noSchema, "no-schema", false,
@@ -199,6 +212,9 @@ func registerUpgrade(root *cobra.Command) {
 	cmd.Flags().BoolVar(&noWire, "no-wire", false, "Skip re-wiring CLAUDE.md and AGENTS.md.")
 	cmd.Flags().StringArrayVar(&unlock, "unlock", nil,
 		"Let the upgrade remove a locked type, or a locked predicate as type.predicate; repeatable.")
+	cmd.Flags().StringArrayVar(&acceptLoss, "accept-loss", nil,
+		"Let the upgrade leave data unread in its files: a type, or a field or relation as type.name; "+
+			errs.UnreadableSchema+" replaces a schema khub cannot read; repeatable.")
 	cmd.Flags().StringVar(&format, "format", "text",
 		"text confirmation (default); json emits every step's outcome.")
 	root.AddCommand(cmd)
@@ -299,7 +315,45 @@ func upgradePayload(
 		locations = append(locations, record)
 	}
 	payload.Set("locations_kept", locations)
+	payload.Set("schema_changes", changeRecords(result.SchemaChanges))
+	payload.Set("losses", lossRecords(result.Losses))
 	return payload
+}
+
+// noteUnmatched says which --accept-loss names matched no loss.
+func noteUnmatched(names []string) {
+	if len(names) > 0 {
+		Note("--accept-loss matches nothing this upgrade would lose: " + strings.Join(names, ", "))
+	}
+}
+
+// lossRecords are the schema elements an upgrade leaves unread, as JSON.
+func lossRecords(losses []errs.Loss) []any {
+	out := make([]any, 0, len(losses))
+	for _, l := range losses {
+		record := omap.New()
+		record.Set("kind", l.Kind)
+		record.Set("type", l.Type)
+		record.Set("name", nullable(l.Name))
+		record.Set("entities", l.Entities)
+		record.Set("unreadable", strList(l.Unreadable))
+		out = append(out, record)
+	}
+	return out
+}
+
+// printSchemaChanges names what the upgrade removed from the workspace's
+// schema or changed in it, then what it left unread.
+func printSchemaChanges(result *workspace.UpgradeResult) {
+	if len(result.SchemaChanges) > 0 {
+		fmt.Println("removed from your schema, or changed in it:")
+	}
+	for _, c := range result.SchemaChanges {
+		fmt.Println("  " + schemaChangeLine(c))
+	}
+	for _, l := range result.Losses {
+		fmt.Printf("left unread in its files: %s\n", l)
+	}
 }
 
 // locationText is a location as the text report prints it, the way `khub

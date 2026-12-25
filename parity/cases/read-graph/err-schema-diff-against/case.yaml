@@ -1,0 +1,21 @@
+# What `schema diff --against` refuses, each under its own code: a workspace in
+# no repository, a ref git does not know, one that starts with a dash (it never
+# reaches git as an option), a commit without a .khub folder, a schema this khub
+# does not read, and a commit past the edge of a shallow clone.
+steps:
+- argv: ["init", "build-hub", "kb", "--no-wire"]
+- argv: ["-C", "kb", "schema", "diff", "--against", "HEAD"]
+- sh: |
+    c() { GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git -C kb commit -qm "$1"; }
+    git init -q kb && printf 'x\n' > kb/README.md && git -C kb add README.md && c before && git -C kb tag before
+    git -C kb add -A && c init && git -C kb tag good
+    cp kb/.khub/ontology.yaml ontology.keep
+    perl -pi -e 's/^version: .*/version: 9.9.9/' kb/.khub/ontology.yaml && git -C kb add -A && c newer && git -C kb tag newer
+    cp ontology.keep kb/.khub/ontology.yaml && git -C kb add -A && c back
+- argv: ["-C", "kb", "schema", "diff", "--against", "nope"]
+- argv: ["-C", "kb", "schema", "diff", "--against", "--output=leak"]
+- argv: ["-C", "kb", "schema", "diff", "--against", "before"]
+- argv: ["-C", "kb", "schema", "diff", "--against", "newer"]
+- argv: ["-C", "kb", "schema", "diff", "--against", "good"]
+- sh: "git -C kb rev-parse HEAD > kb/.git/shallow"
+- argv: ["-C", "kb", "schema", "diff", "--against", "HEAD~1"]

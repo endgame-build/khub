@@ -1,0 +1,5 @@
+replaced .khub/ontology.yaml
+  your edits are in .khub/ontology.yaml.bak — khub replaced a file you had changed
+index.md unchanged
+removed from your schema, or changed in it:
+  - types.note.attributes.tone

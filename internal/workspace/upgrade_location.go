@@ -46,8 +46,10 @@ var locationKeys = []string{"layout", "format", "path"}
 // A type new to the workspace takes the shipped location.
 //
 // A location the new schema cannot hold refuses the upgrade, because the
-// entities would vanish from every read. A workspace whose own schema does not
-// resolve holds no location to rely on, so there it is dropped with the reason.
+// entities would vanish from every read. The policy places nothing, so one that
+// does not resolve changes no answer. A workspace whose ontology or storage
+// does not resolve holds no location to rely on, so there it is dropped with
+// the reason.
 func settleLocations(target, khubDir string, merged *flattened, declared map[string]bool) (*omap.Map, []Carried, []Dropped, error) {
 	own, err := workspaceLocations(target, khubDir)
 	if err != nil {
@@ -61,11 +63,18 @@ func settleLocations(target, khubDir string, merged *flattened, declared map[str
 		_, err := resolveDocs(merged.Ontology, map[string]*omap.Map{"policy.yaml": merged.Policy, "storage.yaml": storage})
 		return err
 	}
-	reason := holds(doc)
+	reason, reliable := holds(doc), true
 	if reason == nil {
 		return doc, kept, nil, nil
 	}
-	if _, err := introspect.LoadSchemaAnyVocabulary(osPath(target)); err == nil {
+	if _, oldErr := introspect.LoadSchemaAnyVocabulary(osPath(target)); oldErr != nil {
+		declared, _, err := declaredSchema(osPath(target), false, oldErr)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		reliable = declared != nil
+	}
+	if reliable {
 		return nil, nil, nil, errs.LocationConflict(reason.Error())
 	}
 	var types []string

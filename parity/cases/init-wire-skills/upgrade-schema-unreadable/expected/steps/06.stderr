@@ -1,0 +1,1 @@
+note: the schema before this upgrade could not be read, so what the upgrade removes from it was not compared: Unknown construct 'renamed_from' (not khub vocabulary) at ontology.entities.note.attributes.owner.renamed_from

@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -33,6 +36,96 @@ type Located struct {
 	Field      string
 	Expected   []string
 	Suggestion string
+	// Losses is set by UpgradeDataLoss alone.
+	Losses []Loss
+}
+
+// Loss is one schema element an upgrade would drop while entities hold it.
+// Kind is type, field or relation; Name is empty for a type, and dotted for a
+// key inside an object field. Unreadable names what khub could not read in a
+// removed type's storage, by workspace-relative path.
+type Loss struct {
+	Kind       string
+	Type       string
+	Name       string
+	Entities   int
+	Unreadable []string
+}
+
+// ID is the name --accept-loss takes: `type`, or `type.name`.
+func (l Loss) ID() string {
+	if l.Name == "" {
+		return l.Type
+	}
+	return l.Type + "." + l.Name
+}
+
+// String is the loss as a report prints it.
+func (l Loss) String() string {
+	noun := "entities"
+	if l.Entities == 1 {
+		noun = "entity"
+	}
+	held := fmt.Sprintf("%d %s", l.Entities, noun)
+	if len(l.Unreadable) > 0 {
+		held += ", and " + UnreadablePaths(l.Unreadable)
+	}
+	return fmt.Sprintf("%s %s (%s)", l.Kind, visible(l.ID()), held)
+}
+
+// visible is s as a message prints it: quoted when it holds a control
+// character, because a terminal would act on that.
+func visible(s string) string {
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+// shellPlain matches text that is one word to any shell, with no quoting.
+var shellPlain = regexp.MustCompile(`^[A-Za-z0-9_./:-]+$`)
+
+// shellWord is s as one word of a command to paste. An entity's own key can be
+// in it, so nothing there may reach the shell as syntax. One with a control
+// character takes the $'…' form, where an escape stands for each of its bytes.
+func shellWord(s string) string {
+	if shellPlain.MatchString(s) {
+		return s
+	}
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		var b strings.Builder
+		for _, r := range s {
+			switch {
+			case unicode.IsControl(r):
+				for _, c := range []byte(string(r)) {
+					fmt.Fprintf(&b, `\x%02x`, c)
+				}
+			case r == '\'' || r == '\\':
+				b.WriteString(`\` + string(r))
+			default:
+				b.WriteRune(r)
+			}
+		}
+		return "$'" + b.String() + "'"
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// UnreadablePaths counts paths and names ten of them at most.
+func UnreadablePaths(paths []string) string {
+	n, noun := len(paths), "paths"
+	if n == 1 {
+		noun = "path"
+	}
+	named := slices.Clone(paths[:min(n, 10)])
+	for i, p := range named {
+		named[i] = visible(p)
+	}
+	out := fmt.Sprintf("%d %s khub cannot read: %s", n, noun, strings.Join(named, ", "))
+	if n > 10 {
+		out += fmt.Sprintf(" and %d more", n-10)
+	}
+	return out
 }
 
 // Error returns the message alone, never the code or the location fields.
@@ -336,6 +429,82 @@ func LockedRemoved(blocked, all []string) *Located {
 		Target:   blocked[0],
 		Expected: append([]string(nil), all...),
 	}
+}
+
+// UpgradeDataLoss is `upgrade_data_loss`: an upgrade whose new schema drops
+// types, fields or relations that entities hold. losses is every one of them,
+// accepted or not, so the flags the message spells are the whole run's.
+// Expected is their names, the --accept-loss values the run takes.
+func UpgradeDataLoss(losses []Loss) *Located {
+	held := make([]string, len(losses))
+	flags := make([]string, len(losses))
+	names := make([]string, len(losses))
+	for i, l := range losses {
+		held[i], names[i] = l.String(), l.ID()
+		flags[i] = "--accept-loss " + shellWord(names[i])
+	}
+	return &Located{
+		Code: "upgrade_data_loss",
+		Message: fmt.Sprintf("Upgrade would leave data unread, because the new schema does not declare it: %s. "+
+			"The upgrade was not applied. Keep this workspace's schema with `khub upgrade --no-schema`, "+
+			"or move the data to what the new schema declares and rerun, "+
+			"or leave it unread in its files with %s", strings.Join(held, ", "), strings.Join(flags, " ")),
+		Target:   names[0],
+		Expected: names,
+		Losses:   losses,
+	}
+}
+
+// UnreadableSchema is the --accept-loss value that lets an upgrade replace a
+// schema khub cannot read. It is compared with no type name, since a schema
+// that does not load names none.
+const UnreadableSchema = "schema:unreadable"
+
+// UpgradeLossUnknown is `upgrade_loss_unknown`: an upgrade that would replace a
+// schema khub cannot read, so what it would leave unread is not known. reason
+// is why the schema does not load.
+func UpgradeLossUnknown(reason string) *Located {
+	return &Located{
+		Code: "upgrade_loss_unknown",
+		Message: "Upgrade would replace this workspace's schema, and khub cannot read that schema to tell which data " +
+			"would become unread: " + reason + ". The upgrade was not applied. " +
+			"If a newer khub wrote the schema, install that khub. Otherwise repair the file, " +
+			"or replace the schema with the preset's anyway with --accept-loss " + UnreadableSchema,
+		Expected: []string{UnreadableSchema},
+	}
+}
+
+// NoGitRepository is `no_git_repository`: a comparison with a commit, in a
+// workspace no repository holds.
+func NoGitRepository() *Located {
+	return New("no_git_repository", "This workspace is not in a git repository, so there is no commit to compare with. "+
+		"`khub schema diff` without --against compares with the recorded snapshot")
+}
+
+// UnknownRef is `unknown_ref`: a name git resolves to no commit.
+func UnknownRef(ref string) *Located {
+	return New("unknown_ref", fmt.Sprintf("No commit named %q in this repository. Name a branch, a tag or a commit", ref))
+}
+
+// RefNotFetched is `ref_not_fetched`: this clone lacks what the ref names. why
+// says what is missing and how to get it.
+func RefNotFetched(ref, why string) *Located {
+	return New("ref_not_fetched", fmt.Sprintf("Cannot read %q here: %s", ref, why))
+}
+
+// NoSchemaAtRef is `no_schema_at_ref`: the commit holds no ontology for this
+// workspace.
+func NoSchemaAtRef(ref string) *Located {
+	return New("no_schema_at_ref", fmt.Sprintf("%q holds no .khub/ontology.yaml at this workspace's place in the repository. "+
+		"Name a commit made after `khub init`", ref))
+}
+
+// SchemaAtRefUnreadable is `schema_at_ref_unreadable`: the commit holds a
+// schema this khub does not resolve. cause is the loader's message, whose advice
+// to rename a type's own `status` cannot change a commit.
+func SchemaAtRefUnreadable(ref, cause string) *Located {
+	cause = strings.Replace(cause, statusFix, "Name a commit made after `khub upgrade` renamed it", 1)
+	return New("schema_at_ref_unreadable", fmt.Sprintf("This khub cannot read the schema at %q: %s", ref, cause))
 }
 
 // LocationConflict is `location_conflict`: the new schema cannot hold a type
@@ -830,9 +999,6 @@ func InboundEdgeRefusal(type_, slug string, count int) *Located {
 		Target: slug,
 	}
 }
-
-// shellPlain matches an id that is one word to any shell, with no quoting.
-var shellPlain = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 
 // ConcurrentModification is `concurrent_modification`: a write guarded by the
 // revision its caller read met another one. expected holds the current one. The

@@ -53,6 +53,8 @@ export const INFORMATIONAL = new Set([
   'shared_names',
   'thin',
   'superseded_verifications',
+  'undeclared_keys',
+  'unknown_types',
   'waived',
 ])
 

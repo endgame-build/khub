@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/introspect"
 )
 
@@ -168,13 +169,17 @@ func TestUpgradeRefusesALocationTheNewSchemaCannotHold(t *testing.T) {
 	}
 }
 
-// Upgrade repairs a schema that does not resolve. There a location the new
-// schema cannot hold is let go with the reason, and the others are kept.
+// Once the user accepts it, upgrade repairs a schema that does not resolve.
+// There a location the new schema cannot hold is let go with the reason, and
+// the others are kept.
 func TestUpgradeRepairsABrokenLocation(t *testing.T) {
 	const both = "  note: {layout: file, path: notes}\n  memo: {layout: file, path: memos}\n"
 	_, root := locationWorkspace(t, both)
 	storageOf(t, root, "storage:\n  note: {layout: heap, path: elsewhere}\n  memo: {layout: file, path: mine}\n")
-	res := mustUpgrade(t, root, UpgradeOptions{})
+	if _, err := Upgrade(root, UpgradeOptions{}); located(t, err).Code != "upgrade_loss_unknown" {
+		t.Fatalf("let a location go unasked: %v", err)
+	}
+	res := mustUpgrade(t, root, UpgradeOptions{AcceptLoss: []string{errs.UnreadableSchema}})
 	if got := locationIn(t, root, "note"); got.Path != "notes" {
 		t.Errorf("note is at %+v", got)
 	}
@@ -254,7 +259,7 @@ func TestUpgradeReportsLocationsBesideOtherKeys(t *testing.T) {
 
 	storageOf(t, root, "storage:\n  note: {layout: heap, path: mine, id_prefix: nt}\n")
 	writeFile(t, policy, "policy:\n  note: {orphan: true, retired_flag: true}\n")
-	kept, dropped = carried(mustUpgrade(t, root, UpgradeOptions{}))
+	kept, dropped = carried(mustUpgrade(t, root, UpgradeOptions{AcceptLoss: []string{errs.UnreadableSchema}}))
 	if !reflect.DeepEqual(kept, []string{"orphan", "id_prefix"}) || !reflect.DeepEqual(dropped, []string{"layout", "path", "retired_flag"}) {
 		t.Errorf("carried %v, dropped %v", kept, dropped)
 	}

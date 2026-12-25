@@ -1,0 +1,21 @@
+# `schema diff --against` rates a removed or moved type loses_data when khub
+# cannot read what sits in the place the type kept its entities, and
+# `unreadable` names it. An object field that starts to declare its keys loses
+# the keys entities hold beyond them.
+# Twin case: tty-prose/schema-diff-against-unreadable.
+steps:
+- sh: |
+    mkdir -p presets/one presets/two
+    printf "version: '1.0.0'\nontology:\n  entities:\n    note: {attributes: {addr: {type: object}}}\n    vendor: {}\n    memo: {}\n" > presets/one/ontology.yaml
+    printf 'storage:\n  note: {layout: file, path: notes}\n  vendor: {layout: collection, format: yaml, path: vendors.yaml}\n  memo: {layout: file, path: memos}\n' > presets/one/storage.yaml
+    printf "version: '1.0.0'\nontology:\n  entities:\n    note: {attributes: {addr: {type: object, fields: {street: {type: text}}}}}\n    memo: {}\n" > presets/two/ontology.yaml
+    printf 'storage:\n  note: {layout: file, path: notes}\n  memo: {layout: file, path: moved}\n' > presets/two/storage.yaml
+- argv: ["init", "one", "ws", "--no-wire", "--preset-source", "presets"]
+- argv: ["init", "two", "next", "--no-wire", "--preset-source", "presets"]
+- sh: |
+    printf -- '---\ntype: note\ncreated: 2026-01-15\naddr: {street: Main, zip: N1}\n---\n' > ws/notes/a.md
+    printf -- '---\ntitle: a: b\n---\n' > ws/memos/b.md
+    printf 'neon:\n  created: 2026-01-15\nbroken: oops\n' > ws/vendors.yaml
+    git init -q . && git add -A && GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm seed
+    cp next/.khub/ontology.yaml next/.khub/storage.yaml ws/.khub/
+- argv: ["-C", "ws", "schema", "diff", "--against", "HEAD", "--format", "json"]

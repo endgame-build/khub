@@ -1,0 +1,33 @@
+# An upgrade replaces the ontology, so one khub cannot read refuses
+# (upgrade_loss_unknown, exit 2) with nothing written, on a dry run too: a
+# newer khub may have written it, and nobody can say which data would become
+# unread. The message gives the reason and the next step. The name of a type
+# accepts nothing here, `--accept-loss schema:unreadable` does, and --no-schema
+# refuses as every command does. A policy that does not resolve hides no field,
+# so there the rest is compared and the upgrade goes through.
+steps:
+- sh: |
+    mkdir -p presets/kb kb && cat > presets/kb/ontology.yaml <<'Y'
+    version: "1.0.0"
+    ontology:
+      entities:
+        note: { attributes: { label: { type: text } } }
+    Y
+    printf 'storage:\n  note: { layout: file, path: notes }\n' > presets/kb/storage.yaml
+- argv: ["init", "kb", "kb", "--no-wire", "--preset-source", "presets", "--format", "json"]
+- sh: |
+    printf -- '---\ntype: note\ncreated: 2026-01-15\nlabel: red\nowner: me\n---\n' > kb/notes/a.md
+    printf 'policy:\n  note: { retired_flag: true }\n' > kb/.khub/policy.yaml
+- argv: ["-C", "kb", "upgrade", "--no-wire", "--format", "json"]
+- sh: |
+    cat > kb/.khub/ontology.yaml <<'Y'
+    ontology:
+      entities:
+        note: { attributes: { label: { type: text }, owner: { type: text, renamed_from: [lead] } } }
+    Y
+- argv: ["-C", "kb", "upgrade", "--dry-run", "--format", "json"]
+- argv: ["-C", "kb", "upgrade", "--no-wire", "--accept-loss", "note"]
+- argv: ["-C", "kb", "upgrade", "--no-schema", "--no-wire", "--format", "json"]
+- argv: ["-C", "kb", "upgrade", "--no-wire", "--accept-loss", "schema:unreadable", "--format", "json"]
+- sh: "cat kb/.khub/ontology.yaml.bak kb/notes/a.md"
+- argv: ["-C", "kb", "check", "--format", "json"]

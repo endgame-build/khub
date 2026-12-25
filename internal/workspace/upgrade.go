@@ -45,6 +45,11 @@ type UpgradeOptions struct {
 	// Unlock names the locked elements this run may remove: a type by name,
 	// a predicate as `type.predicate`. A name that unlocks nothing is inert.
 	Unlock []string
+	// AcceptLoss names what this run may leave unread, spelled as Unlock is: a
+	// type, or a field or relation as `type.name`. A name that loses nothing is
+	// inert. errs.UnreadableSchema accepts that a schema khub cannot read is
+	// replaced.
+	AcceptLoss []string
 	// Tails runs after a real upgrade has published, still under the workspace
 	// lock, so the wire and index tails see exactly the tree the core
 	// committed. The callee must use the Held variants (wire.WireHeld,
@@ -110,6 +115,18 @@ type UpgradeResult struct {
 	// Reread lists the entities khub 0.38.0 read differently. They are left as
 	// written.
 	Reread []migrate.Entity
+	// SchemaChanges lists what the upgrade removed from the workspace's schema
+	// or changed in it. What it added is not listed.
+	SchemaChanges []introspect.Change
+	// Losses lists what the upgrade leaves unread, each accepted by name.
+	Losses []errs.Loss
+	// Unmatched lists the AcceptLoss names that match no loss, when the schemas
+	// were compared.
+	Unmatched []string
+	// NotCompared is why the schema before the upgrade, replaced as
+	// errs.UnreadableSchema accepts, could not be compared with the one after
+	// it, or "".
+	NotCompared string
 }
 
 // lockedRemovals lists what the current schema locks and the candidate drops,

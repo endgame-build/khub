@@ -86,7 +86,7 @@ func Fail(message, code, fmt_ string) error {
 
 // FailLocated is Fail for a Located error, carrying its machine fields into
 // the envelope: `{"error": {"code", "message", "field"?, "expected"?,
-// "suggestion"?}}`, in that order. A field the error does not set is absent,
+// "suggestion"?, "losses"?}}`, in that order. A field the error does not set is absent,
 // never null, so a refusal with nothing to add is the bare {code, message}
 // pair. Prose mode prints the message alone; the extras are for machines.
 func FailLocated(e *errs.Located, fmt_ string) error {
@@ -111,6 +111,9 @@ func errorEnvelope(e *errs.Located) string {
 	}
 	if e.Suggestion != "" {
 		inner.Set("suggestion", e.Suggestion)
+	}
+	if len(e.Losses) > 0 {
+		inner.Set("losses", lossRecords(e.Losses))
 	}
 	env := omap.New()
 	env.Set("error", inner)

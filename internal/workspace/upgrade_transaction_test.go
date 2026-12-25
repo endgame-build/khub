@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/endgame-build/khub/internal/errs"
 	"github.com/endgame-build/khub/internal/introspect"
 )
 
@@ -184,9 +186,10 @@ func TestUpgradeRepairsInvalidCurrentSchema(t *testing.T) {
 	if _, err := Upgrade(root, UpgradeOptions{NoSchema: true}); err == nil {
 		t.Fatal("invalid preserved schema accepted")
 	}
-	if _, err := Upgrade(root, UpgradeOptions{}); err != nil {
-		t.Fatal(err)
+	if _, err := Upgrade(root, UpgradeOptions{}); located(t, err).Code != "upgrade_loss_unknown" {
+		t.Fatalf("replaced an unreadable schema unasked: %v", err)
 	}
+	mustUpgrade(t, root, UpgradeOptions{AcceptLoss: []string{errs.UnreadableSchema}})
 	if got := readFile(t, filepath.Join(root, ".khub", "ontology.yaml.bak")); got != "ontology: [broken\n" {
 		t.Fatalf("original not backed up: %q", got)
 	}
@@ -420,7 +423,7 @@ func TestUpgradeHoldsLocksOfAnUnloadableSchema(t *testing.T) {
 		t.Fatalf("unloadable schema: %v", refused)
 	}
 	result := mustUpgrade(t, root, UpgradeOptions{Unlock: []string{"note.cites", "memo", "memo.refs"}})
-	if len(result.RemovedTypes) != 0 { // the current schema did not load, so nothing to compare
+	if !slices.Equal(result.RemovedTypes, []string{"memo"}) { // the ontology still says what was there
 		t.Fatalf("removed = %v", result.RemovedTypes)
 	}
 }

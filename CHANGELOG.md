@@ -4,6 +4,67 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+**An upgrade that used to hide data now stops with exit 2.** Until this release
+`khub upgrade` replaced the ontology and reported success even when entities
+held a type, a field or a relation the new schema does not declare. Their data
+stayed in the files and vanished from every read. Such an upgrade now refuses
+and changes nothing. A script that runs `khub upgrade` in a workspace with
+hand-added schema elements needs `khub upgrade --no-schema`, or
+`--accept-loss <name>` for each element the refusal names. No preset shipped
+since 0.27.0 has dropped an element its entities could still hold, so a
+workspace on a shipped preset with an unedited ontology upgrades as before.
+
+**A plain `khub upgrade` no longer replaces a schema it cannot read.** It used to
+overwrite a broken ontology, or one a newer khub wrote, and exit 0. It now stops
+with exit 2. Install the newer khub or repair the file.
+`--accept-loss schema:unreadable` replaces the schema as before.
+
+### Added
+
+- **`khub upgrade` refuses to leave data unread** (`upgrade_data_loss`, exit 2,
+  `--dry-run` included). It names each type, field and relation with the number
+  of entities that hold it, in the message and as `losses` in the JSON envelope.
+  It does not matter whether the preset dropped the element or the workspace
+  added it by hand. What khub cannot read in a removed type's storage counts
+  too, and `unreadable` names it. So does a key that an object field stops
+  taking because it now declares its keys, and a value of a type's own `status`
+  that the new schema has no place for. `--accept-loss <type>` or `--accept-loss <type>.<name>`,
+  repeatable, accepts one loss by name, and a name that matches none gets a
+  note on stderr. `--unlock` keeps its meaning and accepts no loss. See
+  [Data an upgrade would leave unread](docs/cli.md#data-an-upgrade-would-leave-unread).
+- **`khub upgrade` refuses to replace a schema it cannot read**
+  (`upgrade_loss_unknown`, exit 2, `--dry-run` included), because it cannot tell
+  which data would become unread. The message gives the reason the schema does
+  not load. A schema where only the policy does not resolve is still compared
+  and upgraded.
+- **`khub upgrade` names what it removes from the schema**, also when no entity
+  used it. The JSON gains `schema_changes` and `losses` at the end, and the text
+  lists the changes instead of only the backup.
+- **`khub check` lists what the schema does not know**, in two informational
+  buckets that never change the exit code. `undeclared_keys` holds keys no field
+  or relation declares, also inside an object field that declares its keys, and
+  `unknown_types` holds Markdown files and collection rows whose `type` the
+  schema does not declare. Keys that start with `x-` are left out, and a row
+  lists at most ten names beside its full count.
+- **`khub schema diff --against <ref>` compares the schema with the one at a
+  commit**, without a snapshot. Each change is rated `safe`, `needs_data` or
+  `loses_data` and carries the number of entities behind it, and the paths khub
+  cannot read where a removed or moved type kept its entities. See
+  [Schema changes since a commit](docs/cli.md#schema-changes-since-a-commit).
+- **A write can refuse when the entity changed after it was read.** `edit`,
+  `link`, `unlink`, `remove` and `verify` take `--if-revision <token>`. When
+  another writer changed the entity in between, the call refuses with
+  `concurrent_modification` (exit 2), writes nothing and returns the current
+  revision. Without the flag a write behaves as before. See
+  [Guarded writes](docs/cli.md#guarded-writes---if-revision).
+- **`revision` in JSON output.** `get`, `retrieve`, `query --receipt`,
+  `run --receipt` and the MCP tools for those commands return the token.
+  `add`, `edit`, `link`, `unlink` and `verify` return the revision they left, so
+  the next guarded write needs no read in between.
+- **`khub check` lists entities of one type that share a name**, under
+  `shared_names` (`{type, name, entities}`). It never fails the gate, `--strict`
+  included.
+
 ### Changed
 
 - **`khub add` refuses a name that another entity already holds.** With the alias
@@ -30,25 +91,16 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
   the value to a field named `if_revision`. It is now the guard, so it refuses
   unless the value is the entity's revision. Set a field of that name with
   `--if_revision <value>` or `khub edit <id> if_revision <value>`.
-
-### Added
-
-- **A write can refuse when the entity changed after it was read.** `edit`,
-  `link`, `unlink`, `remove` and `verify` take `--if-revision <token>`. When
-  another writer changed the entity in between, the call refuses with
-  `concurrent_modification` (exit 2), writes nothing and returns the current
-  revision. Without the flag a write behaves as before. See
-  [Guarded writes](docs/cli.md#guarded-writes---if-revision).
-- **`revision` in JSON output.** `get`, `retrieve`, `query --receipt`,
-  `run --receipt` and the MCP tools for those commands return the token.
-  `add`, `edit`, `link`, `unlink` and `verify` return the revision they left, so
-  the next guarded write needs no read in between.
-- **`khub check` lists entities of one type that share a name**, under
-  `shared_names` (`{type, name, entities}`). It never fails the gate, `--strict`
-  included.
+- **`removed_types` in `khub upgrade`'s JSON is filled when only the policy of
+  the old schema does not resolve.** It was empty there.
 
 ### Fixed
 
+- **`khub upgrade` refuses a `location_conflict` when only the policy does not
+  resolve.** It used to drop the workspace's location and hide the entities
+  there.
+- **An upgrade refusal names a symlink by its place in the workspace.** The
+  message held the path of a temporary copy.
 - **`khub init` accepts a new git repository.** A directory that holds only
   `.git` counts as empty, so `git init` followed by `khub init firm-ops` no
   longer needs `--force`. `.git` may be a directory, or a file as in a worktree

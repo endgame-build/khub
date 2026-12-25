@@ -33,6 +33,7 @@ Never hardcode a type or a field: the first four rows read the live schema.
 | know every type, field, enum and relation | `khub schema --format json` | `provenance` names the active preset and its version; `schema show <type>` before writing one |
 | know one type's shape before a write | `khub schema show <type> --format json` | build `add`/`edit` from it |
 | know whether the schema moved under the data | `khub schema diff --format json` | `pending: true` → entities may predate it. `no_schema_snapshot` means no baseline exists; do not run `schema snapshot` (a write) to answer a read |
+| know what a schema change did since a commit | `khub schema diff --against <ref> --format json` (khub later than 0.39.0) | needs no snapshot. Each change has a `rating` and an `entities` count: `loses_data` is data no command reads now, `needs_data` is what `validate` or `check` newly reports |
 | pick up where work left off | `khub recent [--days N] --format json` | newest first, a week by default. It dates by `updated`, else the last commit, so an uncommitted hand edit without `updated` does not show |
 | read an entity whose id you hold | `khub get <id>... --edges --format json` | `get` an edge's target, or `neighbors` |
 | read the entity a file holds | `khub get --path <file>... --format json` (khub 0.32.0 and later) | the same record as `get <id>`; use it on paths from `grep`, as printed from the current directory, instead of guessing the slug. A collection file refuses and lists its ids |
@@ -120,7 +121,7 @@ written with `khub add`, never by choosing a path. A question about the system i
 Agent and human write the same graph through the same gates; there is no approval step.
 Every write goes through the CLI — the only path that validates and resolves relations. If an
 entity file gets hand-edited anyway, run `khub validate` on it immediately: an unvalidated
-hand-edit is how a workspace acquires a field no default gate will report.
+hand-edit is how a workspace acquires a field no default gate fails on.
 
 `add` takes relation fields inline (`--client acme-corp`) and the prose as `--body <text>`;
 it rejects a missing target, but captures a missing required field for `check` to report. `--draft` on `add` writes
@@ -194,6 +195,9 @@ other agent sets `KHUB_SESSION` to one value for all its calls to get them.
    `waived` lists findings a person accepted in `.khub/policy.yaml`, each with its reason;
    leave them be. A `stale_waivers` row is a waiver that no longer matches anything — say
    so. Never add a waiver to turn `check` green: a waiver is a person's decision.
+   `undeclared_keys` and `unknown_types` list what the schema does not know and never fail.
+   Fix a key your change misspelt. Leave the rest: a key may be an extension, and a file with
+   an unknown `type` may belong to another tool.
    `khub check --mentions --format json` also lists, under `mentions`, entities a body names
    with no edge behind them. Prose is not a relation: `link` the ones the text really
    relates to, using one of the row's `predicates`, and leave the rest. The predicates are
@@ -285,9 +289,9 @@ not been found yet.
 
 - Every read AND write emits JSON on a pipe; a table is only for a TTY. `--format json` makes it explicit. The operator commands print prose and take no `--format`.
 - Every existing-workspace mutation is serialized workspace-wide from scan through commit. Never delete `.khub/generated/locks/workspace.lock` while khub may be running.
-- On a failed command, read the located error and correct the call. The JSON `error` carries `code` and `message`, and where they apply `field` (the attribute or relation at fault), `expected` (the values allowed) and `suggestion` (the nearest one: retry with it when it is what you meant). `locked_removed` means an upgrade would drop a type or predicate the schema locks: `--unlock` is the workspace owner's call, so ask before passing it. Exit 1 is a gate (`validate`, `check`, `reindex --check`, `doctor`) that ran and found the workspace wrong.
+- On a failed command, read the located error and correct the call. The JSON `error` carries `code` and `message`, and where they apply `field` (the attribute or relation at fault), `expected` (the values allowed) and `suggestion` (the nearest one: retry with it when it is what you meant). `locked_removed` means an upgrade would drop a type or predicate the schema locks: `--unlock` is the workspace owner's call, so ask before passing it. `upgrade_data_loss` means an upgrade would leave data unread; `losses` lists each type, field and relation with its entity count, and in `unreadable` the paths khub cannot read. `--accept-loss` is the owner's call too: offer `khub upgrade --no-schema`, which keeps the schema, or move the data first. `upgrade_loss_unknown` means the upgrade would replace a schema khub cannot read: a newer khub wrote it, or the file is broken, so update khub or repair the file. Exit 1 is a gate (`validate`, `check`, `reindex --check`, `doctor`) that ran and found the workspace wrong.
 - When khub fails in a way its error does not explain (an `os_error`, `schema_error` or `internal_path_error` you cannot place, or every command failing at once), run `khub doctor --format json`. It checks git, the schema, `.khub/config.yaml`, the workspace lock, each type's storage shape and whether `check` can read every file, and fixes nothing; fix each `fail` row it names. Exit 0 means nothing failed (warnings may remain), 1 means a check failed, including when there is no workspace. It does not see write access inside a type's storage directory, so a write that still fails there names its path in its own error.
-- Run `khub validate --strict` in CI. Capture is never blocked, so a typo'd field name (`--knid`) is written to frontmatter and neither default gate reports it; `--strict` is what turns undeclared keys into a finding.
+- Run `khub validate --strict` in CI. Capture is never blocked, so a typo'd field name (`--knid`) is written to frontmatter and neither default gate fails on it: `check` lists it under `undeclared_keys`, and `--strict` turns it into an error. `--strict` reads top-level keys only; `check` also lists keys inside an object field.
 - When sources call an entity by another name, record it: `khub edit <id> aliases "Initech,INTC"`. Every ID you pass then resolves through it, a relation written by alias stores the real slug, and `add` refuses a slug that is already someone's alias.
 
 ## What earns a document
@@ -333,5 +337,5 @@ change someone has to make deliberately, and `.khub/ontology.yaml` (with `storag
 for where the type lands) is where it happens: copy the block of a type the file
 already declares, in the form the file is written in, then run `khub wire`. A preset's
 docs carry the order to add types back in. Do not improvise the missing type in the meantime: a file naming a type the
-schema does not declare is a `stray` inside a layout and invisible outside one — either
-way it is not an entity, and `check` says so.
+schema does not declare is not an entity. `check` fails on it as a stray inside a layout,
+and lists it under `unknown_types` wherever it sits.

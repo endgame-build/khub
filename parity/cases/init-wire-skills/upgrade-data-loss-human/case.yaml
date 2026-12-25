@@ -1,0 +1,18 @@
+# The text of an upgrade that drops what entities hold: the refusal on stderr,
+# then the accepted run, which names what it removed from the schema and what it
+# left unread. The last run removes a hand edit nobody uses, at the same preset
+# version: it goes through and names the edit.
+mode: human
+steps:
+- sh: |
+    mkdir -p presets/kb kb && printf 'version: "1.0.0"\nontology:\n  entities:\n    note: { attributes: { label: { type: text }, mood: { enum: [calm, angry] } } }\n    memo: {}\n' > presets/kb/ontology.yaml
+    printf 'storage:\n  note: { layout: file, path: notes }\n' > presets/kb/storage.yaml
+- argv: ["init", "kb", "kb", "--no-wire", "--preset-source", "presets"]
+- sh: |
+    printf -- '---\ntype: note\ncreated: 2026-01-15\nlabel: red\nmood: calm\n---\n' > kb/notes/a.md
+    printf 'version: "2.0.0"\nontology:\n  entities:\n    note: { attributes: { mood: { enum: [calm] } } }\n' > presets/kb/ontology.yaml
+- argv: ["-C", "kb", "upgrade", "--no-wire"]
+- argv: ["-C", "kb", "upgrade", "--no-wire", "--accept-loss", "note.label"]
+- sh: "perl -pi -e 's/^  - name: mood$/  - { name: tone, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: [\"{note} has {String}\"] }\\n$&/' kb/.khub/ontology.yaml"
+- argv: ["-C", "kb", "schema", "show", "note", "--format", "json"]
+- argv: ["-C", "kb", "upgrade", "--no-wire"]

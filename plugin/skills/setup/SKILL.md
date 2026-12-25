@@ -105,7 +105,15 @@ repository moves to the new version together. An `upgrade_recovery_failed` error
 `.khub/generated/`; inspect it manually because khub does not auto-recover after a crash. A
 `locked_removed` refusal means the new preset drops a type or predicate the
 schema locks; nothing was written. Ask the workspace owner before rerunning
-with the `--unlock` flags it names.
+with the `--unlock` flags it names. An `upgrade_data_loss` refusal means entities
+hold a type, field or relation the new schema does not declare, often one the
+workspace added by hand; nothing was written. `khub upgrade --no-schema` keeps
+the schema and is the safe answer. The `--accept-loss` flags it names leave
+that data unread in its files, so ask the owner before passing them. An
+`upgrade_loss_unknown` refusal means khub cannot read the current schema: install
+the newer khub if one wrote it, or repair the file the message names.
+`--accept-loss schema:unreadable` replaces the schema with the preset's, so that
+is the owner's call too.
 A `location_conflict` refusal means the new schema cannot hold a type where it
 is stored: move that type, then upgrade.
 

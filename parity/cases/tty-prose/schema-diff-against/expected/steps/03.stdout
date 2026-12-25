@@ -1,0 +1,3 @@
+Schema changes since HEAD (bbc3995)
++ types.component.attributes.region  [needs data, 1 entity]
+- types.component.relations.consumes  [loses data, 1 entity]

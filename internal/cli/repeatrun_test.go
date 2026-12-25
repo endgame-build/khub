@@ -147,7 +147,10 @@ var readCalls = map[string][][]string{
 	},
 	"schema base":  {{"schema", "base"}, {"schema", "base", "--format", "json"}},
 	"schema edges": {{"schema", "edges"}, {"schema", "edges", "--format", "json"}},
-	"schema diff":  {{"schema", "diff"}, {"schema", "diff", "--format", "json"}},
+	"schema diff": {
+		{"schema", "diff"}, {"schema", "diff", "--format", "json"},
+		{"schema", "diff", "--against", "HEAD~1"}, {"schema", "diff", "--against", "HEAD~1", "--format", "json"},
+	},
 	"schema scaffold": {
 		{"schema", "scaffold"}, {"schema", "scaffold", "--format", "json"},
 		{"schema", "scaffold", "--type", "component", "--type", "adr", "--format", "text"},
@@ -404,7 +407,19 @@ func repeatWorkspace(t *testing.T, self string) string {
 			t.Fatalf("setup khub %v:\n%s", step, r)
 		}
 	}
-	// A schema change after the snapshot, so `schema diff` has rows to order.
+	gitRuns := func(calls ...[]string) {
+		for _, args := range calls {
+			git := exec.Command("git", args...)
+			git.Dir = ws
+			git.Env = cliEnv(false)
+			if out, err := git.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+	}
+	gitRuns([]string{"init", "-q", "."}, []string{"add", ".khub"}, []string{"commit", "-qm", "schema"})
+	// A schema change after the snapshot and the first commit, so `schema diff`
+	// has rows to order.
 	ontology := filepath.Join(ws, ".khub", "ontology.yaml")
 	text, err := os.ReadFile(ontology)
 	if err != nil {
@@ -446,7 +461,8 @@ func repeatWorkspace(t *testing.T, self string) string {
 `
 	for i := 1; i <= 9; i++ {
 		hand[fmt.Sprintf("knowledge/components/cmp-stale-%d.md", i)] = "---\ntype: component\n" +
-			"created: 2024-01-01\nupdated: 2024-01-01\n" + fmt.Sprintf("title: Stale %d\n", i) + "---\n"
+			"created: 2024-01-01\nupdated: 2024-01-01\n" + fmt.Sprintf("title: Stale %d\nold_%d: x\nshared: x\n", i, i) + "---\n"
+		hand[fmt.Sprintf("notes-%d.md", i)] = fmt.Sprintf("---\ntype: post-%d\n---\n", i)
 	}
 	for _, typ := range [][2]string{
 		{"capability", "capabilities"}, {"actor", "actors"}, {"use-case", "use-cases"},
@@ -462,16 +478,7 @@ func repeatWorkspace(t *testing.T, self string) string {
 		}
 	}
 	// A git history, so stale and backfill read commit dates.
-	for _, args := range [][]string{
-		{"init", "-q", "."}, {"add", "-A"}, {"commit", "-qm", "seed"},
-	} {
-		git := exec.Command("git", args...)
-		git.Dir = ws
-		git.Env = cliEnv(false)
-		if out, err := git.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	gitRuns([]string{"add", "-A"}, []string{"commit", "-qm", "seed"})
 	return ws
 }
 

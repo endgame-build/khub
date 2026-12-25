@@ -44,10 +44,10 @@
         "check"
       ],
       "exit": 0,
-      "stdout_bytes": 4362,
+      "stdout_bytes": 4406,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "6528dfb249eba28f36a5c2bb061724f99948d9063050df7b34a9524efb192a12"
+      "sha256": "f0f34fe9655ecf429f575ffb8218d8af958f28fc995cacf1c60b1c9e0a49fa00"
     },
     {
       "label": "check --strict",
@@ -56,10 +56,10 @@
         "--strict"
       ],
       "exit": 1,
-      "stdout_bytes": 4362,
+      "stdout_bytes": 4406,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "b0376ad40a1ee63d625ee7d3236b4f79875d53b9900c317471fabc9c05b83c53"
+      "sha256": "2a9ac749f8234fc2b4c1633e50bfc156c6a22cdecd8d438ab8b6dd24a51544da"
     },
     {
       "label": "check --stale",
@@ -68,10 +68,10 @@
         "--stale"
       ],
       "exit": 1,
-      "stdout_bytes": 5987,
+      "stdout_bytes": 6031,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "506d3ff7389ce859257ad62158921aac3c60c25e437f8ab0c750b90d323969cb"
+      "sha256": "918e8aff35c0895085a1197127796a02ddc42132f8eba7730d9ec04fdbc77486"
     },
     {
       "label": "check --require-verified",
@@ -80,10 +80,10 @@
         "--require-verified"
       ],
       "exit": 1,
-      "stdout_bytes": 36201,
+      "stdout_bytes": 36245,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "0bbe6fa8fb74de063423c32e2cf5900b40d5b0b710455c52a02ba5675afcea1c"
+      "sha256": "b7be8e229bc29f5d0e438af562d49ae214bbe494c4437f5be3451410fcafe0e4"
     },
     {
       "label": "validate (whole corpus)",
@@ -340,10 +340,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 328,
+      "stdout_bytes": 364,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "fcab341b3e764ebb27483c87f51889bb90e71be4c5b9d4d198313e48efafcd5c"
+      "sha256": "bc8e40c6aeb6acd81eb63cf1127cfec26f229677c2886dc8bc959c9c6d932ccd"
     },
     {
       "label": "upgrade",
@@ -352,10 +352,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 329,
+      "stdout_bytes": 365,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "d57e4c5958daea68a600f8c2a8564952021847be488ed4e9cba73d8d40f15a96"
+      "sha256": "b3a630b20b6f3229d862515375dcfed0aea6bb62421762ce32d02d7eadc9ad0e"
     },
     {
       "label": "schema show \u003ctype\u003e",

@@ -1,0 +1,5 @@
+orphan repo/rp-r
+stray file knowledge/repos/rp-s.md
+undeclared key repo.old\x1b[31m on 1 entity: repo/rp-r (informational)
+unknown type 'post' in 12 places: blog/01.md, blog/02.md, blog/03.md, blog/04.md, blog/05.md, blog/06.md, blog/07.md, blog/08.md, blog/09.md, blog/10.md and 2 more (informational)
+unknown type 'ritual' in 1 place: knowledge/repos/rp-s.md (informational)

@@ -73,43 +73,62 @@ func snapshotType(rtype *schema.ResolvedType) *omap.Map {
 // and removals at each level follow the additions and changes, in old's order.
 func DiffSnapshot(old, cur *omap.Map) []any {
 	changes := []any{}
-	diffMaps(old, cur, nil, &changes)
+	for _, c := range Changes(old, cur) {
+		changes = append(changes, c.Record())
+	}
 	return changes
 }
 
-func diffMaps(old, cur *omap.Map, path []string, out *[]any) {
+// Change is one row of a schema diff. Path is the changed node's keys, which
+// may themselves hold a dot.
+type Change struct {
+	Op   string
+	Path []string
+	From any
+	To   any
+}
+
+// Record is the change as khub prints it, its path joined with dots.
+func (c Change) Record() *omap.Map {
+	m := omap.New()
+	m.Set("op", c.Op)
+	m.Set("path", strings.Join(c.Path, "."))
+	m.Set("from", c.From)
+	m.Set("to", c.To)
+	return m
+}
+
+// Changes is DiffSnapshot before it is rendered.
+func Changes(old, cur *omap.Map) []Change {
+	var out []Change
+	diffMaps(old, cur, nil, &out)
+	return out
+}
+
+func diffMaps(old, cur *omap.Map, path []string, out *[]Change) {
 	for _, k := range cur.Keys() {
 		c, _ := cur.Get(k)
 		o, inOld := old.Get(k)
 		at := append(append([]string{}, path...), k)
 		switch {
 		case !inOld:
-			*out = append(*out, change("added", at, nil, c))
+			*out = append(*out, Change{"added", at, nil, c})
 		default:
 			om, oIsMap := o.(*omap.Map)
 			cm, cIsMap := c.(*omap.Map)
 			if oIsMap && cIsMap {
 				diffMaps(om, cm, at, out)
 			} else if !equalValue(o, c) {
-				*out = append(*out, change("changed", at, o, c))
+				*out = append(*out, Change{"changed", at, o, c})
 			}
 		}
 	}
 	for _, k := range old.Keys() {
 		if _, inCur := cur.Get(k); !inCur {
 			o, _ := old.Get(k)
-			*out = append(*out, change("removed", append(append([]string{}, path...), k), o, nil))
+			*out = append(*out, Change{"removed", append(append([]string{}, path...), k), o, nil})
 		}
 	}
-}
-
-func change(op string, path []string, from, to any) *omap.Map {
-	m := omap.New()
-	m.Set("op", op)
-	m.Set("path", strings.Join(path, "."))
-	m.Set("from", from)
-	m.Set("to", to)
-	return m
 }
 
 // equalValue compares two loaded values, ignoring mapping key order.

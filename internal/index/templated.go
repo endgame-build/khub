@@ -24,7 +24,8 @@ import (
 
 // scanTemplated returns the pairs a templated type holds, its malformed files
 // and its duplicates. The local path map detects duplicate slugs across templates.
-func scanTemplated(root string, rtype *schema.ResolvedType, ignore *schema.IgnoreList) ([]Pair, []string, []Duplicate, error) {
+// past is scanType's.
+func scanTemplated(root string, rtype *schema.ResolvedType, ignore *schema.IgnoreList, past bool) ([]Pair, []string, []Duplicate, error) {
 	r, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, nil, nil, err
@@ -34,9 +35,21 @@ func scanTemplated(root string, rtype *schema.ResolvedType, ignore *schema.Ignor
 	var malformed []string
 	var dups []Duplicate
 	located := map[string]string{}
+	unread := func(rel string) {
+		if past {
+			malformed = append(malformed, filepath.Join(root, filepath.FromSlash(rel)))
+		}
+	}
+	refuse := func(rel string, err error) error {
+		if !past {
+			return err
+		}
+		unread(rel)
+		return nil
+	}
 	for _, tp := range rtype.Storage.Templates {
 		var files []string
-		if err := walkTemplate(r, root, tp, 0, "", ignore, &files); err != nil {
+		if err := walkTemplate(r, root, tp, 0, "", ignore, refuse, unread, &files); err != nil {
 			return nil, nil, nil, err
 		}
 		sort.Strings(files)
@@ -47,7 +60,10 @@ func scanTemplated(root string, rtype *schema.ResolvedType, ignore *schema.Ignor
 			}
 			raw, err := r.ReadFile(filepath.FromSlash(rel))
 			if err != nil {
-				return nil, nil, nil, err
+				if err := refuse(rel, err); err != nil {
+					return nil, nil, nil, err
+				}
+				continue
 			}
 			abs := filepath.Join(root, filepath.FromSlash(rel))
 			res := parseEntry(raw, abs, caps[schema.SlugField], rtype.Storage.Fmt)
@@ -74,8 +90,10 @@ func scanTemplated(root string, rtype *schema.ResolvedType, ignore *schema.Ignor
 }
 
 // walkTemplate collects the files under dir (workspace-relative, slash) that
-// segments i.. of tp can reach.
-func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir string, ignore *schema.IgnoreList, out *[]string) error {
+// segments i.. of tp can reach. A path it cannot take goes to refuse, which
+// answers with the error that ends the walk, or nil. A linked folder is never
+// followed, and linked hears of it.
+func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir string, ignore *schema.IgnoreList, refuse func(string, error) error, linked func(string), out *[]string) error {
 	leaf := i == tp.Depth()-1
 	visit := func(name string) error {
 		rel := path.Join(dir, name)
@@ -84,15 +102,19 @@ func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir s
 			return nil
 		}
 		if err != nil {
-			return err
+			return refuse(rel, err)
 		}
 		if ignore.Ignored(rel, info.IsDir()) {
 			return nil
 		}
 		if fsio.IsLink(info) {
 			if leaf {
-				return fsio.RefuseLink(info, filepath.Join(root, filepath.FromSlash(rel)))
+				if err := fsio.RefuseLink(info, filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+					return refuse(rel, err)
+				}
+				return nil
 			}
+			linked(rel)
 			return nil
 		}
 		if leaf {
@@ -104,7 +126,7 @@ func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir s
 		if !info.IsDir() {
 			return nil
 		}
-		return walkTemplate(r, root, tp, i+1, rel, ignore, out)
+		return walkTemplate(r, root, tp, i+1, rel, ignore, refuse, linked, out)
 	}
 	if lit, ok := tp.Literal(i); ok {
 		return visit(lit)
@@ -118,12 +140,12 @@ func walkTemplate(r *os.Root, root string, tp *schema.PathTemplate, i int, dir s
 		return nil
 	}
 	if err != nil {
-		return err
+		return refuse(listing, err)
 	}
 	entries, err := f.ReadDir(-1)
 	f.Close()
 	if err != nil {
-		return err
+		return refuse(listing, err)
 	}
 	sort.Slice(entries, func(a, b int) bool { return entries[a].Name() < entries[b].Name() })
 	for _, e := range entries {

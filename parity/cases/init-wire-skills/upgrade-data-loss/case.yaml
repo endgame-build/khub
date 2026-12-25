@@ -1,0 +1,44 @@
+# An upgrade whose new schema drops a type, a field or a relation that entities
+# hold refuses (upgrade_data_loss, exit 2) with nothing written, on a dry run
+# too. It names each one with its entity count and the --accept-loss flags the
+# run takes. A null value holds nothing, an unread field nobody uses is only
+# named, and --unlock accepts no loss. --no-schema keeps the schema, so nothing
+# is lost. Accepting every loss upgrades and leaves the files as they are;
+# `check` then lists what the schema no longer knows.
+# Twin case: init-wire-skills/upgrade-data-loss-human.
+steps:
+- sh: |
+    mkdir -p presets/kb kb && cat > presets/kb/ontology.yaml <<'Y'
+    version: "1.0.0"
+    ontology:
+      entities:
+        note:
+          attributes: { label: { type: text }, spare: { type: text }, addr: { type: object, fields: { street: { type: text }, zip: { type: text } } } }
+          relations: { cites: { to: any, many: true } }
+        dossier: { attributes: { label: { type: text } } }
+        vendor: { attributes: { seats: { type: number } } }
+    Y
+    printf 'storage:\n  note: { layout: file, path: notes }\n  dossier: { layout: folder, path: dossiers }\n  vendor: { layout: collection, format: yaml, path: vendors.yaml }\n' > presets/kb/storage.yaml
+- argv: ["init", "kb", "kb", "--no-wire", "--preset-source", "presets", "--format", "json"]
+- sh: |
+    printf -- '---\ntype: note\ncreated: 2026-01-15\nlabel: red\naddr: { street: High, zip: null }\ncites: [b]\nx-mine: 1\n---\n' > kb/notes/a.md
+    printf -- '---\ntype: note\ncreated: 2026-01-15\nlabel: null\naddr: { zip: N1 }\n---\n' > kb/notes/b.md
+    mkdir -p kb/dossiers/c && printf -- '---\ntype: dossier\ncreated: 2026-01-15\nlabel: blue\nrelated: [a]\n---\n' > kb/dossiers/c/_index.md
+    printf 'neon:\n  seats: 3\n  created: 2026-01-15\n  related: [note/a]\n' > kb/vendors.yaml
+    printf 'policy:\n  dossier: { locked: true }\n' > kb/.khub/policy.yaml
+    cat > presets/kb/ontology.yaml <<'Y'
+    version: "2.0.0"
+    ontology:
+      entities:
+        note: { attributes: { addr: { type: object, fields: { street: { type: text } } } } }
+        vendor: {}
+    Y
+    printf 'storage:\n  note: { layout: file, path: notes }\n  vendor: { layout: collection, format: yaml, path: vendors.yaml }\n' > presets/kb/storage.yaml
+- argv: ["-C", "kb", "upgrade", "--dry-run", "--accept-loss", "dossier", "--format", "json"]
+- argv: ["-C", "kb", "upgrade", "--dry-run", "--unlock", "dossier", "--format", "json"]
+- argv: ["-C", "kb", "upgrade", "--unlock", "dossier", "--accept-loss", "dossier", "--accept-loss", "note.label", "--no-wire"]
+- argv: ["-C", "kb", "upgrade", "--no-schema", "--no-wire", "--format", "json"]
+- argv: ["-C", "kb", "upgrade", "--no-wire", "--unlock", "dossier", "--accept-loss", "note.label", "--accept-loss", "note.addr.zip", "--accept-loss", "note.cites", "--accept-loss", "dossier", "--accept-loss", "vendor.seats", "--format", "json"]
+- sh: "cat kb/notes/a.md kb/vendors.yaml"
+- argv: ["-C", "kb", "check", "--format", "json"]
+- argv: ["-C", "kb", "upgrade", "--no-wire", "--format", "json"]

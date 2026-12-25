@@ -1,0 +1,14 @@
+# The text of `schema diff --against`: a header naming the ref and its commit,
+# and each change with its rating and the entities behind it.
+mode: human
+normalize:
+- tty-layout-free
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: component\ntitle: C\nkind: service\ncreated: 2026-01-15\nconsumes: [api-x]\n---\n' > knowledge/components/cmp-a.md
+    git init -q . && git add -A && GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm seed
+- argv: ["schema", "diff", "--against", "HEAD"]
+- sh: |
+    perl -0pi -e 's/  - name: consumes\n(?:    .*\n)*//; s/(    - \x27\{component\} is built on \{String\}\x27\n)/$1  - { name: region, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ["{component} has region {String}"] }\n/; s/(- concept: component\n  type: EntityType\n  requires:\n)/$1  - component.region\n/' .khub/ontology.yaml
+- argv: ["schema", "diff", "--against", "HEAD"]
