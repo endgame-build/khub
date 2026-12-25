@@ -340,10 +340,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 364,
+      "stdout_bytes": 402,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "bc8e40c6aeb6acd81eb63cf1127cfec26f229677c2886dc8bc959c9c6d932ccd"
+      "sha256": "e728c05fa070ee1cca858e85f9a3fdb905fdfe42a414ea8528ab96548759a3fe"
     },
     {
       "label": "upgrade",
@@ -352,10 +352,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 365,
+      "stdout_bytes": 403,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "b3a630b20b6f3229d862515375dcfed0aea6bb62421762ce32d02d7eadc9ad0e"
+      "sha256": "ac894f804720a35118e8a21476d3702fe0ae4ace5429ea2a03ef44f88788b341"
     },
     {
       "label": "schema show \u003ctype\u003e",
