@@ -110,7 +110,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 	}
 	// A template may still name a former field, so it is rewritten before it is
 	// checked against the schema.
-	if result.SavedQueries, result.Templates, err = migrate.References(candidate, resolved, WriteCandidate); err != nil {
+	if result.SavedQueries, result.Templates, err = migrate.References(candidate, old, resolved, WriteCandidate); err != nil {
 		return nil, err
 	}
 	for _, name := range resolved.Types.Keys() {

@@ -41,8 +41,9 @@ without the keys works with every version as before.
   schema with a commit (`--against`, `HEAD` by default), previews by default and
   writes with `--execute`. In Markdown and YAML only the renamed keys and values
   change, and the plan names an entity that loses comments. A JSON or JSONL file
-  is written whole, and a rewritten file gets LF line endings. Saved queries that state the type, and the type's body
-  template, follow the new names. The preview lists each entity, the reviews that
+  is written whole, and a rewritten file gets LF line endings. The filters of a saved query that states its
+  type, and the type's body template, follow the new names. A query with `count`
+  or `via`, or whose answer a merge of two names would change, is listed instead. The preview lists each entity, the reviews that
   lapse and the undeclared keys entities hold. It refuses, with nothing written,
   when the schema lost an element with no rename declared (`undeclared_rename`,
   or `--accept-loss <name>`), an entity holds different values under the old and

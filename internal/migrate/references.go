@@ -32,7 +32,7 @@ var QueryOptions = []string{
 // Reference is one saved query or template that uses a former name or value.
 // Name is the query's name or the template's workspace-relative path, and Type
 // the type it is about, "" when a query states none. Rewritten is false for one
-// that stays as written, because what the name stands for there is not certain
+// that stays as written, because the current name may give another answer there
 // or its text cannot be spliced; Changes is then what the author may want.
 type Reference struct {
 	Name, Type string
@@ -42,8 +42,9 @@ type Reference struct {
 
 // References lists the saved queries and templates under root that use a former
 // name, and writes the ones it can rewrite. A file that does not parse is left
-// to the command that reads it.
-func References(root string, resolved *schema.ResolvedSchema, write Writer) (queries, templates []Reference, err error) {
+// to the command that reads it. was is the schema they were written under, nil
+// when it is not known.
+func References(root string, was, resolved *schema.ResolvedSchema, write Writer) (queries, templates []Reference, err error) {
 	queries, templates = []Reference{}, []Reference{}
 	if !renamesAnything(resolved) {
 		return queries, templates, nil
@@ -54,7 +55,7 @@ func References(root string, resolved *schema.ResolvedSchema, write Writer) (que
 			if !isMap {
 				continue
 			}
-			ref, edits := queryEdits(resolved, name, def)
+			ref, edits := queryEdits(was, resolved, name, def)
 			if len(ref.Changes) == 0 {
 				continue
 			}
@@ -160,10 +161,10 @@ func (e *tokenEdits) apply(text string) (string, bool) {
 }
 
 // queryEdits are the edits that bring one saved query to the current names. A
-// query that states no type may mean another type's field, so it is only
-// listed. `via` walks every type that has the relation, so it is rewritten only
-// when the new name walks the edges the former one did.
-func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Reference, *tokenEdits) {
+// query is only listed when it states no type, because the name may be another
+// type's, when it uses `count` or `via`, which walk relations of every type, and
+// when the current name or value answers for more than the former one did.
+func queryEdits(was, resolved *schema.ResolvedSchema, name string, def *omap.Map) (Reference, *tokenEdits) {
 	ref, edits := Reference{Name: name}, &tokenEdits{}
 	var all []*schema.ResolvedType
 	for _, n := range resolved.Types.Keys() {
@@ -184,42 +185,33 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 		}
 		return !seen
 	}
+	listed := func(key, written, name string, among []*schema.ResolvedType) {
+		for _, t := range among {
+			if to, former := t.RenamedTo(name); former {
+				change(Change{OpMapValue, key, written, to + written[len(name):]})
+				edits.uncertain = true
+			}
+		}
+	}
 	for _, key := range def.Keys() {
 		at := []string{name, key}
 		v := def.Value(key)
 		switch {
 		case key == "via":
 			old, _ := v.(string)
-			still, targets := walks(resolved, old, ""), 0
-			for _, t := range all {
-				to, former := t.RenamedTo(old)
-				if !former || !t.Relations.Has(to) && still {
-					continue
-				}
-				if change(Change{OpMapValue, key, old, to}) {
-					edits.value(at, old, to)
-					targets++
-				}
-				edits.uncertain = edits.uncertain || still || targets > 1 || !t.Relations.Has(to) || walks(resolved, to, old)
+			listed(key, old, old, all)
+		case key == "count":
+			items, _ := v.([]any)
+			for _, item := range items {
+				expr, _ := item.(string)
+				listed(key, expr, expr[:max(strings.IndexAny(expr, "=!<>"), 0)], types)
 			}
 		case key == "has" || key == "missing":
 			old, _ := v.(string)
 			for _, t := range types {
 				if to, former := t.RenamedTo(old); former && change(Change{OpMapValue, key, old, to}) {
 					edits.value(at, old, to)
-				}
-			}
-		case key == "count":
-			items, _ := v.([]any)
-			for i, item := range items {
-				expr, _ := item.(string)
-				cut := max(strings.IndexAny(expr, "=!<>"), 0)
-				for _, t := range types {
-					if to, former := t.RenamedTo(expr[:cut]); former {
-						change(Change{OpMapValue, key, expr, to + expr[cut:]})
-						edits.uncertain = edits.uncertain || !t.Relations.Has(to)
-						edits.value(append(slices.Clone(at), strconv.Itoa(i)), expr, to+expr[cut:])
-					}
+					edits.uncertain = edits.uncertain || mergedName(was, t, old, to)
 				}
 			}
 		case !slices.Contains(QueryOptions, key):
@@ -232,10 +224,11 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 					}
 					_, both := def.Get(to)
 					// A key named like an option is the option, never a field.
-					edits.uncertain = edits.uncertain || both || slices.Contains(QueryOptions, to)
+					edits.uncertain = edits.uncertain || both || slices.Contains(QueryOptions, to) || mergedName(was, t, key, to)
 				}
 				if to, former := currentValue(t, field, v); former && change(Change{OpMapValue, field, v, to}) {
 					edits.value(at, v.(string), to)
+					edits.uncertain = edits.uncertain || mergedValue(was, t, field, v.(string), to)
 				}
 			}
 		}
@@ -243,16 +236,42 @@ func queryEdits(resolved *schema.ResolvedSchema, name string, def *omap.Map) (Re
 	return ref, edits
 }
 
-// walks reports whether `via: name` walks an edge of the schema, by a relation or
-// a declared inverse, besides the relations that replaced former.
-func walks(resolved *schema.ResolvedSchema, name, former string) bool {
-	return slices.ContainsFunc(resolved.Types.Keys(), func(n string) bool {
-		t, _ := resolved.Types.Get(n)
-		return slices.ContainsFunc(t.Relations.Keys(), func(predicate string) bool {
-			r, _ := t.Relations.Get(predicate)
-			return predicate == name && !slices.Contains(r.RenamedFrom, former) || r.Inverse != nil && *r.Inverse == name
-		})
-	})
+// mergedName reports whether to, the current name of t's former name old,
+// answers for more than old did: was had the name to already, or t replaced
+// several of its names by it.
+func mergedName(was *schema.ResolvedSchema, t *schema.ResolvedType, old, to string) bool {
+	former := t.FormerNames(to)
+	ot := typeIn(was, t.Name)
+	if ot == nil || slices.Contains(ot.FormerNames(to), old) {
+		return len(former) > 1 // was cannot say which of them it held
+	}
+	return merged(former, to, ot.Declares)
+}
+
+// mergedValue is mergedName for a value of t's field.
+func mergedValue(was *schema.ResolvedSchema, t *schema.ResolvedType, field, old, to string) bool {
+	a, _ := t.Attributes.Get(field)
+	var former []string
+	for _, r := range a.ValueRenames() {
+		if r.New == to {
+			former = append(former, r.Old)
+		}
+	}
+	enum := oldEnum(was, t.Name, a)
+	if enum == nil || slices.ContainsFunc(enum.RenamedValues, func(r schema.ValueRename) bool { return r.Old == old && r.New == to }) {
+		return len(former) > 1
+	}
+	return merged(former, to, func(value string) bool { return slices.Contains(enum.Enum, value) })
+}
+
+func merged(former []string, to string, held func(string) bool) bool {
+	n := 0
+	for _, name := range former {
+		if held(name) {
+			n++
+		}
+	}
+	return held(to) || n > 1
 }
 
 // currentValue is what a former value of t's field became.

@@ -125,15 +125,40 @@ func (pl planner) allowed(typeName string, a *schema.ResolvedAttribute) func(val
 	if pl.was == nil {
 		return func(string) bool { return true }
 	}
-	var enum []string
-	if old, had := pl.was.Types.Get(typeName); had {
-		for _, name := range append([]string{a.Name}, a.RenamedFrom...) {
-			if oa, isAttr := old.Attributes.Get(name); isAttr && oa.EnumHolder() != nil {
-				enum = append(enum, oa.EnumHolder().Enum...)
-			}
-		}
+	enum := oldEnum(pl.was, typeName, a)
+	return func(value string) bool { return enum != nil && slices.Contains(enum.Enum, value) }
+}
+
+// typeIn is the type name of was, nil when was is not known or has none.
+func typeIn(was *schema.ResolvedSchema, name string) *schema.ResolvedType {
+	if was == nil {
+		return nil
 	}
-	return func(value string) bool { return slices.Contains(enum, value) }
+	t, _ := was.Types.Get(name)
+	return t
+}
+
+// oldEnum is the enum a, a field of the type name, had in was, under its name or
+// a former one. It is nil when a had none there. Several fields that became one
+// add up.
+func oldEnum(was *schema.ResolvedSchema, typeName string, a *schema.ResolvedAttribute) *schema.ResolvedAttribute {
+	t := typeIn(was, typeName)
+	if t == nil {
+		return nil
+	}
+	var sum *schema.ResolvedAttribute
+	for _, name := range append([]string{a.Name}, a.RenamedFrom...) {
+		oa, isAttr := t.Attributes.Get(name)
+		if !isAttr || oa.EnumHolder() == nil {
+			continue
+		}
+		if sum == nil {
+			sum = &schema.ResolvedAttribute{}
+		}
+		sum.Enum = append(sum.Enum, oa.EnumHolder().Enum...)
+		sum.RenamedValues = append(sum.RenamedValues, oa.EnumHolder().RenamedValues...)
+	}
+	return sum
 }
 
 // mapValues replaces each former value of a's enum. A value the old schema

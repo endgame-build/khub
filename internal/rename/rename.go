@@ -101,7 +101,7 @@ func plan(root string, opt Options) (p *Plan, err error) {
 	valid := index.Filter(was, index.StrayNodes(was))
 	p = &Plan{Lapsed: []string{}, Losses: []errs.Loss{}, Unread: was.Malformed}
 	p.Renames, p.Values = migrate.Uses(resolved, valid)
-	if p.Queries, p.Templates, err = migrate.References(candidate, resolved, workspace.WriteCandidate); err != nil {
+	if p.Queries, p.Templates, err = migrate.References(candidate, opt.Old, resolved, workspace.WriteCandidate); err != nil {
 		return nil, err
 	}
 	moved, err := migrate.Renames(candidate, opt.Old, resolved, workspace.WriteCandidate)
