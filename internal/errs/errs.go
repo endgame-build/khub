@@ -538,13 +538,17 @@ const UnreadableSchema = "schema:unreadable"
 
 // UpgradeLossUnknown is `upgrade_loss_unknown`: an upgrade that would replace a
 // schema khub cannot read, so what it would leave unread is not known. reason
-// is why the schema does not load.
-func UpgradeLossUnknown(reason string) *Located {
+// is why the schema does not load, and interrupted describes an earlier run that
+// stopped part way, "" when there is none.
+func UpgradeLossUnknown(reason, interrupted string) *Located {
+	wayOut := "If a newer khub wrote the schema, install that khub. Otherwise repair the file, "
+	if interrupted != "" {
+		wayOut = interrupted + ", then rerun. If that run is not the cause, repair the file, "
+	}
 	return &Located{
 		Code: "upgrade_loss_unknown",
 		Message: "Upgrade would replace this workspace's schema, and khub cannot read that schema to tell which data " +
-			"would become unread: " + reason + ". The upgrade was not applied. " +
-			"If a newer khub wrote the schema, install that khub. Otherwise repair the file, " +
+			"would become unread: " + reason + ". The upgrade was not applied. " + wayOut +
 			"or replace the schema with the preset's anyway with --accept-loss " + UnreadableSchema,
 		Expected: []string{UnreadableSchema},
 	}
@@ -590,6 +594,19 @@ func LocationConflict(cause string) *Located {
 	return New("location_conflict", "Upgrade would lose sight of entities, because the new schema cannot hold them "+
 		"where this workspace stores them. "+cause+". The upgrade was not applied; move the type with "+
 		"`khub layout migrate`, or keep this workspace's schema with `khub upgrade --no-schema`")
+}
+
+// SchemaFirst is refused with the reason its advice does not work yet: part of
+// the workspace's schema, "policy" or "schema", does not resolve, and the
+// commands it names need one that does.
+func SchemaFirst(refused *Located, part, reason string) *Located {
+	commands := "`khub upgrade --no-schema` runs"
+	if refused.Code == "location_conflict" {
+		commands = "`khub layout migrate` and `khub upgrade --no-schema` run"
+	}
+	e := *refused
+	e.Message += fmt.Sprintf(". Repair this workspace's %s first, because %s only once it resolves: %s", part, commands, reason)
+	return &e
 }
 
 // LocksUnreadable is `locks_unreadable`: the current schema does not parse

@@ -50,7 +50,11 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 		if own == nil {
 			reason, _, _ := strings.Cut(cause.Error(), "\n")
 			if !opt.NoSchema && !slices.Contains(opt.AcceptLoss, errs.UnreadableSchema) {
-				return errs.UpgradeLossUnknown(reason)
+				interrupted := ""
+				if left := Leftovers(root); len(left) > 0 {
+					interrupted = left[len(left)-1].Report()
+				}
+				return errs.UpgradeLossUnknown(reason, interrupted)
 			}
 			result.NotCompared = reason
 			return nil
@@ -91,6 +95,27 @@ func compareSchemas(candidate, root string, old *schema.ResolvedSchema, oldErr e
 	result.Losses = append(result.Losses, losses...)
 	result.Unmatched = UnmatchedLosses(opt.AcceptLoss, losses)
 	return nil
+}
+
+// schemaFirst is err with the repair its advice needs, when err names commands
+// that keep a schema which does not resolve. oldErr is why it does not. A type's
+// own `status` is no reason, because those commands rename it.
+func schemaFirst(root string, err, oldErr error) error {
+	var refused *errs.Located
+	if oldErr == nil || errs.IsStatusRedeclared(oldErr) || !errors.As(err, &refused) ||
+		refused.Code != "location_conflict" && refused.Code != "upgrade_data_loss" {
+		return err
+	}
+	own, _, readErr := declaredSchema(root, false, oldErr)
+	if readErr != nil {
+		return err
+	}
+	part := "schema"
+	if own != nil {
+		part = "policy"
+	}
+	reason, _, _ := strings.Cut(oldErr.Error(), "\n")
+	return errs.SchemaFirst(refused, part, reason)
 }
 
 // UnmatchedLosses lists the accepted names that name none of losses, each once.

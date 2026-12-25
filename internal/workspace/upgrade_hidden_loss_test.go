@@ -270,3 +270,55 @@ func TestUpgradeReportsAnAcceptedNameThatMatchesNothing(t *testing.T) {
 		t.Fatalf("unmatched on the second run = %v", got.Unmatched)
 	}
 }
+
+// The commands a refusal names need a schema that resolves, so beside a policy
+// that does not, the refusal says to repair it first and gives its error.
+func TestUpgradeSaysToRepairAnInvalidPolicyFirst(t *testing.T) {
+	const docs = "note: {layout: file, path: docs}"
+	for _, c := range []struct{ name, next, storage, code, commands string }{
+		{"location_conflict", "note: {}, memo: {}", "note: {layout: file, path: notes}, memo: {layout: file, path: docs}",
+			"location_conflict", "`khub layout migrate` and `khub upgrade --no-schema` run"},
+		{"upgrade_data_loss", "memo: {}", "memo: {layout: file, path: memos}", "upgrade_data_loss", "`khub upgrade --no-schema` runs"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := presetWorkspace(t, "note: {}", docs, c.next, c.storage)
+			writeFile(t, filepath.Join(root, "docs", "a.md"), "---\ntype: note\n---\n")
+			_, err := Upgrade(root, UpgradeOptions{})
+			if l := located(t, err); l.Code != c.code || strings.Contains(l.Message, "Repair") {
+				t.Fatalf("with a policy that resolves: %s: %s", l.Code, l.Message)
+			}
+			writeFile(t, filepath.Join(root, ".khub", "policy.yaml"), "policy: {note: {orphan: maybe}}\n")
+			_, err = Upgrade(root, UpgradeOptions{NoSchema: true})
+			cause := located(t, err).Message
+			_, err = Upgrade(root, UpgradeOptions{})
+			want := "Repair this workspace's policy first, because " + c.commands + " only once it resolves: " + cause
+			if l := located(t, err); l.Code != c.code || !strings.HasSuffix(l.Message, want) {
+				t.Fatalf("%s: %s\nwant the end %q", l.Code, l.Message, want)
+			}
+		})
+	}
+}
+
+// An upgrade that stopped between two layer files leaves a schema that does not
+// resolve. The rerun names that run, its journal and the way out, as doctor does.
+func TestUpgradeNamesAnInterruptedUpgrade(t *testing.T) {
+	root := presetWorkspace(t, "note: {}, memo: {}", "note: {layout: file, path: docs}, memo: {layout: file, path: memos}",
+		"note: {}", "note: {layout: file, path: docs}")
+	storage := readFile(t, filepath.Join(root, ".khub", "storage.yaml"))
+	mustUpgrade(t, root, UpgradeOptions{})
+	writeFile(t, filepath.Join(root, ".khub", "storage.yaml"), storage)
+
+	_, err := Upgrade(root, UpgradeOptions{})
+	if l := located(t, err); l.Code != "upgrade_loss_unknown" || strings.Contains(l.Message, "journal") {
+		t.Fatalf("without a journal: %s: %s", l.Code, l.Message)
+	}
+	writeFile(t, filepath.Join(root, ".khub", "generated", "upgrade-X", "manifest.yaml"), "files: []\n")
+	for _, opt := range []UpgradeOptions{{DryRun: true}, {}} {
+		_, err = Upgrade(root, opt)
+		l := located(t, err)
+		if l.Code != "upgrade_loss_unknown" || !strings.Contains(l.Message, Leftovers(root)[0].Report()+", then rerun") ||
+			!strings.Contains(l.Message, ".khub/generated/upgrade-X") {
+			t.Fatalf("%s: %s", l.Code, l.Message)
+		}
+	}
+}

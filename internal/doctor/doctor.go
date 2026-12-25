@@ -319,8 +319,7 @@ func checkLock(root string) Check {
 func checkJournal(root string) []Check {
 	var out []Check
 	for _, l := range workspace.Leftovers(root) {
-		out = append(out, Check{Name: "journal", Status: Fail, Code: "journal_present", Message: fmt.Sprintf(
-			"%s stopped part way, or is running now; its journal is at %s. %s", l.Journal.Noun, l.Dir, l.WayOut())})
+		out = append(out, Check{Name: "journal", Status: Fail, Code: "journal_present", Message: l.Report()})
 	}
 	if len(out) == 0 {
 		return []Check{{Name: "journal", Status: OK, Message: "No interrupted migration or upgrade"}}

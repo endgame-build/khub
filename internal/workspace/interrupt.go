@@ -71,6 +71,11 @@ func Leftovers(root string) []Leftover {
 	return out
 }
 
+// Report says what stopped, where its journal is and how to settle it.
+func (l Leftover) Report() string {
+	return fmt.Sprintf("%s stopped part way, or is running now; its journal is at %s. %s", l.Journal.Noun, l.Dir, l.WayOut())
+}
+
 // WayOut says how to settle the workspace by hand.
 func (l Leftover) WayOut() string {
 	return "manifest.yaml there lists the files in order, counted from 0: N.original is file N as it was, " +

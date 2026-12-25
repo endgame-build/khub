@@ -97,7 +97,7 @@ func prepareUpgrade(root string, opt UpgradeOptions) (result *UpgradeResult, err
 		return nil, err
 	}
 	defer cleanup()
-	defer func() { err = RealPaths(err, candidate, root) }()
+	defer func() { err = schemaFirst(root, RealPaths(err, candidate, root), oldErr) }()
 	result, err = upgradeCandidate(candidate, opt, source)
 	if err != nil {
 		return nil, err
