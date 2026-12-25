@@ -20,6 +20,7 @@ import (
 	"github.com/endgame-build/khub/internal/canon"
 	"github.com/endgame-build/khub/internal/entity"
 	"github.com/endgame-build/khub/internal/errs"
+	"github.com/endgame-build/khub/internal/evolve"
 	"github.com/endgame-build/khub/internal/index"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/migrate"
@@ -305,8 +306,13 @@ func fieldFindings(
 	rtype *schema.ResolvedType, tname, slug string, meta *omap.Map, idx *index.Index, strict bool,
 ) []FieldError {
 	var errors []FieldError
+	var rejected [][]string
+	if strict {
+		rejected = evolve.Undeclared(rtype, meta)
+	}
 	for _, key := range meta.Keys() {
 		value, _ := meta.Get(key)
+		retired := key == "draft" && !rtype.Declares(key)
 		if attr, ok := rtype.Attributes.Get(key); ok {
 			for _, reason := range legacyAttrErrors(rtype, attr, value) {
 				errors = append(errors, FieldError{tname, slug, key, reason})
@@ -316,16 +322,20 @@ func fieldFindings(
 		} else if current, renamed := rtype.RenamedTo(key); renamed {
 			errors = append(errors, FieldError{tname, slug, key, fmt.Sprintf(
 				"'%s' is now '%s' — run `khub schema migrate --execute` to rename it", key, current)})
-		} else if key == "draft" {
+		} else if retired {
 			errors = append(errors, FieldError{tname, slug, key,
 				"'draft' is retired; status carries the publish state — run `khub upgrade` to migrate it"})
-		} else if strict && !strings.HasPrefix(key, "x-") {
+		}
+		// Without --strict an undeclared key is an allowed extension. The
+		// rejected paths run in the order of meta, so those of key come first.
+		for ; len(rejected) > 0 && rejected[0][0] == key; rejected = rejected[1:] {
+			if retired {
+				continue // the error above names it
+			}
 			errors = append(errors, FieldError{
-				tname, slug, key, "undeclared key rejected under --strict",
+				tname, slug, strings.Join(rejected[0], "."), "undeclared key rejected under --strict",
 			})
 		}
-		// else: an undeclared key is an allowed extension — left unchecked. An
-		// `x-` key is an OKF extension key (§4.1), which --strict allows too.
 	}
 	return errors
 }
@@ -655,7 +665,8 @@ func attrErrorsAt(attr *schema.ResolvedAttribute, path string, value any) []stri
 
 // objectErrors checks a mapping against the keys its object declares. A
 // declared key that is missing fails only when required; an undeclared key is
-// an allowed extension, as it is at the top level.
+// an allowed extension, as it is at the top level. fieldFindings rejects it
+// under --strict.
 func objectErrors(attr *schema.ResolvedAttribute, path string, value any) []string {
 	m, isMap := value.(*omap.Map)
 	if !isMap {

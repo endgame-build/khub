@@ -4,7 +4,7 @@
 # Files without a type, dot folders and what .khub/ignore names stay out. A row
 # lists ten names and counts them all. Inside a layout an unknown type is a
 # stray, which fails as before, and its type is listed too. `validate --strict`
-# judges the same keys as before.
+# rejects the same keys, the one inside a `sources` entry included.
 steps:
 - argv: ["init", "build-hub", ".", "--no-wire"]
 - sh: |
