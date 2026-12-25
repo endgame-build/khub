@@ -1,0 +1,1 @@
+{"error": {"code": "no_schema_at_ref", "message": "\"before\" holds no .khub/ontology.yaml at this workspace's place in the repository. Name a commit made after `khub init`"}}

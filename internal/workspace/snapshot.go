@@ -18,6 +18,7 @@ import (
 	"github.com/endgame-build/khub/internal/fsio"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
+	"github.com/endgame-build/khub/internal/schema"
 )
 
 // SnapshotFile is the snapshot's workspace-relative path.
@@ -55,7 +56,7 @@ func WriteSnapshot(root string) (*SnapshotResult, error) {
 // DiffSnapshot compares the current resolved schema against the recorded
 // baseline. A workspace with no snapshot refuses, naming the call that
 // records one.
-func DiffSnapshot(root string) ([]any, error) {
+func DiffSnapshot(root string) ([]introspect.Change, error) {
 	raw, err := fsio.ReadFile(root, filepath.Join(root, osPath(SnapshotFile)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errs.New("no_schema_snapshot",
@@ -72,17 +73,35 @@ func DiffSnapshot(root string) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Round-trip the current view through the same emitter and loader, so both
-	// sides of the comparison carry the same scalar representation.
+	cur, err := loadedView(resolved)
+	if err != nil {
+		return nil, err
+	}
+	return introspect.Changes(old, cur), nil
+}
+
+// loadedView is a schema's snapshot as it reads back from a file, so every
+// side of a comparison carries the same scalar representation.
+func loadedView(resolved *schema.ResolvedSchema) (*omap.Map, error) {
 	text, err := canon.DumpWide(introspect.SnapshotView(resolved))
 	if err != nil {
 		return nil, err
 	}
-	cur, err := canon.LoadDoc(text)
+	return loadSnapshot(text)
+}
+
+// CompareSchemas lists what changed from old to next, as DiffSnapshot does for
+// the recorded baseline.
+func CompareSchemas(old, next *schema.ResolvedSchema) ([]introspect.Change, error) {
+	from, err := loadedView(old)
 	if err != nil {
 		return nil, err
 	}
-	return introspect.DiffSnapshot(old, cur.(*omap.Map)), nil
+	to, err := loadedView(next)
+	if err != nil {
+		return nil, err
+	}
+	return introspect.Changes(from, to), nil
 }
 
 func loadSnapshot(text string) (*omap.Map, error) {

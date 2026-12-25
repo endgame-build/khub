@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -420,7 +421,7 @@ func TestUpgradeHoldsLocksOfAnUnloadableSchema(t *testing.T) {
 		t.Fatalf("unloadable schema: %v", refused)
 	}
 	result := mustUpgrade(t, root, UpgradeOptions{Unlock: []string{"note.cites", "memo", "memo.refs"}})
-	if len(result.RemovedTypes) != 0 { // the current schema did not load, so nothing to compare
+	if !slices.Equal(result.RemovedTypes, []string{"memo"}) { // the ontology still says what was there
 		t.Fatalf("removed = %v", result.RemovedTypes)
 	}
 }

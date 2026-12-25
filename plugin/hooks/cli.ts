@@ -52,6 +52,8 @@ export const INFORMATIONAL = new Set([
   'retention',
   'thin',
   'superseded_verifications',
+  'undeclared_keys',
+  'unknown_types',
   'waived',
 ])
 

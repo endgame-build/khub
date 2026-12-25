@@ -32,6 +32,35 @@ type Located struct {
 	Field      string
 	Expected   []string
 	Suggestion string
+	// Losses is set by UpgradeDataLoss alone.
+	Losses []Loss
+}
+
+// Loss is one schema element an upgrade would drop while entities hold it.
+// Kind is type, field or relation; Name is empty for a type, and dotted for a
+// key inside an object field.
+type Loss struct {
+	Kind     string
+	Type     string
+	Name     string
+	Entities int
+}
+
+// ID is the name --accept-loss takes: `type`, or `type.name`.
+func (l Loss) ID() string {
+	if l.Name == "" {
+		return l.Type
+	}
+	return l.Type + "." + l.Name
+}
+
+// String is the loss as a report prints it.
+func (l Loss) String() string {
+	noun := "entities"
+	if l.Entities == 1 {
+		noun = "entity"
+	}
+	return fmt.Sprintf("%s %s (%d %s)", l.Kind, l.ID(), l.Entities, noun)
 }
 
 // Error returns the message alone, never the code or the location fields.
@@ -335,6 +364,63 @@ func LockedRemoved(blocked, all []string) *Located {
 		Target:   blocked[0],
 		Expected: append([]string(nil), all...),
 	}
+}
+
+// UpgradeDataLoss is `upgrade_data_loss`: an upgrade whose new schema drops
+// types, fields or relations that entities hold. losses is every one of them,
+// accepted or not, so the flags the message spells are the whole run's.
+// Expected is their names, the --accept-loss values the run takes.
+func UpgradeDataLoss(losses []Loss) *Located {
+	held := make([]string, len(losses))
+	flags := make([]string, len(losses))
+	names := make([]string, len(losses))
+	for i, l := range losses {
+		held[i], names[i] = l.String(), l.ID()
+		flags[i] = "--accept-loss " + names[i]
+	}
+	return &Located{
+		Code: "upgrade_data_loss",
+		Message: fmt.Sprintf("Upgrade would leave data unread, because the new schema does not declare it: %s. "+
+			"The upgrade was not applied. Keep this workspace's schema with `khub upgrade --no-schema`, "+
+			"or move the data to what the new schema declares and rerun, "+
+			"or leave it unread in its files with %s", strings.Join(held, ", "), strings.Join(flags, " ")),
+		Target:   names[0],
+		Expected: names,
+		Losses:   losses,
+	}
+}
+
+// NoGitRepository is `no_git_repository`: a comparison with a commit, in a
+// workspace no repository holds.
+func NoGitRepository() *Located {
+	return New("no_git_repository", "This workspace is not in a git repository, so there is no commit to compare with. "+
+		"`khub schema diff` without --against compares with the recorded snapshot")
+}
+
+// UnknownRef is `unknown_ref`: a name git resolves to no commit.
+func UnknownRef(ref string) *Located {
+	return New("unknown_ref", fmt.Sprintf("No commit named %q in this repository. Name a branch, a tag or a commit", ref))
+}
+
+// RefNotFetched is `ref_not_fetched`: this clone lacks what the ref names. why
+// says what is missing and how to get it.
+func RefNotFetched(ref, why string) *Located {
+	return New("ref_not_fetched", fmt.Sprintf("Cannot read %q here: %s", ref, why))
+}
+
+// NoSchemaAtRef is `no_schema_at_ref`: the commit holds no ontology for this
+// workspace.
+func NoSchemaAtRef(ref string) *Located {
+	return New("no_schema_at_ref", fmt.Sprintf("%q holds no .khub/ontology.yaml at this workspace's place in the repository. "+
+		"Name a commit made after `khub init`", ref))
+}
+
+// SchemaAtRefUnreadable is `schema_at_ref_unreadable`: the commit holds a
+// schema this khub does not resolve. cause is the loader's message, whose advice
+// to rename a type's own `status` cannot change a commit.
+func SchemaAtRefUnreadable(ref, cause string) *Located {
+	cause = strings.Replace(cause, statusFix, "Name a commit made after `khub upgrade` renamed it", 1)
+	return New("schema_at_ref_unreadable", fmt.Sprintf("This khub cannot read the schema at %q: %s", ref, cause))
 }
 
 // LocationConflict is `location_conflict`: the new schema cannot hold a type

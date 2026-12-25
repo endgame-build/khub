@@ -1,0 +1,1 @@
+{"error": {"code": "schema_at_ref_unreadable", "message": "This khub cannot read the schema at \"newer\": Schema file .khub/ontology.yaml is Ossie version '9.9.9', and this khub reads 0.3.0.dev0. Use the khub version that reads '9.9.9'"}}

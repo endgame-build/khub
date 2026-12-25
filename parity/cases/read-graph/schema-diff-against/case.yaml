@@ -1,0 +1,16 @@
+# `schema diff --against <ref>` compares with the schema at a commit, needs no
+# snapshot, and rates each change by the entities in the working tree: safe,
+# needs_data or loses_data. The workspace sits in a subfolder of the repository.
+# Without the flag, diff still reads the snapshot and refuses when there is none.
+steps:
+- argv: ["init", "build-hub", "kb", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: repo\ntitle: R\nrepo: r\ncreated: 2026-01-15\n---\n' > kb/knowledge/repos/rp-r.md
+    for n in a b c; do printf -- '---\ntype: component\ntitle: C\nkind: service\nrepo: rp-r\nstack: go\ncreated: 2026-01-15\nconsumes: [api-x]\n---\n' > kb/knowledge/components/cmp-$n.md; done
+    printf -- '---\ntype: api\ntitle: X\ncreated: 2026-01-15\n---\n' > kb/knowledge/apis/api-x.md
+    git init -q . && git add -A && GIT_AUTHOR_DATE=2026-01-05T10:00:00Z GIT_COMMITTER_DATE=2026-01-05T10:00:00Z git commit -qm seed
+- argv: ["-C", "kb", "schema", "diff", "--against", "HEAD"]
+- sh: |
+    perl -0pi -e 's/  - name: consumes\n(?:    .*\n)*//; s/(    - \x27\{component\} is built on \{String\}\x27\n)/$1  - { name: region, roles: [{ concept: String }], multiplicity: ManyToOne, verbalizes: ["{component} has region {String}"] }\n/; s/(- concept: component\n  type: EntityType\n  requires:\n)/$1  - component.region\n/' kb/.khub/ontology.yaml
+- argv: ["-C", "kb", "schema", "diff", "--against", "HEAD", "--format", "json"]
+- argv: ["-C", "kb", "schema", "diff"]

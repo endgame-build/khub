@@ -128,6 +128,7 @@ In JSON mode, a refusal is one object with a single `error` key:
 | `field` | optional | The schema attribute or relation the refusal is about, spelled as the call spelled it. A nested attribute is spelled with dots (`verified.at`). For `filter_error`, `illegal_predicate`, `unknown_predicate`, `strict_unknown_field` and `draft_retired` it is the undeclared or retired name the call used. |
 | `expected` | optional | The closed set of values the call could have used: an enum's members, the declared types, fields or relations, the known presets, or the qualified ids an ambiguous name, or an equally near miss, could mean. The order is per code, in the table below. |
 | `suggestion` | optional | The one value nearest what the call gave, to put in its place. It is a value, not a command. |
+| `losses` | optional | What entities hold that an upgrade would leave unread, on `upgrade_data_loss` alone. The [row shape](cli.md#data-an-upgrade-would-leave-unread) is in `cli.md`. |
 
 The optional keys come in this order and are absent when they do not apply. A
 refusal with nothing to add is the bare `{code, message}` pair.
@@ -180,6 +181,7 @@ Which codes carry which keys:
 | `bad_target` | | `claude`, `agents`, `both` | nearest target |
 | `migrate_target`, for an unknown `--layout` or `--to-format` | | the values the flag takes, in the message's order | nearest value |
 | `locked_removed` | | every locked element the upgrade removes, `type` or `type.predicate`, in the current schema's declaration order: the `--unlock` values the run takes | |
+| `upgrade_data_loss` | | every type, field and relation the upgrade would leave unread, `type` or `type.name`, in the current schema's declaration order: the `--accept-loss` values the run takes | |
 | `unknown_saved_query`, when `.khub/queries.yaml` holds any | | the saved query names, in file order | nearest name |
 | `invalid_saved_query`, for a value in one definition | the definition key | | |
 

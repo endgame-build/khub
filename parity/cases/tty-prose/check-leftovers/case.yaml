@@ -1,0 +1,12 @@
+# What the schema does not know, as `check` prints it: informational on a
+# passing gate and on a failing one, with control characters escaped.
+mode: human
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: repo\ntitle: R\nrepo: r\ncreated: 2026-01-15\n"old\\e[31m": ann\n---\n' > knowledge/repos/rp-r.md
+    mkdir -p blog
+    for i in 01 02 03 04 05 06 07 08 09 10 11 12; do printf -- '---\ntype: post\ntitle: P\n---\n' > blog/$i.md; done
+- argv: ["check"]
+- sh: "printf -- '---\\ntype: ritual\\n---\\n' > knowledge/repos/rp-s.md"
+- argv: ["check"]

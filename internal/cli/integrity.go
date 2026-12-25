@@ -402,6 +402,27 @@ func checkPayload(report *integrity.CheckReport) *omap.Map {
 		waived = append(waived, record)
 	}
 	payload.Set("waived", waived)
+	// What the schema does not know: keys no type declares, then `type` values
+	// of files and rows. A row lists the first names; its count is exact.
+	undeclared := make([]any, 0, len(report.UndeclaredKeys))
+	for _, k := range report.UndeclaredKeys {
+		record := omap.New()
+		record.Set("type", k.Type)
+		record.Set("key", k.Key)
+		record.Set("entities", k.Entities)
+		record.Set("ids", strList(k.IDs))
+		undeclared = append(undeclared, record)
+	}
+	payload.Set("undeclared_keys", undeclared)
+	unknown := make([]any, 0, len(report.UnknownTypes))
+	for _, u := range report.UnknownTypes {
+		record := omap.New()
+		record.Set("type", u.Type)
+		record.Set("files", u.Files)
+		record.Set("paths", strList(u.Paths))
+		unknown = append(unknown, record)
+	}
+	payload.Set("unknown_types", unknown)
 	// Only when asked for: suggestions, not findings, so they never affect
 	// `passed` and stay out of the default payload.
 	if report.MentionsRun {
@@ -513,6 +534,7 @@ func checkHuman(report *integrity.CheckReport) {
 		for _, w := range report.Waived {
 			fmt.Println(waivedLine(w))
 		}
+		printLeftovers(report)
 		for _, m := range report.Mentions {
 			fmt.Printf("%s (informational)\n", mentionLine(m))
 		}
@@ -608,6 +630,7 @@ func checkHuman(report *integrity.CheckReport) {
 	for _, w := range report.Waived {
 		fmt.Println(waivedLine(w))
 	}
+	printLeftovers(report)
 	for _, m := range report.Mentions {
 		fmt.Println(mentionLine(m))
 	}
@@ -626,6 +649,17 @@ func printRetention(report *integrity.CheckReport) {
 	for _, e := range report.Retention {
 		fmt.Printf("retention %s: dated %s, %d days old, past its type's retention (informational)\n",
 			e.ID(), e.Date, e.AgeDays)
+	}
+}
+
+// printLeftovers prints what the schema does not know, marked informational on
+// both paths as retention is.
+func printLeftovers(report *integrity.CheckReport) {
+	for _, k := range report.UndeclaredKeys {
+		fmt.Println(k.Line() + " (informational)")
+	}
+	for _, u := range report.UnknownTypes {
+		fmt.Println(u.Line() + " (informational)")
 	}
 }
 

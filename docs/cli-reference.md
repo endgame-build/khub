@@ -87,13 +87,14 @@ Usage: khub upgrade [OPTIONS]
 
 Refresh an existing workspace: the shipped schema and templates, new scaffolds, the wire block.
 
-Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; keeps each type where this workspace stores it and names the ones the preset stores elsewhere; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
+Replaces .khub/{ontology,policy,storage}.yaml and .khub/templates/*.yaml from the preset recorded in .khub/config.yaml, copying an edited file to <name>.bak first; keeps each type where this workspace stores it and names the ones the preset stores elsewhere; converts an ontology written in khub's own vocabulary to an Ossie ontology; migrates legacy entity fields (`draft`, bare `sources` entries, a retired `status`) in place; preflights the candidate schema and scaffolds before publishing, then re-wires the agent files and regenerates index.md. Refuses, with nothing written, when entities hold a type, field or relation the new schema drops. Refuses outside a workspace: ``khub init`` scaffolds, ``khub upgrade`` refreshes.
 
 Options:
   --dry-run  Preview core and tail outcomes without changing the workspace.
   --no-schema  Keep this workspace's own schema and templates, converting only the ontology's language; report what the shipped ontology has that they do not.
   --no-wire  Skip re-wiring CLAUDE.md and AGENTS.md.
   --unlock <str>  Let the upgrade remove a locked type, or a locked predicate as type.predicate; repeatable.
+  --accept-loss <str>  Let the upgrade leave data unread in its files: a type, or a field or relation as type.name; repeatable.
   --format <str>  text confirmation (default); json emits every step's outcome. [default: text]
   --help  Show this message and exit.
 
@@ -658,7 +659,7 @@ Commands:
   edges  List the relation vocabulary by predicate.
   base  Show the effective base block every type inherits.
   snapshot  Record the current resolved schema as the baseline in .khub/schema.applied.yaml.
-  diff  List schema changes since the last `khub schema snapshot`.
+  diff  List schema changes since the last `khub schema snapshot`, or since a commit.
   scaffold  Emit the extraction contract: every type as an extractor fills it, and the envelope to return.
   conform  Score an extraction envelope against the schema and the workspace; writes nothing.
 
@@ -743,9 +744,10 @@ Options:
 $ khub schema diff --help
 Usage: khub schema diff [OPTIONS]
 
-List schema changes since the last `khub schema snapshot`.
+List schema changes since the last `khub schema snapshot`, or since a commit.
 
 Options:
+  --against <str>  Compare with the schema at this commit, branch or tag instead, and rate each change by the entities it affects.
   --format <str>  text (Rich table on a TTY) or json. [default: text]
   --help  Show this message and exit.
 

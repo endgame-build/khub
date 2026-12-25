@@ -4,7 +4,7 @@
     "seed": 1,
     "today": "2026-01-15",
     "preset": "build-hub",
-    "khub_version": "0.38.1",
+    "khub_version": "0.39.0",
     "total": 300,
     "tree_sha256": "878a58235f019318e3f7877785cc4d768bf1ddfb5e6ce168bfe06b6b6fa80719"
   },
@@ -44,10 +44,10 @@
         "check"
       ],
       "exit": 0,
-      "stdout_bytes": 4342,
+      "stdout_bytes": 4386,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "65b539da89cadcb3a731e1c61f69f266d8097a03b727361d10523f45f4c6bc9e"
+      "sha256": "02f421e96e714a797dc8c27e4c7288f569c8d7e4fc2ef2306cde246669da42ea"
     },
     {
       "label": "check --strict",
@@ -56,10 +56,10 @@
         "--strict"
       ],
       "exit": 1,
-      "stdout_bytes": 4342,
+      "stdout_bytes": 4386,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "17aa46fd1d0efbf1a29acb85e154ef1e4a0d9be1bd8463c2d32b6f068d054608"
+      "sha256": "abe4e7b10fb3891d772d020536d0900d5e8e8c27ab152762e6581c88174b40fd"
     },
     {
       "label": "check --stale",
@@ -68,10 +68,10 @@
         "--stale"
       ],
       "exit": 1,
-      "stdout_bytes": 5967,
+      "stdout_bytes": 6011,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "b6dbad639001f8cac402df6d0e311764e6df7698457e3fa6cb0d51154f057365"
+      "sha256": "2430f52902f58600a9f0fdbac2f2849d3e11804ce5de4b767d15a730f0425369"
     },
     {
       "label": "check --require-verified",
@@ -80,10 +80,10 @@
         "--require-verified"
       ],
       "exit": 1,
-      "stdout_bytes": 36181,
+      "stdout_bytes": 36225,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "ff083d805c52fa2dd98f2287aaed14d43e4aafe3688152a56ad0f726b3a89ccd"
+      "sha256": "477cf4180fd945e0aaaaec0e9472f3c18dacc6416e051ba775074fc319ed322d"
     },
     {
       "label": "validate (whole corpus)",
@@ -340,10 +340,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 328,
+      "stdout_bytes": 364,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "fcab341b3e764ebb27483c87f51889bb90e71be4c5b9d4d198313e48efafcd5c"
+      "sha256": "bc8e40c6aeb6acd81eb63cf1127cfec26f229677c2886dc8bc959c9c6d932ccd"
     },
     {
       "label": "upgrade",
@@ -352,10 +352,10 @@
         "--no-wire"
       ],
       "exit": 0,
-      "stdout_bytes": 329,
+      "stdout_bytes": 365,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "d57e4c5958daea68a600f8c2a8564952021847be488ed4e9cba73d8d40f15a96"
+      "sha256": "b3a630b20b6f3229d862515375dcfed0aea6bb62421762ce32d02d7eadc9ad0e"
     },
     {
       "label": "schema show \u003ctype\u003e",

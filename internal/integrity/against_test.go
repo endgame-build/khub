@@ -1,0 +1,187 @@
+package integrity
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/endgame-build/khub/internal/introspect"
+	"github.com/endgame-build/khub/internal/schema"
+)
+
+const ratedOntology = `ontology:
+  entities:
+    note:
+      attributes:
+        label: { type: text }
+        size: { type: text }
+        kind: { enum: [big, small] }
+        steps: { type: list, items: { type: object, fields: { do: { type: text }, by: { type: text } } } }
+      relations:
+        cites: { to: note, many: true }
+        next: { to: note }
+    vendor: {}
+    gone: {}
+    empty: {}
+`
+
+const ratedStorage = `storage:
+  note: { layout: file, path: notes }
+  vendor: { layout: collection, format: yaml, path: vendors.yaml }
+  gone: { layout: folder, path: gone }
+  empty: { layout: file, path: empty }
+`
+
+func ratedWorkspace(t *testing.T) (string, *schema.ResolvedSchema) {
+	t.Helper()
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		".khub/ontology.yaml": ratedOntology,
+		".khub/storage.yaml":  ratedStorage,
+		"notes/a.md":          "---\ntype: note\n" + stamped + "label: red\nsize: '3'\nkind: big\ncites: [b, c]\nnext: b\nsteps:\n  - do: x\n    by: me\n---\n",
+		"notes/b.md":          "---\ntype: note\n" + stamped + "label: blue\nkind: small\ncites: [a]\n---\n",
+		"notes/c.md":          "---\ntype: note\n" + stamped + "status: draft\n---\n",
+		"notes/bad.md":        "---\ntype: note\n" + stamped + "size: big\nkind: huge\ntopic: red\n---\n",
+		"gone/g/_index.md":    "---\ntype: gone\n" + stamped + "---\n",
+		"vendors.yaml":        "acme:\n  " + stamped + "  title: Acme\n",
+	} {
+		writeRaw(t, root, name, text)
+	}
+	old, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, old
+}
+
+func TestRateChanges(t *testing.T) {
+	ontology := func(pairs ...string) string {
+		out := ratedOntology
+		for i := 0; i < len(pairs); i += 2 {
+			if !strings.Contains(out, pairs[i]) {
+				t.Fatalf("the ontology has no %q", pairs[i])
+			}
+			out = strings.Replace(out, pairs[i], pairs[i+1], 1)
+		}
+		return out
+	}
+	storage := func(old, new string) string { return strings.Replace(ratedStorage, old, new, 1) }
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  map[string]string // `op path` without `types.` → `rating entities`
+	}{
+		{"nothing changed", nil, map[string]string{}},
+		{"removals are judged by what entities hold", map[string]string{
+			".khub/ontology.yaml": ontology("        size: { type: text }\n", "", "        next: { to: note }\n", "", "    gone: {}\n    empty: {}\n", ""),
+			".khub/storage.yaml":  storage("  gone: { layout: folder, path: gone }\n  empty: { layout: file, path: empty }\n", ""),
+		}, map[string]string{
+			"removed note.attributes.size": "loses_data 2",
+			"removed note.relations.next":  "loses_data 1",
+			"removed gone":                 "loses_data 1",
+			"removed empty":                "safe 0",
+		}},
+		{"a key inside an object", map[string]string{
+			".khub/ontology.yaml": ontology(", by: { type: text }", ""),
+		}, map[string]string{"changed note.attributes.steps.items.fields": "loses_data 1"}},
+		{"a field that becomes a relation is still read", map[string]string{
+			".khub/ontology.yaml": ontology("        size: { type: text }\n", "", "        next: { to: note }\n", "        next: { to: note }\n        size: { to: note }\n"),
+		}, map[string]string{"removed note.attributes.size": "safe 0", "added note.relations.size": "needs_data 2"}},
+		{"values are judged newly, so one that already failed does not count", map[string]string{
+			".khub/ontology.yaml": ontology("[big, small]", "[big]"),
+		}, map[string]string{"changed note.attributes.kind.enum": "needs_data 1"}},
+		{"a wider enum and a default are safe", map[string]string{
+			".khub/ontology.yaml": ontology("[big, small]", "[big, small, huge]", "label: { type: text }", "label: { type: text, default: red }"),
+		}, map[string]string{"changed note.attributes.kind.enum": "safe 0", "changed note.attributes.label.default": "safe 0"}},
+		{"required spares drafts", map[string]string{
+			".khub/ontology.yaml": ontology("label: { type: text }", "label: { type: text, required: true }", "next: { to: note }", "next: { to: note, required: true }"),
+		}, map[string]string{"changed note.attributes.label.required": "needs_data 1", "changed note.relations.next.required": "needs_data 2"}},
+		{"an added field that entities already misuse", map[string]string{
+			".khub/ontology.yaml": ontology("size: { type: text }", "size: { type: text }\n        topic: { enum: [blue] }\n        fresh: { type: text }"),
+		}, map[string]string{"added note.attributes.topic": "needs_data 1", "added note.attributes.fresh": "safe 0"}},
+		{"cardinality, targets and cycles", map[string]string{
+			".khub/ontology.yaml": ontology("cites: { to: note, many: true }", "cites: { to: note, acyclic: true }", "next: { to: note }", "next: { to: vendor }"),
+		}, map[string]string{
+			"changed note.relations.cites.many":    "needs_data 1",
+			"changed note.relations.cites.acyclic": "needs_data 2",
+			"changed note.relations.next.to":       "needs_data 1",
+		}},
+		{"a new place loses what stays in the old one", map[string]string{
+			".khub/storage.yaml": storage("path: notes", "path: memos"),
+			"memos/a.md":         "---\ntype: note\n" + stamped + "---\n",
+		}, map[string]string{"changed note.path": "loses_data 3"}},
+		{"an id scheme the slugs do not follow", map[string]string{
+			".khub/storage.yaml": storage("path: notes }", "path: notes, id_prefix: nt }"),
+		}, map[string]string{"changed note.id_prefix": "needs_data 4"}},
+		{"a template the bodies do not follow", map[string]string{
+			".khub/storage.yaml":        storage("path: notes }", "path: notes, template: memo }"),
+			".khub/templates/memo.yaml": "sections:\n  - heading: Why\n",
+		}, map[string]string{"changed note.template": "needs_data 4"}},
+		{"a new type reads files that were not read", map[string]string{
+			".khub/ontology.yaml": ontology("    empty: {}\n", "    empty: {}\n    memo: { attributes: { due: { type: date, required: true } } }\n    calm: {}\n    prd: {}\n"),
+			".khub/storage.yaml":  ratedStorage + "  memo: { layout: file, path: memos }\n  calm: { layout: file, path: calm }\n  prd: { layout: singleton, path: prd.md }\n",
+			".khub/policy.yaml":   "policy:\n  prd: { required: true }\n",
+			"memos/one.md":        "---\ntype: memo\n" + stamped + "---\n",
+			"calm/one.md":         "---\ntype: calm\n" + stamped + "---\n",
+		}, map[string]string{"added memo": "needs_data 1", "added calm": "safe 0", "added prd": "needs_data 0"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, old := ratedWorkspace(t)
+			for name, text := range c.files {
+				writeRaw(t, root, filepath.FromSlash(name), text)
+			}
+			changes, err := RateChanges(root, old)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, c := range changes {
+				got[c.Op+" "+strings.Join(c.Path[1:], ".")] = strings.TrimSuffix(strings.TrimSuffix(c.Rating+" "+count(c.Entities, "x", "x"), "x"), " ")
+			}
+			for k, v := range c.want {
+				if got[k] != v {
+					t.Errorf("%s = %q, want %q", k, got[k], v)
+				}
+			}
+			if len(got) != len(c.want) {
+				t.Errorf("rows = %v", got)
+			}
+		})
+	}
+}
+
+// Changes to the policy alone: a relation value that may no longer be a path,
+// a singleton that is now required, and an orphan exemption.
+func TestRateChangesOfThePolicy(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		".khub/ontology.yaml": "ontology:\n  entities:\n    note: { relations: { cites: { to: any, many: true } } }\n    guide: {}\n    plan: {}\n",
+		".khub/storage.yaml":  "storage:\n  note: { layout: file, path: notes }\n  guide: { layout: singleton, path: guide.md }\n  plan: { layout: singleton, path: plan.md }\n",
+		".khub/policy.yaml":   "policy:\n  note: { path_refs: true }\n",
+		"docs/brief.txt":      "brief\n",
+		"guide.md":            "---\ntype: guide\n" + stamped + "---\n",
+		"notes/a.md":          "---\ntype: note\n" + stamped + "cites: [docs/brief.txt]\n---\n",
+		"notes/b.md":          "---\ntype: note\n" + stamped + "cites: [a]\n---\n",
+	} {
+		writeRaw(t, root, name, text)
+	}
+	old, err := introspect.LoadSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, root, ".khub/policy.yaml", "policy:\n  note: { orphan: true }\n  guide: { required: true }\n  plan: { required: true }\n")
+	changes, err := RateChanges(root, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, c := range changes {
+		got = append(got, fmt.Sprintf("%s %s %s %d", c.Op, strings.Join(c.Path[1:], "."), c.Rating, c.Entities))
+	}
+	want := []string{"changed note.orphan safe 0", "removed note.path_refs needs_data 1", "changed guide.required safe 0", "changed plan.required needs_data 0"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}

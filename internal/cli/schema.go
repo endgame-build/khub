@@ -11,6 +11,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/endgame-build/khub/internal/canon"
+	"github.com/endgame-build/khub/internal/gitlog"
+	"github.com/endgame-build/khub/internal/integrity"
 	"github.com/endgame-build/khub/internal/introspect"
 	"github.com/endgame-build/khub/internal/omap"
 	"github.com/endgame-build/khub/internal/schema"
@@ -68,7 +70,7 @@ func registerSchema(root *cobra.Command) {
 	edgesCmd.Args = clickArity(0)
 	edgesCmd.Flags().StringVar(&edgesFormat, "format", "text", formatHelp)
 
-	var snapshotFormat, diffFormat string
+	var snapshotFormat, diffFormat, against string
 	snapshotCmd := newCmd("snapshot",
 		"Record the current resolved schema as the baseline in .khub/schema.applied.yaml.", "",
 		func(cmd *cobra.Command, args []string) error {
@@ -77,11 +79,18 @@ func registerSchema(root *cobra.Command) {
 	snapshotCmd.Args = clickArity(0)
 	snapshotCmd.Flags().StringVar(&snapshotFormat, "format", "text", formatHelp)
 
-	diffCmd := newCmd("diff", "List schema changes since the last `khub schema snapshot`.", "",
+	diffCmd := newCmd("diff", "List schema changes since the last `khub schema snapshot`, or since a commit.", "",
 		func(cmd *cobra.Command, args []string) error {
-			return Guard(diffFormat, func() error { return schemaDiff(diffFormat) })
+			return Guard(diffFormat, func() error {
+				if cmd.Flags().Changed("against") {
+					return schemaDiffAgainst(against, diffFormat)
+				}
+				return schemaDiff(diffFormat)
+			})
 		})
 	diffCmd.Args = clickArity(0)
+	diffCmd.Flags().StringVar(&against, "against", "",
+		"Compare with the schema at this commit, branch or tag instead, and rate each change by the entities it affects.")
 	diffCmd.Flags().StringVar(&diffFormat, "format", "text", formatHelp)
 
 	schemaCmd.AddCommand(typesCmd, showCmd, edgesCmd, baseCmd, snapshotCmd, diffCmd)
@@ -119,28 +128,87 @@ func schemaDiff(format string) error {
 	}
 	payload := omap.New()
 	payload.Set("pending", len(changes) > 0)
-	payload.Set("changes", changes)
+	payload.Set("changes", changeRecords(changes))
 	return Emit(payload, format, func() {
 		if len(changes) == 0 {
 			fmt.Println("No pending schema changes")
 			return
 		}
 		for _, c := range changes {
-			cm := c.(*omap.Map)
-			op, _ := cm.Get("op")
-			path, _ := cm.Get("path")
-			from, _ := cm.Get("from")
-			to, _ := cm.Get("to")
-			switch op {
-			case "added":
-				fmt.Printf("+ %v\n", path)
-			case "removed":
-				fmt.Printf("- %v\n", path)
-			default:
-				fmt.Printf("~ %v: %s → %s\n", path, diffValue(from), diffValue(to))
-			}
+			fmt.Println(schemaChangeLine(c))
 		}
 	})
+}
+
+// schemaDiffAgainst reports the changes since a commit, each with its rating
+// and the entities behind it. It needs no snapshot, and exits 0 as schemaDiff
+// does.
+func schemaDiffAgainst(ref, format string) error {
+	root, err := resolveRoot()
+	if err != nil {
+		return err
+	}
+	old, commit, err := gitlog.SchemaAt(root, ref)
+	if err != nil {
+		return err
+	}
+	changes, err := integrity.RateChanges(root, old)
+	if err != nil {
+		return err
+	}
+	rows := make([]any, 0, len(changes))
+	for _, c := range changes {
+		row := c.Record()
+		row.Set("rating", c.Rating)
+		row.Set("entities", c.Entities)
+		rows = append(rows, row)
+	}
+	against := omap.New()
+	against.Set("ref", ref)
+	against.Set("commit", commit)
+	payload := omap.New()
+	payload.Set("pending", len(changes) > 0)
+	payload.Set("changes", rows)
+	payload.Set("against", against)
+	return Emit(payload, format, func() {
+		if len(changes) == 0 {
+			fmt.Printf("No schema changes since %s (%s)\n", ref, commit[:7])
+			return
+		}
+		fmt.Printf("Schema changes since %s (%s)\n", ref, commit[:7])
+		for _, c := range changes {
+			line := schemaChangeLine(c.Change) + "  [" + strings.ReplaceAll(c.Rating, "_", " ")
+			switch c.Entities {
+			case 0:
+			case 1:
+				line += ", 1 entity"
+			default:
+				line += fmt.Sprintf(", %d entities", c.Entities)
+			}
+			fmt.Println(line + "]")
+		}
+	})
+}
+
+// changeRecords are the rows of a schema diff as JSON.
+func changeRecords(changes []introspect.Change) []any {
+	out := make([]any, 0, len(changes))
+	for _, c := range changes {
+		out = append(out, c.Record())
+	}
+	return out
+}
+
+// schemaChangeLine is one row of a schema diff as text.
+func schemaChangeLine(c introspect.Change) string {
+	path := strings.Join(c.Path, ".")
+	switch c.Op {
+	case "added":
+		return "+ " + path
+	case "removed":
+		return "- " + path
+	}
+	return fmt.Sprintf("~ %s: %s → %s", path, diffValue(c.From), diffValue(c.To))
 }
 
 func loadResolved() (string, *schema.ResolvedSchema, error) {

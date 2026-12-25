@@ -102,7 +102,6 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	}
 	result.Path = pyPath(filepath.ToSlash(root))
 	result.DryRun = opt.DryRun
-	result.RemovedTypes = []string{}
 	resolved, err := introspect.LoadSchema(candidate)
 	if err != nil {
 		return nil, err
@@ -112,13 +111,6 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 		if stem := rt.TemplateName(); rt.ReadsTemplate() && stem != "" {
 			if _, err := template.LoadTemplate(candidate, stem, rt.FieldNames()); err != nil {
 				return nil, err
-			}
-		}
-	}
-	if old != nil {
-		for _, name := range old.Types.Keys() {
-			if _, ok := resolved.Types.Get(name); !ok {
-				result.RemovedTypes = append(result.RemovedTypes, name)
 			}
 		}
 	}
@@ -141,6 +133,10 @@ func prepareUpgrade(root string, opt UpgradeOptions) (*UpgradeResult, error) {
 	result.Migrated = migrated.Migrated
 	result.MigrationConflicts = migrated.Conflicts
 	result.Reread = migrated.Reread
+	// After the migration, so a key it converted holds nothing to lose.
+	if err := compareSchemas(candidate, root, old, oldErr, resolved, opt.AcceptLoss, result); err != nil {
+		return nil, err
+	}
 	writes, newDirs, err := upgradeDiff(candidate, before, dirs)
 	if err != nil {
 		return nil, err

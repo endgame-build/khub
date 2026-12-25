@@ -1,0 +1,22 @@
+# `check` lists what the schema does not know, without failing: keys no type
+# declares, grouped by type and key, and `type` values it does not declare, on
+# Markdown outside every layout. An `x-` key is an extension and is not listed.
+# Files without a type, dot folders and what .khub/ignore names stay out. A row
+# lists ten names and counts them all. Inside a layout an unknown type is a
+# stray, which fails as before, and its type is listed too. `validate --strict`
+# judges the same keys as before.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- sh: |
+    printf -- '---\ntype: repo\ntitle: R\nrepo: r\ncreated: 2026-01-15\nold_owner: ann\nx-team: core\nsources:\n  - { resource: "https://a.test", grade: A }\n---\n' > knowledge/repos/rp-r.md
+    printf -- '---\ntype: component\ntitle: C\nkind: service\nrepo: rp-r\ncreated: 2026-01-15\nold_owner: null\n---\n' > knowledge/components/cmp-c.md
+    mkdir -p blog .github skipped
+    for i in 01 02 03 04 05 06 07 08 09 10 11 12; do printf -- '---\ntype: post\ntitle: P\n---\n' > blog/$i.md; done
+    printf -- '---\ntype: post\n---\n' > .github/x.md
+    printf -- '---\ntype: post\n---\n' > skipped/x.md
+    printf 'skipped/\n' > .khub/ignore
+    printf -- '---\ntitle: no type\n---\n' > blog/README.md
+- argv: ["check", "--format", "json"]
+- argv: ["validate", "--strict", "repo/rp-r"]
+- sh: "printf -- '---\\ntype: ritual\\n---\\n' > knowledge/repos/rp-s.md"
+- argv: ["check", "--format", "json"]

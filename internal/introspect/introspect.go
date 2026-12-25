@@ -73,7 +73,7 @@ func LayerFiles(root string) ([]string, error) {
 // layout. The ontology in them is an Ossie document. One still in khub's own
 // vocabulary is refused (schema_needs_upgrade), also when it redeclares
 // `status` outside the lifecycle rules, since upgrade renames that attribute;
-// only upgrade and init read it, through LoadSchemaAnyVocabulary.
+// only LoadSchemaAnyVocabulary reads it.
 func LoadSchemaLayers(root string) (*schema.ResolvedSchema, []string, error) {
 	resolved, layers, err := loadSchemaLayers(root)
 	if (err == nil && resolved.KhubVocabulary) || (errs.IsStatusRedeclared(err) && inKhubVocabulary(root)) {
@@ -98,7 +98,7 @@ func inKhubVocabulary(root string) bool {
 // LoadSchemaAnyVocabulary is LoadSchema that also reads an ontology in khub's
 // own vocabulary. `khub upgrade` reads it to convert it, and `khub init`
 // reads it to repair a workspace before the upgrade, as when its config.yaml
-// is gone.
+// is gone. `khub schema diff --against` reads the one a commit holds.
 func LoadSchemaAnyVocabulary(root string) (*schema.ResolvedSchema, error) {
 	resolved, _, err := loadSchemaLayers(root)
 	return resolved, err

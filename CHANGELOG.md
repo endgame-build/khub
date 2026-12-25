@@ -4,6 +4,44 @@ Notable changes to khub. Format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+**An upgrade that used to hide data now stops with exit 2.** Until this release
+`khub upgrade` replaced the ontology and reported success even when entities
+held a type, a field or a relation the new schema does not declare. Their data
+stayed in the files and vanished from every read. Such an upgrade now refuses
+and changes nothing. A script that runs `khub upgrade` in a workspace with
+hand-added schema elements needs `khub upgrade --no-schema`, or
+`--accept-loss <name>` for each element the refusal names. No preset shipped
+since 0.27.0 has dropped an element its entities could still hold, so a
+workspace on a shipped preset with an unedited ontology upgrades as before.
+
+### Added
+
+- **`khub upgrade` refuses to leave data unread** (`upgrade_data_loss`, exit 2,
+  `--dry-run` included). It names each type, field and relation with the number
+  of entities that hold it, in the message and as `losses` in the JSON envelope.
+  It does not matter whether the preset dropped the element or the workspace
+  added it by hand. `--accept-loss <type>` or `--accept-loss <type>.<name>`,
+  repeatable, accepts one loss by name. `--unlock` keeps its meaning and accepts
+  no loss. See
+  [Data an upgrade would leave unread](docs/cli.md#data-an-upgrade-would-leave-unread).
+- **`khub upgrade` names what it removes from the schema**, also when no entity
+  used it. The JSON gains `schema_changes` and `losses` at the end, and the text
+  lists the changes instead of only the backup.
+- **`khub check` lists what the schema does not know**, in two informational
+  buckets that never change the exit code. `undeclared_keys` holds keys no field
+  or relation declares, and `unknown_types` holds Markdown files and collection
+  rows whose `type` the schema does not declare. Keys that start with `x-` are
+  left out, and a row lists at most ten names beside its full count.
+- **`khub schema diff --against <ref>` compares the schema with the one at a
+  commit**, without a snapshot. Each change is rated `safe`, `needs_data` or
+  `loses_data` and carries the number of entities behind it. See
+  [Schema changes since a commit](docs/cli.md#schema-changes-since-a-commit).
+
+### Changed
+
+- **`removed_types` in `khub upgrade`'s JSON is filled when only the policy of
+  the old schema does not resolve.** It was empty there.
+
 ### Fixed
 
 - **`khub init` accepts a new git repository.** A directory that holds only
