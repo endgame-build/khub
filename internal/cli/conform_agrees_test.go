@@ -111,6 +111,16 @@ var agreeCases = []agreeCase{
 		ok: []bool{true, false},
 	},
 	{
+		name: "a name another entity holds",
+		doc: `{"entities": [
+		  {"type": "client", "fields": {"name": "Hooli", "title": "GLOBEX"}},
+		  {"type": "client", "fields": {"name": "Umbrella", "aliases": ["Umbrella Corporation"]}},
+		  {"type": "client", "fields": {"name": "umbrella corporation"}},
+		  {"type": "person", "fields": {"name": "Umbrella Corporation", "role": "partner"}}
+		]}`,
+		ok: []bool{false, true, false, true},
+	},
+	{
 		name: "undeclared text",
 		doc:  `{"entities": [{"type": "client", "fields": {"name": "Hooli", "indstry": "retail", "dry_run": "x"}}]}`,
 		ok:   []bool{true},

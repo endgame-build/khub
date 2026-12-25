@@ -1,0 +1,2 @@
+shared name 'Globex Corporation': client/globex, client/globex-three, client/globex-two (informational)
+Graph check passed

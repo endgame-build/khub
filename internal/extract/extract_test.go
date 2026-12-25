@@ -746,6 +746,43 @@ func TestConformReadsEarlierEntriesAliases(t *testing.T) {
 	}
 }
 
+// A name another entity of the type holds is refused as add refuses it, whether
+// the holder is in the workspace or is an earlier entry that conforms.
+func TestConformRefusesAKnownName(t *testing.T) {
+	root := seeded(t)
+	create(t, root, "client", "name", "Umbrella", "aliases", "Umbrella Corporation")
+	report := conform(t, root, `{"entities": [
+	  {"type": "client", "fields": {"name": "umbrella corporation"}},
+	  {"type": "client", "fields": {"name": "Hooli", "aliases": ["Hooli Group"]}},
+	  {"type": "client", "fields": {"name": "Hooli  Group"}},
+	  {"type": "person", "fields": {"name": "Hooli Group", "role": "partner"}},
+	  {"type": "client", "fields": {"name": "Wonka", "aliases": ["Wonka Group"]}, "relations": {"related": ["ghost"]}},
+	  {"type": "client", "fields": {"name": "Wonka Group"}}
+	]}`)
+	for i, want := range []string{
+		errs.NameTaken("umbrella corporation", "client/umbrella", errs.Extracted).Message,
+		"",
+		errs.NameTaken("Hooli  Group", "client/hooli", errs.Extracted).Message + " (envelope entry #1)",
+		"",
+		"unresolved",
+		"", // the entry before it does not conform, so no add writes its name
+	} {
+		e := report.Entities[i]
+		switch {
+		case want == "unresolved":
+			if e.OK {
+				t.Errorf("#%d conforms", i)
+			}
+		case want == "":
+			if !e.OK {
+				t.Errorf("#%d = %+v", i, e)
+			}
+		case e.OK || len(e.Errors) != 1 || e.Errors[0].Field != "id" || e.Errors[0].Reason != want:
+			t.Errorf("#%d = %+v, want %q", i, e, want)
+		}
+	}
+}
+
 // A path template that names a relation places the entity when an earlier
 // entry satisfies that relation, as add run in order would.
 func TestConformPlacesAPathAnEarlierEntryFills(t *testing.T) {

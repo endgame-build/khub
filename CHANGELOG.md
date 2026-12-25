@@ -51,9 +51,32 @@ with exit 2. Install the newer khub or repair the file.
   `loses_data` and carries the number of entities behind it, and the paths khub
   cannot read where a removed or moved type kept its entities. See
   [Schema changes since a commit](docs/cli.md#schema-changes-since-a-commit).
+- **`khub check` lists entities of one type that share a name**, under
+  `shared_names` (`{type, name, entities}`). It never fails the gate, `--strict`
+  included.
 
 ### Changed
 
+- **`khub add` refuses a name that another entity already holds.** With the alias
+  "Globex Corporation" on `client/globex`, `khub add client --name "Globex
+  Corporation"` wrote a second client. It is now refused (`name_taken`, exit 2),
+  and the message names `client/globex`. These calls worked before and are
+  refused now, all of them without `--id`:
+  - a `name` or `title` equal to an alias of another entity of the type, when the
+    new slug is not spelled like the alias: the alias holds a space, a dot or an
+    accent, or the type's ids carry a prefix;
+  - a `name` or `title` equal to the `name` or `title` of an entity whose slug
+    differs, because it was added with `--id`, imported or renamed later, or has
+    another prefix.
+
+  Case, surrounding and repeated spaces and Unicode composition make no
+  difference. For a different thing with the same name, pass `--id <slug>`: the
+  entity is written, and a `note:` on stderr names the one that holds the name.
+  A type whose ids carry a date (`id_date`) may repeat a title, as before. `edit`
+  and `import --okf` refuse nothing new.
+- **`khub schema conform` can exit 1 for an envelope that conformed before.** It
+  reports what `add` would refuse, so an entry whose name is held, by an entity
+  of the workspace or by an earlier entry, is now an error under `id`.
 - **`removed_types` in `khub upgrade`'s JSON is filled when only the policy of
   the old schema does not resolve.** It was empty there.
 

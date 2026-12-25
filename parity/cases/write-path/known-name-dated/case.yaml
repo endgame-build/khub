@@ -1,0 +1,8 @@
+# A type whose ids carry a date records things that recur, so add takes one title
+# again on another day, and check lists no shared name for it.
+steps:
+- argv: ["init", "build-hub", ".", "--no-wire"]
+- argv: ["add", "adr", "--title", "Use Postgres", "--created", "2026-01-01"]
+- argv: ["add", "adr", "--title", "Use Postgres", "--created", "2026-02-01"]
+- argv: ["add", "adr", "--title", "Use Postgres", "--id", "ad-2026-03-01-use-postgres"]
+- argv: ["check", "--format", "json"]

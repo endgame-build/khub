@@ -96,6 +96,14 @@ type AliasConflict struct {
 	Claimants []string // qualified ids, sorted
 }
 
+// SharedName is one name that two or more entities of a type hold as a name,
+// title or alias, at least one of them as its name or title.
+type SharedName struct {
+	Type     string
+	Name     string
+	Entities []string // qualified ids, sorted
+}
+
 // CheckReport is integrity.CheckReport: the graph-wide structural verdict —
 // empty everywhere means pass.
 //
@@ -187,6 +195,11 @@ type CheckReport struct {
 	// entity into this bucket, and a gate that turns red with no change to the
 	// workspace would fail every CI run on the day a meeting turns N days old.
 	Retention []RetentionHit
+	// Names two or more entities of one type hold. Informational — never
+	// consulted by Passed, `--strict` included: a name is no lookup key, so a
+	// shared one breaks nothing, and two meetings may carry one title.
+	SharedNames []SharedName
+
 	// Leftovers: keys no schema element declares, and files whose `type` the
 	// schema does not know (see leftovers.go). Informational — a key may be an
 	// extension, and a repository may hold Markdown of its own that has a type.
@@ -477,6 +490,7 @@ func CheckWith(root string, opts CheckOptions, now time.Time) (*CheckReport, err
 		BelowTier:               tiers(resolved, valid, entityNodes),
 		Superseded:              supersededVerifications(resolved, valid, entityNodes),
 		Retention:               retentionHits(resolved, valid, g, entityNodes, now),
+		SharedNames:             sharedNames(valid),
 		UndeclaredKeys:          undeclaredKeys(resolved, valid, entityNodes),
 		UnknownTypes:            unknownTypes(root, resolved, scanned, strays, outside),
 	}
@@ -720,6 +734,20 @@ func aliasConflicts(valid *index.Index, nodes []index.Node) []AliasConflict {
 		if len(ids) > 1 {
 			out = append(out, AliasConflict{Alias: spelling[k], Claimants: sortedKeys(ids)})
 		}
+	}
+	return out
+}
+
+// sharedNames lists the names two or more entities of one type hold, matched as
+// add matches them (index.SharedNames).
+func sharedNames(valid *index.Index) []SharedName {
+	out := []SharedName{}
+	for _, s := range valid.SharedNames() {
+		ids := make([]string, len(s.Nodes))
+		for i, n := range s.Nodes {
+			ids[i] = n.ID()
+		}
+		out = append(out, SharedName{Type: s.Type, Name: s.Name, Entities: ids})
 	}
 	return out
 }

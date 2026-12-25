@@ -1,0 +1,12 @@
+# The text of check's shared names, on a passing gate and on a failing one, and
+# the text of the note add prints when --id accepts a name.
+mode: human
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- argv: ["add", "person", "--name", "Noor", "--role", "partner"]
+- argv: ["add", "client", "--name", "Globex", "--aliases", "Globex Corporation", "--related", "noor"]
+- argv: ["add", "client", "--name", "globex corporation", "--id", "globex-two", "--related", "noor"]
+- argv: ["add", "client", "--name", "Globex Corporation", "--id", "globex-three", "--draft", "--related", "noor"]
+- argv: ["check"]
+- argv: ["remove", "noor", "--force"]
+- argv: ["check"]

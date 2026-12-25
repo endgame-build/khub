@@ -28,7 +28,7 @@ is the one step that overrides it, in `go-extras`.
 | `go mod tidy -diff`, govulncheck, actionlint | a tidy module; reachable advisories; valid workflows and shellchecked `run:` blocks | pinned tools, ubuntu only |
 | golangci-lint, native and `GOOS=windows` | the choke-point rules: only `internal/canon` imports YAML, only `jsonio.go` writes JSON | depguard, pinned version |
 | `go test ./...` | the unit suite, with the fuzz seed corpora (five targets in `internal/canon`, one in `internal/migrate`, one in `internal/okfimport`, one in `internal/schema`) | toolchain |
-| Parity suite | exact stdout, stderr, exit code and a whole-tree manifest per step; the executable spec, 277 cases | `parity/runner`, unaided |
+| Parity suite | exact stdout, stderr, exit code and a whole-tree manifest per step; the executable spec, 281 cases | `parity/runner`, unaided |
 | err-os-error as a standard user | the write-denial case the admin runner skips | Windows only |
 | Coverage map | every command, flag, error code, format and mode reaches a recorded fixture, and the binary offers nothing the map does not list | `-coverage parity/coverage.yaml -subset-of` |
 | CLI smoke | `smoke-windows.sh`: all of `smoke.sh` (every verb over both presets, exit codes asserted; eight writers on one collection file in three formats; edit idempotence; NFC and NFD titles; one OKF chain of review, trust, supersede, expiry, the draft lifecycle, export and import into a fresh workspace), then git-dated stale and backfill, line endings, serve's TTY refusal | bash, every OS |
@@ -113,10 +113,10 @@ and Windows (non-blocking) and runs it. See `RELEASING.md`.
 
 - **Plugin evals** (an agent with the skill loaded, scored against a no-plugin
   arm) need an API key, real model calls and a sandbox on the runner — #140.
-- **The token trend** (what an agent spends per task) and `count_tokens`
-  calibration of the footprint — #141.
+  The token trend (what an agent spends per task) and `count_tokens`
+  calibration of the footprint are part of the same issue.
 - **`tsc` over the plugin** needs type declarations only an interactive session
-  lays — #142.
+  lays. It is not planned.
 
 ## Recorded numbers
 

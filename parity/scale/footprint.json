@@ -44,10 +44,10 @@
         "check"
       ],
       "exit": 0,
-      "stdout_bytes": 4386,
+      "stdout_bytes": 4406,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "02f421e96e714a797dc8c27e4c7288f569c8d7e4fc2ef2306cde246669da42ea"
+      "sha256": "f0f34fe9655ecf429f575ffb8218d8af958f28fc995cacf1c60b1c9e0a49fa00"
     },
     {
       "label": "check --strict",
@@ -56,10 +56,10 @@
         "--strict"
       ],
       "exit": 1,
-      "stdout_bytes": 4386,
+      "stdout_bytes": 4406,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "abe4e7b10fb3891d772d020536d0900d5e8e8c27ab152762e6581c88174b40fd"
+      "sha256": "2a9ac749f8234fc2b4c1633e50bfc156c6a22cdecd8d438ab8b6dd24a51544da"
     },
     {
       "label": "check --stale",
@@ -68,10 +68,10 @@
         "--stale"
       ],
       "exit": 1,
-      "stdout_bytes": 6011,
+      "stdout_bytes": 6031,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "2430f52902f58600a9f0fdbac2f2849d3e11804ce5de4b767d15a730f0425369"
+      "sha256": "918e8aff35c0895085a1197127796a02ddc42132f8eba7730d9ec04fdbc77486"
     },
     {
       "label": "check --require-verified",
@@ -80,10 +80,10 @@
         "--require-verified"
       ],
       "exit": 1,
-      "stdout_bytes": 36225,
+      "stdout_bytes": 36245,
       "stderr_bytes": 0,
       "rows": 0,
-      "sha256": "477cf4180fd945e0aaaaec0e9472f3c18dacc6416e051ba775074fc319ed322d"
+      "sha256": "b7be8e229bc29f5d0e438af562d49ae214bbe494c4437f5be3451410fcafe0e4"
     },
     {
       "label": "validate (whole corpus)",

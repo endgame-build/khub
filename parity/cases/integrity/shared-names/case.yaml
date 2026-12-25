@@ -1,0 +1,14 @@
+# check lists a name two or more entities of one type hold, one row per name,
+# at least one of them holding it as its name or title. The list never fails
+# the gate, --strict included: a name is no lookup key, and two meetings may
+# carry one title.
+steps:
+- argv: ["init", "firm-ops", ".", "--no-wire"]
+- argv: ["add", "person", "--name", "Noor", "--role", "partner"]
+- argv: ["add", "client", "--name", "Globex", "--aliases", "Globex Corporation", "--related", "noor"]
+- argv: ["add", "client", "--name", "globex corporation", "--id", "globex-two", "--related", "noor"]
+- argv: ["add", "client", "--name", "Globex Corporation", "--id", "globex-three", "--draft", "--related", "noor"]
+- argv: ["check", "--strict", "--format", "json"]
+- argv: ["edit", "globex-two", "name", "Initech"]
+- argv: ["edit", "globex-three", "name", "Hooli"]
+- argv: ["check", "--format", "json"]

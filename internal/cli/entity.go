@@ -88,6 +88,10 @@ func registerAdd(root *cobra.Command) {
 			if cerr != nil {
 				return emptyIDError(cmd, id, cerr)
 			}
+			if result.HeldBy != "" {
+				Note(printable(fmt.Sprintf("'%s' already names %s; if they are the same thing, keep that entity and drop this one",
+					result.HeldName, result.HeldBy)))
+			}
 			record := refRecord(ws, result.Type, result.Slug, result.Path, result.Draft, result.Locator)
 			verb := "Created"
 			if dryRun {
