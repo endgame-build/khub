@@ -81,6 +81,8 @@ khub's own facets sit under `annotations.khub`, which Ossie leaves open:
 | relationship | `attribute: { type, fields, items, … }` | the relationship is an attribute with this declaration, in the [attribute grammar](#khubs-own-vocabulary) of khub's own vocabulary. It is how an `object`, or a `list` with declared `items`, is written |
 | relationship | `default` | an attribute's default |
 | relationship | `to: [a, b]` | the types an `Any` role accepts, a union edge |
+| relationship | `renamed_from` | the former names of the field or relation ([Renaming](#renaming)) |
+| value type | `renamed_values` | the former values of its enum ([Renaming](#renaming)) |
 | relationship | `inverse`, `acyclic` | as on a [relation](#khubs-own-vocabulary) in khub's own vocabulary |
 | document | `version` | a preset's own version. The top-level `version` is the Ossie specification's |
 
@@ -102,6 +104,88 @@ What khub refuses:
 - A concept declared twice, or named like a built-in, is `duplicate_type`.
 - A document that states another specification version, or none, is `schema_version_unsupported`.
 - A value type that extends no value type, a relationship declared twice on a concept, a base attribute redeclared as a relation (or the reverse), and a pattern RE2 cannot compile are `invalid_schema`.
+
+## Renaming
+
+A rename in the schema alone would hide what entities hold under the old name. Declare the rename, and khub moves the data.
+
+| Where | Key | Meaning |
+|---|---|---|
+| relationship | `renamed_from: [owner, lead]` | every former name of this field or relation |
+| value type | `renamed_values: { lib: library }` | each former value of the enum and the current value it became. It covers every field that uses the value type |
+
+Both keys sit under `annotations.khub`. A field declared through `annotations.khub.attribute` takes them inside that declaration.
+
+In this ontology `component` had a field `owner`, a relation `system` and a kind `lib`. They are now `team`, `platform` and `library`:
+
+```yaml
+- concept: ComponentKind
+  type: ValueType
+  extends: [String]
+  requires: ["ComponentKind IN ('service', 'library')"]
+  annotations: { khub: { renamed_values: { lib: library } } }
+- concept: component
+  type: EntityType
+  relationships:
+    - name: team
+      roles: [{ concept: String }]
+      multiplicity: ManyToOne
+      verbalizes: ['{component} has team {String}']
+      annotations: { khub: { renamed_from: [owner] } }
+    - name: kind
+      roles: [{ concept: ComponentKind }]
+      multiplicity: ManyToOne
+      verbalizes: ['{component} has kind {ComponentKind}']
+    - name: platform
+      roles: [{ concept: system }]
+      multiplicity: ManyToOne
+      verbalizes: ['{component} runs on {system}']
+      annotations: { khub: { renamed_from: [system] } }
+```
+
+Preview the move, then run it:
+
+```console
+$ khub schema migrate
+field component.owner → team: 1 entity
+relation component.system → platform: 1 entity
+value component.kind lib → library: 1 entity
+migrated component/web (components/web.md): owner → team, kind lib → library, system → platform
+saved query mine: owner → team
+template .khub/templates/component.yaml: kind lib → library
+reviews that lapse with the new names (1): component/web
+dry run — nothing written; pass --execute to migrate
+
+$ khub schema migrate --execute
+```
+
+The entity changes in three lines, and its comment stays:
+
+```diff
+-owner: ana # on call
+-kind: lib
+-system: core
++team: ana # on call
++kind: library
++platform: core
+```
+
+What the command does with each case, its options and its output are in [`cli.md`](cli.md#renaming-fields-relations-and-values). `khub upgrade` applies the renames a preset ships in the same way.
+
+- **Rename again** by adding to the list. `renamed_from: [owner, team]` on `squad` covers entities under either name, and each old value maps straight to a current one.
+- **Keep the declaration** until every branch cut before the rename is merged. While it is there, `validate` reports an entity that still uses the old name.
+- **Change by hand** what else names the element: a path template, a by-value `id_prefix`, and `locked_relations` in the policy.
+- **Upgrade khub first.** khub 0.39.0 and older refuse a schema that holds either key, so everyone who works on the workspace needs a newer khub before the rename is merged. A plain `khub upgrade` with such a khub does not refuse. It puts the preset's ontology in place and leaves the edited one in `.khub/ontology.yaml.bak`.
+
+khub refuses to load a schema whose rename could be read two ways (`schema_error`):
+
+- a former name or value that the type or the enum declares again. So two names cannot swap in one step
+- a former name that two elements of a type claim
+- a former name that khub declares on every type, such as `description`. `khub schema migrate --move` moves its values once
+- a former value mapped to one the enum does not list
+- a rename on a key inside an object field. khub renames only the fields and relations of a type
+
+A type cannot be renamed this way, and no value changes its data type.
 
 ## How a value is read
 
@@ -141,7 +225,7 @@ khub tells the two forms apart by the `ontology` key. A list of concepts is Ossi
 
 A type is declared under `ontology.entities`, keyed by its name, carrying only domain semantics:
 
-`attributes:` is a map keyed by name → `{ type?, required?, default?, enum?, pattern? }`. `type` is one of `text | number | date | datetime | bool | list` (default `text`). `enum` is a list of allowed values. `pattern` is a regex the whole value must match: Go RE2 syntax, anchored at both ends and case-sensitive. RE2 has no lookaround or backreferences, so a pattern using either refuses when the schema loads; in exchange a match runs in linear time, whatever the pattern.
+`attributes:` is a map keyed by name → `{ type?, required?, default?, enum?, pattern?, renamed_from?, renamed_values? }`. `type` is one of `text | number | date | datetime | bool | list` (default `text`). `enum` is a list of allowed values. `pattern` is a regex the whole value must match: Go RE2 syntax, anchored at both ends and case-sensitive. RE2 has no lookaround or backreferences, so a pattern using either refuses when the schema loads; in exchange a match runs in linear time, whatever the pattern.
 
 An attribute's value may nest. `type: object` declares a mapping, and `fields:` declares its keys with the same grammar as `attributes:`, to any depth. `items:` on a `type: list` declares the list's element: a scalar spec, or an object with its own `fields`. `fields` applies only to an object and `items` only to a list; anywhere else the schema refuses to load. `validate` checks each declared nested key for `required`, `enum`, `pattern` and `type`, accepts keys the object does not declare, and names a failure by its path, as in `verified[0].by is required`. A bare mapping where a list of objects is declared counts as that list's one element, so `verified: {by: human:ilya}` reads as `verified: [{by: human:ilya}]`. A list without `items` is unchecked, as before. One command-line string cannot spell a mapping, so `add` and `edit` refuse a value for an object or a list of objects with `value_shape` (exit 2) and leave the file alone; write those values in the entity file. A value for a list of scalars is split on commas and each element is checked against `items`.
 
@@ -151,7 +235,7 @@ attributes:
   verified:  { type: list, items: { type: object, fields: { by: { required: true }, rev: {} } } }
 ```
 
-`relations:` is a map keyed by predicate → `{ to, many?, required?, inverse?, acyclic? }`. The field name *is* the predicate. `to` names a single type, a list of type names (a union edge), or `any` (polymorphic). A relation is single-valued by default; `many: true` makes it multi-valued. `required: true` makes it a completeness requirement, enforced by `khub check` over the active graph. `acyclic` lives here, on the predicate, because it is a property of the domain — a hierarchy edge is acyclic by meaning, not by workspace preference.
+`relations:` is a map keyed by predicate → `{ to, many?, required?, inverse?, acyclic?, renamed_from? }`. The field name *is* the predicate. `to` names a single type, a list of type names (a union edge), or `any` (polymorphic). A relation is single-valued by default; `many: true` makes it multi-valued. `required: true` makes it a completeness requirement, enforced by `khub check` over the active graph. `acyclic` lives here, on the predicate, because it is a property of the domain — a hierarchy edge is acyclic by meaning, not by workspace preference.
 
 The firm-ops preset, as it was written in this vocabulary, shows the shape:
 
@@ -449,4 +533,4 @@ Inspect the effective schema with `khub schema` (full), `khub schema types`, `kh
 
 ## Open schema and `--strict`
 
-khub enforces the schema-declared subset and leaves the rest alone. A declared field is checked against its type, enum, pattern, and cardinality; a relation to a non-existent target is rejected on write. Any key the schema does not declare is accepted, validated against nothing, and preserved verbatim on round-trip. `--strict` (on `validate`, `add`, and `edit`) closes the schema and rejects unknown keys, for when you want a closed contract.
+khub enforces the schema-declared subset and leaves the rest alone. A declared field is checked against its type, enum, pattern, and cardinality; a relation to a non-existent target is rejected on write. Any key the schema does not declare is accepted, validated against nothing, and preserved verbatim on round-trip, unless the schema declares it as a [former name](#renaming). `--strict` (on `validate`, `add`, and `edit`) closes the schema and rejects unknown keys, for when you want a closed contract.

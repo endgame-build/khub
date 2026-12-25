@@ -103,15 +103,15 @@ error, as some tools do: the corrective action is the same (fix the input and
 run again), and `error.code` carries the difference for anyone who needs it.
 A new exit code would need a different action to go with it.
 
-`khub upgrade` and `khub layout migrate --execute` stopped by a signal put every
+`khub upgrade`, `khub layout migrate --execute` and `khub schema migrate --execute` stopped by a signal put every
 file back, report `interrupted` and exit `130` (SIGINT), `143` (SIGTERM) or
 `129` (SIGHUP), as a process the signal ends would. The call was right: run it again.
 
 Three codes are refusals that are not clean "nothing was written" cases.
 `write_durability_uncertain` means the write or removal happened but could not
 be confirmed durable, so read the file before retrying. `upgrade_recovery_failed`
-and `migrate_recovery_failed` mean an upgrade's or a `layout migrate`'s
-rollback needs a human to inspect the journal the message names.
+and `migrate_recovery_failed` mean the rollback of an upgrade or of a
+`layout migrate` or `schema migrate` needs a human to inspect the journal the message names.
 
 ## Refusals
 
@@ -125,10 +125,11 @@ In JSON mode, a refusal is one object with a single `error` key:
 |---|---|---|
 | `code` | always | A stable snake_case identifier. Branch on this. |
 | `message` | always | The same sentence a terminal user sees. It is pinned prose and names the corrective flag or command where there is one, but it is written for a reader. Do not parse it. |
-| `field` | optional | The schema attribute or relation the refusal is about, spelled as the call spelled it. A nested attribute is spelled with dots (`verified.at`). For `filter_error`, `illegal_predicate`, `unknown_predicate`, `strict_unknown_field` and `draft_retired` it is the undeclared or retired name the call used. |
+| `field` | optional | The schema attribute or relation the refusal is about, spelled as the call spelled it. A nested attribute is spelled with dots (`verified.at`). For `filter_error`, `illegal_predicate`, `unknown_predicate`, `strict_unknown_field`, `field_renamed` and `draft_retired` it is the undeclared or retired name the call used. |
 | `expected` | optional | The closed set of values the call could have used: an enum's members, the declared types, fields or relations, the known presets, the qualified ids an ambiguous name, or an equally near miss, could mean, or the revision an entity is at. The order is per code, in the table below. |
 | `suggestion` | optional | The one value nearest what the call gave, to put in its place. It is a value, not a command. |
-| `losses` | optional | What entities hold that an upgrade would leave unread, on `upgrade_data_loss` alone. The [row shape](cli.md#data-an-upgrade-would-leave-unread) is in `cli.md`. |
+| `losses` | optional | What entities hold that an upgrade would leave unread, on `upgrade_data_loss`, or that a schema dropped without a rename, on `undeclared_rename`. The [row shape](cli.md#data-an-upgrade-would-leave-unread) is in `cli.md`. |
+| `conflicts` | optional | The entities whose data a declared rename cannot settle, on `rename_conflict` and `value_unmapped`. The [row shape](cli.md#renaming-fields-relations-and-values) is in `cli.md`. |
 
 The optional keys come in this order and are absent when they do not apply. A
 refusal with nothing to add is the bare `{code, message}` pair.
@@ -154,9 +155,10 @@ Which codes carry which keys:
 
 | Code | `field` | `expected` | `suggestion` |
 |---|---|---|---|
-| `enum_violation` | the attribute | its members, in declaration order | nearest member |
+| `enum_violation` | the attribute | its members, in declaration order | the current value of a former one, else the nearest member |
 | `pattern_violation`, `number_violation`, `date_violation`, `bool_violation`, `value_shape`, `invalid_path_value` | the attribute | | |
 | `strict_unknown_field` | the undeclared key | the type's fields, attributes then relations, in declaration order | nearest field |
+| `field_renamed` | the former name | | the current name |
 | `draft_retired` | `draft` | | |
 | `schema_error`, for a type that redeclares `status` outside the lifecycle values | `status` | | |
 | `flag_shadowed` | the field the flag shadows | | |
@@ -183,6 +185,8 @@ Which codes carry which keys:
 | `migrate_target`, for an unknown `--layout` or `--to-format` | | the values the flag takes, in the message's order | nearest value |
 | `locked_removed` | | every locked element the upgrade removes, `type` or `type.predicate`, in the current schema's declaration order: the `--unlock` values the run takes | |
 | `upgrade_data_loss` | | every type, field and relation the upgrade would leave unread, `type` or `type.name`, in the current schema's declaration order: the `--accept-loss` values the run takes | |
+| `undeclared_rename` | | every name the schema dropped while entities hold it, `type` or `type.name`: the `--accept-loss` values the run takes | |
+| `rename_conflict`, `value_unmapped` | the field of the first conflict | | |
 | `upgrade_loss_unknown` | | `schema:unreadable`, the `--accept-loss` value that replaces a schema khub cannot read | |
 | `unknown_saved_query`, when `.khub/queries.yaml` holds any | | the saved query names, in file order | nearest name |
 | `invalid_saved_query`, for a value in one definition | the definition key | | |

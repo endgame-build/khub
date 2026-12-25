@@ -44,6 +44,7 @@ test('get --path takes no value: every path is positional', () => {
 
 test('layout migrate --execute takes no value; a field named execute does', () => {
   expect(simple('khub layout migrate repo --execute --format json').flags).toEqual({ execute: true, format: 'json' })
+  expect(simple('khub schema migrate --execute --format json').flags).toEqual({ execute: true, format: 'json' })
   expect(simple('khub add doc --execute now').flags).toEqual({ execute: 'now' })
 })
 
@@ -201,6 +202,9 @@ test('a call that changes the workspace is told from a read', () => {
   expect(mutates(simple('khub layout migrate repo --layout collection --execute'))).toBe(true)
   expect(simple('khub layout migrate repo --execute --format json').sub).toBe('migrate')
   expect(simple('khub layout migrate repo --execute --format json').positional).toEqual(['repo'])
+  expect(mutates(simple('khub schema migrate --against HEAD~1'))).toBe(false)
+  expect(mutates(simple('khub schema migrate --execute'))).toBe(true)
+  expect(simple('khub schema migrate --execute').sub).toBe('migrate')
 })
 
 test('an edit names the fields it changed, and a body by name alone', () => {
